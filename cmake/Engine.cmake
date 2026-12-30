@@ -65,6 +65,7 @@ add_library(orange_engine STATIC
     engine/physics/Joints.cpp
     engine/physics/MeshContacts.cpp
     engine/physics/PhysicsWorld.cpp
+    engine/physics/BodyTree.cpp
     engine/audio/AudioEngine.cpp
     engine/fx/ParticleSystem.cpp
     engine/script/ScriptEngine.cpp

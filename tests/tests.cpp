@@ -10,6 +10,7 @@
 #include <map>
 #include <random>
 
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <thread>
@@ -18,6 +19,7 @@
 #include "engine/core/Jobs.h"
 #include "engine/core/Log.h"
 #include "engine/graphics/RenderGraph.h"
+#include "engine/physics/BodyTree.h"
 #include "engine/runtime/Project.h"
 #include "engine/runtime/SceneAudit.h"
 #include "engine/runtime/World.h"
@@ -1167,6 +1169,96 @@ void testTape() {
 }
 
 // Going limp in the middle of a run, coming to rest, and getting up again.
+// The tree has to find what a look at every single box finds, after any amount of coming, going and moving.
+void testBodyTree() {
+    struct Item {
+        Vec3 low, high;
+        int leaf = -1;
+    };
+    std::mt19937 rng(5);
+    const auto random = [&](float a, float b) { return std::uniform_real_distribution<float>(a, b)(rng); };
+    const auto place = [&](Item& item) {
+        const Vec3 c{random(-50, 50), random(-5, 5), random(-50, 50)};
+        const Vec3 h{random(0.1f, 3), random(0.1f, 3), random(0.1f, 3)};
+        item.low = c - h;
+        item.high = c + h;
+    };
+    // A floor under many things must not make every search go through all of them.
+    {
+        BodyTree wide;
+        wide.insert(0, Vec3{-150, -1, -150}, Vec3{150, 0, 150});
+        for (int i = 1; i < 10000; ++i) {  // In rows, which is the worst order to put things into a tree.
+            const Vec3 at{static_cast<float>(i % 100) * 3 - 150, 0, static_cast<float>(i / 100) * 3 - 150};
+            wide.insert(i, at, at + Vec3{1, 1, 1});
+        }
+        std::printf("  10000 bodies on a floor, %d levels, %.0f boxes looked at per search\n", wide.height(), static_cast<double>(wide.cost()));
+        CHECK(wide.height() < 60 && wide.cost() < 100);
+    }
+    BodyTree tree;
+    std::vector<Item> items(1500);
+    for (std::size_t round = 0; round < 6000; ++round) {
+        const std::size_t i = rng() % items.size();
+        Item& item = items[i];
+        if (item.leaf < 0) {
+            place(item);
+            item.leaf = tree.insert(static_cast<int>(i), item.low, item.high);
+        } else if (rng() % 4 == 0) {
+            tree.remove(item.leaf);
+            item.leaf = -1;
+        } else {
+            place(item);
+            tree.move(item.leaf, item.low, item.high);
+        }
+    }
+    CHECK(tree.height() < 40);
+    int hits = 0;
+    for (int n = 0; n < 500; ++n) {
+        Item probe;
+        place(probe);
+        std::vector<bool> found(items.size(), false);
+        int twice = 0;
+        tree.query(probe.low, probe.high, [&](int i) {
+            twice += found[static_cast<std::size_t>(i)];
+            found[static_cast<std::size_t>(i)] = true;
+        });
+        CHECK(twice == 0);
+        // One ray, along an axis every third time, where dividing by zero could go wrong.
+        const Vec3 from{random(-60, 60), random(-6, 6), random(-60, 60)};
+        const Vec3 direction = n % 3 == 0 ? Vec3{1, 0, 0} : normalizedOrZero(Vec3{random(-1, 1), random(-0.2f, 0.2f), random(-1, 1)});
+        const auto enter = [&](const Item& b) {
+            float near = 0, far = 80;
+            for (const auto& [o, d, low, high] : {std::array{from.x, direction.x, b.low.x, b.high.x}, std::array{from.y, direction.y, b.low.y, b.high.y}, std::array{from.z, direction.z, b.low.z, b.high.z}}) {
+                if (d == 0) {
+                    if (o < low || o > high) return 1e9f;
+                    continue;
+                }
+                near = std::max(near, std::min((low - o) / d, (high - o) / d));
+                far = std::min(far, std::max((low - o) / d, (high - o) / d));
+            }
+            return near <= far ? near : 1e9f;
+        };
+        float best = 1e9f;
+        float seen = 1e9f;
+        for (std::size_t i = 0; i < items.size(); ++i) {
+            const Item& b = items[i];
+            if (b.leaf < 0) {
+                CHECK(!found[i]);
+                continue;
+            }
+            const bool touches = b.low.x <= probe.high.x && b.high.x >= probe.low.x && b.low.y <= probe.high.y && b.high.y >= probe.low.y && b.low.z <= probe.high.z && b.high.z >= probe.low.z;
+            CHECK(!touches || found[i]);
+            best = std::min(best, enter(b));
+        }
+        tree.ray(from, direction, 80, [&](int i) {
+            seen = std::min(seen, enter(items[static_cast<std::size_t>(i)]));
+            return std::min(seen, 80.0f);
+        });
+        CHECK(near(best, seen, 1e-4f));
+        hits += best < 1e9f;
+    }
+    CHECK(hits > 250);
+}
+
 void testLimbs() {
     // One foot on a step, the other beside it, then a slope.
     World w;
@@ -1896,7 +1988,7 @@ void testNavigation() {
     }
 }
 
-const std::pair<const char*, void (*)()> kTests[] = {{"scene", testScene}, {"prefabs", testPrefabs}, {"serialization", testSerialization}, {"physics", testPhysics}, {"characters", testCharacters}, {"mesh_colliders", testMeshColliders}, {"animation", testAnimation}, {"animation_graph", testAnimationGraph}, {"terrain", testTerrain}, {"scatter", testScatter}, {"decals", testDecals}, {"water", testWater}, {"sequence", testSequence}, {"ragdoll", testRagdoll}, {"limbs", testLimbs}, {"tape", testTape}, {"lua_order", testLuaOrder}, {"island_game", testIslandGame}, {"navigation", testNavigation}, {"joints", testJoints}, {"scripts", testScripts}, {"script_kit", testScriptKit}, {"assets", testAssets}, {"textures", testTextures}, {"import", testImport}, {"import_hash", testHash}, {"jobs", testJobs},
+const std::pair<const char*, void (*)()> kTests[] = {{"scene", testScene}, {"prefabs", testPrefabs}, {"serialization", testSerialization}, {"physics", testPhysics}, {"characters", testCharacters}, {"mesh_colliders", testMeshColliders}, {"animation", testAnimation}, {"animation_graph", testAnimationGraph}, {"terrain", testTerrain}, {"scatter", testScatter}, {"decals", testDecals}, {"water", testWater}, {"sequence", testSequence}, {"ragdoll", testRagdoll}, {"limbs", testLimbs}, {"body_tree", testBodyTree}, {"tape", testTape}, {"lua_order", testLuaOrder}, {"island_game", testIslandGame}, {"navigation", testNavigation}, {"joints", testJoints}, {"scripts", testScripts}, {"script_kit", testScriptKit}, {"assets", testAssets}, {"textures", testTextures}, {"import", testImport}, {"import_hash", testHash}, {"jobs", testJobs},
                                                      {"render_graph", testRenderGraph}, {"audit", testAudit}, {"determinism", testDeterminism}, {"frame_rate", testFrameRate}};
 
 }  // namespace

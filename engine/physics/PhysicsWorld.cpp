@@ -258,7 +258,8 @@ void PhysicsWorld::start(Scene& scene, AssetLibrary* assets) {
 void PhysicsWorld::stop() {
     bodies_.clear();
     index_.clear();
-    order_.clear();
+    tree_.clear();
+    pairs_.clear();
     manifolds_.clear();
     previous_.clear();
     triggers_.clear();
@@ -294,6 +295,7 @@ void PhysicsWorld::sync(Scene& scene) {
         const auto it = oldIndex.find(e);
         if (it != oldIndex.end()) {
             const Body& o = old[static_cast<std::size_t>(it->second)];
+            body.leaf = o.leaf;
             body.velocity = o.velocity;
             body.angular = o.angular;
             body.asleep = o.asleep && body.type == RigidBody::Dynamic;
@@ -328,8 +330,19 @@ void PhysicsWorld::sync(Scene& scene) {
             }
         }
     }
-    order_.resize(bodies_.size());
-    std::iota(order_.begin(), order_.end(), 0);
+    pairs_.clear();
+    for (const Body& o : old) {
+        if (index_.count(o.entity) == 0) tree_.remove(o.leaf);
+    }
+    for (std::size_t i = 0; i < bodies_.size(); ++i) {
+        Body& b = bodies_[i];
+        if (b.leaf < 0) {
+            b.leaf = tree_.insert(static_cast<int>(i), b.aabbMin, b.aabbMax);
+        } else {
+            tree_.rename(b.leaf, static_cast<int>(i));
+            track(b);
+        }
+    }
 
     // Body indices moved, so refresh the cached manifolds by entity.
     const auto remap = [&](std::vector<Manifold>& list) {
@@ -348,49 +361,50 @@ void PhysicsWorld::sync(Scene& scene) {
     syncJoints(scene);
 }
 
-// Sweep and prune along X. Insertion sort is near linear because the order barely changes per step.
+void PhysicsWorld::track(Body& b) {
+    b.settled = false;
+    // Where it is right now, and the box that the search for pairs goes by, which may reach further.
+    const Vec3 low = b.aabbMin;
+    const Vec3 high = b.aabbMax;
+    updateBounds(b, kMargin);
+    tree_.move(b.leaf, minVec(low, b.aabbMin), maxVec(high, b.aabbMax));
+    b.aabbMin = low;
+    b.aabbMax = high;
+}
+
+void PhysicsWorld::near(const Vec3& low, const Vec3& high, std::vector<int>& out) const {
+    out.clear();
+    tree_.query(low, high, [&](int i) { out.push_back(i); });
+    std::sort(out.begin(), out.end());
+}
+
+// What rests keeps its pairs. Only what moves asks the tree.
 void PhysicsWorld::broadphase() {
-    pairs_.clear();
-    const auto minX = [&](int i) { return bodies_[static_cast<std::size_t>(i)].aabbMin.x; };
-    std::size_t moves = 0;
-    for (std::size_t i = 1; i < order_.size(); ++i) {
-        const int v = order_[i];
-        const float key = minX(v);
-        std::size_t j = i;
-        while (j > 0 && minX(order_[j - 1]) > key) {
-            order_[j] = order_[j - 1];
-            --j;
-            ++moves;
-        }
-        order_[j] = v;
-        if (moves > order_.size() * 32) {
-            std::stable_sort(order_.begin(), order_.end(), [&](int a, int b) { return minX(a) < minX(b); });
-            break;
-        }
+    keptPairs_.clear();
+    for (const auto& p : pairs_) {
+        if (bodies_[static_cast<std::size_t>(p.first)].settled && bodies_[static_cast<std::size_t>(p.second)].settled) keptPairs_.push_back(p);
     }
-    std::vector<int> active;
-    for (const int i : order_) {
-        const Body& b = bodies_[static_cast<std::size_t>(i)];
-        const bool movable = b.type != RigidBody::Static;
-        std::size_t kept = 0;
-        for (const int j : active) {
+    pairs_.swap(keptPairs_);
+    const std::size_t kept = pairs_.size();
+    for (std::size_t n = 0; n < bodies_.size(); ++n) {
+        const Body& b = bodies_[n];
+        if (b.settled) continue;
+        const int i = static_cast<int>(n);
+        tree_.query(b.aabbMin, b.aabbMax, [&](int j) {
             const Body& o = bodies_[static_cast<std::size_t>(j)];
-            if (o.aabbMax.x < b.aabbMin.x) continue;
-            active[kept++] = j;
-            if (!movable && o.type == RigidBody::Static) continue;
-            if (o.aabbMin.y > b.aabbMax.y || o.aabbMax.y < b.aabbMin.y || o.aabbMin.z > b.aabbMax.z || o.aabbMax.z < b.aabbMin.z) {
-                continue;
-            }
+            if (j == i || (!o.settled && j < i)) return;  // The other one asks as well.
+            if (b.type == RigidBody::Static && o.type == RigidBody::Static) return;
+            if (o.aabbMin.x > b.aabbMax.x || o.aabbMax.x < b.aabbMin.x || o.aabbMin.y > b.aabbMax.y || o.aabbMax.y < b.aabbMin.y || o.aabbMin.z > b.aabbMax.z || o.aabbMax.z < b.aabbMin.z) return;
             const bool dynamic = b.type == RigidBody::Dynamic || o.type == RigidBody::Dynamic;
-            if (!dynamic && !b.trigger && !o.trigger) continue;
-            if (b.group != 0 && b.group == o.group) continue;
-            if (!unlinked_.empty() && std::binary_search(unlinked_.begin(), unlinked_.end(), pairKey(b.entity, o.entity))) continue;
+            if (!dynamic && !b.trigger && !o.trigger) return;
+            if (b.group != 0 && b.group == o.group) return;
+            if (!unlinked_.empty() && std::binary_search(unlinked_.begin(), unlinked_.end(), pairKey(b.entity, o.entity))) return;
             pairs_.emplace_back(std::min(i, j), std::max(i, j));
-        }
-        active.resize(kept);
-        active.push_back(i);
+        });
     }
-    std::sort(pairs_.begin(), pairs_.end());
+    std::sort(pairs_.begin() + static_cast<std::ptrdiff_t>(kept), pairs_.end());
+    std::inplace_merge(pairs_.begin(), pairs_.begin() + static_cast<std::ptrdiff_t>(kept), pairs_.end());
+    for (Body& b : bodies_) b.settled = b.type == RigidBody::Static ? !b.trigger : (b.type == RigidBody::Dynamic && b.asleep);
 }
 
 bool PhysicsWorld::collide(const Body& a, const Body& b, Manifold& m, float margin) {
@@ -974,6 +988,7 @@ void PhysicsWorld::step(Scene& scene, float dt) {
         const Vec3 sweep = b.velocity * dt;
         b.aabbMin = b.aabbMin + minVec(sweep, Vec3{});
         b.aabbMax = b.aabbMax + maxVec(sweep, Vec3{});
+        track(b);
     }
     broadphase();
 
@@ -1094,7 +1109,9 @@ void PhysicsWorld::step(Scene& scene, float dt) {
     stats_.pairs = static_cast<int>(pairs_.size());
     for (const Manifold& m : manifolds_) stats_.contacts += m.count;
     for (Body& b : bodies_) {
-        if (b.type != RigidBody::Dynamic || b.asleep) continue;
+        if (b.type == RigidBody::Static || b.asleep) continue;
+        track(b);  // For rays, until the next step.
+        if (b.type != RigidBody::Dynamic) continue;
         ++stats_.awake;
         scene.setWorldTransform(b.entity, b.position - rotate(b.rotation, b.offset), b.rotation);
     }
@@ -1131,7 +1148,9 @@ void PhysicsWorld::moveCharacter(Scene& scene, Entity e, float dt) {
         for (int iteration = 0; iteration < 4; ++iteration) {
             bool moved = false;
             updateBounds(probe, kMargin);
-            for (Body& other : bodies_) {
+            near(probe.aabbMin, probe.aabbMax, candidates_);
+            for (const int index : candidates_) {
+                Body& other = bodies_[static_cast<std::size_t>(index)];
                 if (other.entity == e || other.trigger) continue;
                 if (other.aabbMin.x > probe.aabbMax.x || other.aabbMax.x < probe.aabbMin.x || other.aabbMin.y > probe.aabbMax.y ||
                     other.aabbMax.y < probe.aabbMin.y || other.aabbMin.z > probe.aabbMax.z || other.aabbMax.z < probe.aabbMin.z) {
@@ -1202,6 +1221,7 @@ void PhysicsWorld::moveCharacter(Scene& scene, Entity e, float dt) {
     self->position = probe.position;
     self->velocity = Vec3{};
     updateBounds(*self, kMargin);
+    track(*self);
     const Transform& t = scene.transform(e);
     Vec3 p;
     Quat q;
@@ -1293,20 +1313,25 @@ bool PhysicsWorld::raycast(const Vec3& origin, const Vec3& direction, float maxD
     if (lengthSquared(dir) == 0) return false;
     bool found = false;
     float best = maxDistance;
-    for (const Body& b : bodies_) {
-        if (b.trigger || b.entity == ignore) continue;
+    int last = -1;
+    tree_.ray(origin, dir, maxDistance, [&](int i) {
+        const Body& b = bodies_[static_cast<std::size_t>(i)];
+        if (b.trigger || b.entity == ignore) return best;
         // Bounding sphere rejection first, it is much cheaper than the exact test.
         const Vec3 to = (b.mesh != nullptr ? (b.aabbMin + b.aabbMax) * 0.5f : b.position) - origin;
         const float reach = b.mesh != nullptr ? length(b.aabbMax - b.aabbMin) * 0.5f : (b.shape == Collider::Box ? length(b.half) : b.halfSegment + b.radius);
         const float along = dot(to, dir);
-        if (along < -reach || along > best + reach || lengthSquared(to) - along * along > reach * reach) continue;
+        if (along < -reach || along > best + reach || lengthSquared(to) - along * along > reach * reach) return best;
         RayHit candidate;
-        if (rayBody(b, origin, dir, best, candidate) && candidate.distance <= best) {
+        // At the same distance the one that comes later in the scene counts, whatever the tree looks like.
+        if (rayBody(b, origin, dir, best, candidate) && (candidate.distance < best || (candidate.distance == best && i > last))) {
             best = candidate.distance;
+            last = i;
             hit = candidate;
             found = true;
         }
-    }
+        return best;
+    });
     return found;
 }
 
@@ -1317,7 +1342,10 @@ void PhysicsWorld::overlapSphere(const Vec3& center, float radius, std::vector<E
     probe.position = center;
     updateBounds(probe, 0.0f);
     std::vector<Manifold> hits;
-    for (const Body& b : bodies_) {
+    std::vector<int> found;
+    near(probe.aabbMin, probe.aabbMax, found);
+    for (const int i : found) {
+        const Body& b = bodies_[static_cast<std::size_t>(i)];
         hits.clear();
         if (!b.trigger && collideAll(b, probe, hits, 0.0f)) out.push_back(b.entity);
     }
@@ -1365,6 +1393,7 @@ void PhysicsWorld::teleport(Scene& scene, Entity e) {
         b->rotation = b->character ? Quat{} : q;
         b->position = p + rotate(b->rotation, b->offset);
         updateBounds(*b, kMargin);
+        track(*b);
         wake(*b);
     }
 }

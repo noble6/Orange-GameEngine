@@ -4,6 +4,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "engine/physics/BodyTree.h"
 #include "engine/physics/CollisionMesh.h"
 #include "engine/scene/Scene.h"
 
@@ -98,6 +99,8 @@ private:
         bool asleep = false;
         Vec3 aabbMin{};
         Vec3 aabbMax{};
+        int leaf = -1;         // In the tree.
+        bool settled = false;  // Has not moved since the last search for pairs, and does not move by itself.
         // Per step scratch.
         Vec3 deltaPosition{};
         Vec3 startPosition{};
@@ -158,6 +161,10 @@ private:
     // Keeps at most four points: the deepest and the ones that span the largest area.
     static void reduce(Manifold& m, const Vec3* points, const float* separations, int count);
     void broadphase();
+    // Tells the tree where a body is, now that it was moved.
+    void track(Body& body);
+    // Bodies whose boxes may touch this one, in the order of bodies_, so that results do not depend on the tree.
+    void near(const Vec3& low, const Vec3& high, std::vector<int>& out) const;
     void solve(float dt, const Vec3& gravity);
     void floatBodies(Scene& scene, float dt);
     void updateSleep(float dt);
@@ -176,8 +183,10 @@ private:
 
     std::vector<Body> bodies_;
     std::unordered_map<Entity, int> index_;
-    std::vector<int> order_;
+    BodyTree tree_;
+    std::vector<int> candidates_;
     std::vector<std::pair<int, int>> pairs_;
+    std::vector<std::pair<int, int>> keptPairs_;
     std::vector<Manifold> manifolds_;
     std::vector<Manifold> previous_;
     std::vector<std::uint64_t> triggers_;
