@@ -12,17 +12,30 @@ layout(set = 0, binding = 12, std430) readonly buffer Skins { SkinVertex skins[]
 layout(set = 0, binding = 13, std430) readonly buffer Palettes { Palette palettes[]; };
 #endif
 
+#ifdef VELOCITY
+struct PastRows { vec4 row0, row1, row2; };
+layout(set = 0, binding = 15, std430) readonly buffer Past { PastRows past[]; };
+#ifdef SKINNED
+layout(set = 0, binding = 16, std430) readonly buffer PastPalettes { Palette pastPalettes[]; };
+#endif
+layout(location = 0) out vec4 outNow;
+layout(location = 1) out vec4 outBefore;
+#else
 layout(location = 0) out vec3 outWorld;
 layout(location = 1) out vec3 outNormal;
 layout(location = 2) out vec2 outUv;
 layout(location = 3) flat out uint outInstance;
 layout(location = 4) flat out uint outLod;
+#endif
 invariant gl_Position;
 
 void main() {
     uint id = pc.direct != 0 ? pc.direct - 1 : visible[gl_InstanceIndex];
     Instance inst = instances[id];
     vec3 position = inPosition;
+#ifdef VELOCITY
+    vec3 before = inPosition;
+#endif
 #ifdef SKINNED
     vec4 s0 = vec4(1, 0, 0, 0), s1 = vec4(0, 1, 0, 0), s2 = vec4(0, 0, 1, 0);
     if (inst.palette != 0) {
@@ -30,12 +43,24 @@ void main() {
         uvec4 joint = uvec4(v.joints01 & 0xFFFFu, v.joints01 >> 16, v.joints23 & 0xFFFFu, v.joints23 >> 16) + (inst.palette - 1);
         vec4 weight = unpackUnorm4x8(v.weights);
         s0 = s1 = s2 = vec4(0);
+#ifdef VELOCITY
+        vec4 b0 = vec4(0), b1 = vec4(0), b2 = vec4(0);
+#endif
         for (int i = 0; i < 4; ++i) {
             Palette p = palettes[joint[i]];
             s0 += p.row0 * weight[i];
             s1 += p.row1 * weight[i];
             s2 += p.row2 * weight[i];
+#ifdef VELOCITY
+            Palette q = pastPalettes[joint[i]];
+            b0 += q.row0 * weight[i];
+            b1 += q.row1 * weight[i];
+            b2 += q.row2 * weight[i];
+#endif
         }
+#ifdef VELOCITY
+        before = vec3(dot(b0, vec4(inPosition, 1)), dot(b1, vec4(inPosition, 1)), dot(b2, vec4(inPosition, 1)));
+#endif
         position = vec3(dot(s0, vec4(inPosition, 1)), dot(s1, vec4(inPosition, 1)), dot(s2, vec4(inPosition, 1)));
     }
 #endif
@@ -44,8 +69,16 @@ void main() {
     gl_Position = g.cascade[pc.pass] * vec4(world, 1);
 #elif defined(LOCAL_SHADOW)
     gl_Position = shadowViews[pc.pass].viewProj * vec4(world, 1);
+#elif defined(CLEAN)
+    gl_Position = g.cleanViewProj * vec4(world, 1);
 #else
     gl_Position = g.viewProj * vec4(world, 1);
+#ifdef VELOCITY
+    PastRows was = past[id];
+    vec4 h = vec4(before, 1);
+    outNow = g.cleanViewProj * vec4(world, 1);
+    outBefore = g.previousViewProj * vec4(dot(was.row0, h), dot(was.row1, h), dot(was.row2, h), 1);
+#endif
 #ifndef DEPTH_ONLY
     vec3 n = vec3(inNormal, 1 - abs(inNormal.x) - abs(inNormal.y));
     if (n.z < 0) n.xy = (1 - abs(n.yx)) * mix(vec2(-1), vec2(1), greaterThanEqual(n.xy, vec2(0)));

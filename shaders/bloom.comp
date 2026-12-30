@@ -4,7 +4,10 @@ layout(set = 1, binding = 0) uniform sampler2D src;
 layout(set = 1, binding = 4, rgba16f) uniform image2D dst;
 layout(push_constant) uniform Push { uint mode, a, b, c; vec4 data, data2; } pc;
 
-vec3 tap(vec2 uv) { return textureLod(src, uv, 0).rgb; }
+vec3 tap(vec2 uv) {
+    vec3 c = textureLod(src, uv, 0).rgb;
+    return pc.data.x > 0 ? c / max(1 - max(c.r, max(c.g, c.b)), 1e-3) : c;
+}
 
 void main() {
     ivec2 p = ivec2(gl_GlobalInvocationID.xy);

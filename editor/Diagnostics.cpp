@@ -316,6 +316,18 @@ void Editor::drawRenderSettings() {
     ImGui::Checkbox("Bloom", &r.bloom);
     ImGui::Checkbox("Fog", &r.fog);
     ImGui::Checkbox("Antialiasing", &r.antialiasing);
+    ImGui::BeginDisabled(!r.antialiasing);
+    ImGui::Checkbox("Temporal", &r.temporal);
+    ImGui::SetItemTooltip("Collects samples over several frames. Below render scale 1 it rebuilds the full resolution.");
+    ImGui::BeginDisabled(!r.temporal);
+    ImGui::Checkbox("Dynamic resolution", &r.dynamicResolution);
+    ImGui::SetItemTooltip("Draws the scene smaller while the GPU needs longer than the budget.");
+    if (r.dynamicResolution) {
+        ImGui::SliderFloat("Smallest scale", &r.minimumScale, 0.25f, 1, "%.2f");
+        ImGui::TextDisabled("Now at %.0f%%", static_cast<double>(app_.renderer.stats().renderScale) * 100);
+    }
+    ImGui::EndDisabled();
+    ImGui::EndDisabled();
     ImGui::SeparatorText("Culling and detail");
     ImGui::Checkbox("Occlusion culling", &r.occlusionCulling);
     ImGui::Checkbox("Freeze culling", &r.frustumFreeze);

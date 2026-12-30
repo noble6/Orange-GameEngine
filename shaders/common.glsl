@@ -9,6 +9,7 @@
 
 #define FLAG_CAST_SHADOWS 1u
 #define FLAG_TRANSPARENT 2u
+#define FLAG_MOVED 4u
 
 struct Instance {
     vec4 row0, row1, row2;
@@ -75,6 +76,9 @@ layout(set = 0, binding = 0, std140) uniform Globals {
     vec4 lod;                      // projection scale, pixel error, near plane, forced lod or -1
     vec4 cluster;                  // log scale, log bias, near, far
     vec4 hiz;                      // width, height, mips, occlusion enabled
+    mat4 cleanViewProj, previousViewProj, invCleanViewProj;  // Without the sub-pixel offset. previous: last frame.
+    vec4 jitter;                   // xy: offset of this frame in uv, z: texture detail bias
+    vec4 target;                   // output size, 1 / size
     uvec4 counts;                  // instances, lights, meshes, debug mode
 } g;
 

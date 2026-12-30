@@ -28,6 +28,7 @@ vec3 encode(vec3 c) {
 
 vec3 grade(vec2 uv) {
     vec3 c = textureLod(hdr, uv, 0).rgb;
+    if (pc.data.z > 0) c /= max(1 - max(c.r, max(c.g, c.b)), 1e-3);  // Undo what temporal.comp stores.
     if (g.post.y > 0) c = mix(c, textureLod(bloomMap, uv, 0).rgb, g.post.y);
     return displayTransform(c * g.post.x * 1.25, g.post.w);
 }
@@ -36,7 +37,7 @@ float luma(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
 
 // Edge blur working directly on graded color. Doing it here saves a full resolution target and pass.
 vec3 antialias(vec2 uv) {
-    vec2 t = g.viewport.zw;
+    vec2 t = g.target.zw;
     vec3 m = grade(uv);
     if (pc.data.x == 0) return m;
     float lm = luma(m);
@@ -71,7 +72,7 @@ void main() {
         float here = textureLod(selection, inUv, 0).r, around = 0;
         for (int i = 0; i < 12; ++i) {
             float a = float(i) * 0.5235988;
-            around = max(around, textureLod(selection, inUv + vec2(cos(a), sin(a)) * g.viewport.zw * 2.2, 0).r);
+            around = max(around, textureLod(selection, inUv + vec2(cos(a), sin(a)) * g.target.zw * 2.2, 0).r);
         }
         if (here < 0.5 && around > 0) c = mix(c, vec3(1.0, 0.52, 0.08), 0.95);
     }

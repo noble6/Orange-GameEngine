@@ -4,6 +4,7 @@ hiz.comp               hiz.comp
 clusters.comp          clusters.comp
 ssao.comp              ssao.comp
 bloom.comp             bloom.comp
+temporal.comp          temporal.comp
 mesh.vert              mesh.vert
 mesh_depth.vert        mesh.vert         -DDEPTH_ONLY
 mesh_shadow.vert       mesh.vert         -DSHADOW
@@ -12,6 +13,10 @@ skin.vert              mesh.vert         -DSKINNED
 skin_depth.vert        mesh.vert         -DSKINNED -DDEPTH_ONLY
 skin_shadow.vert       mesh.vert         -DSKINNED -DSHADOW
 skin_local_shadow.vert mesh.vert         -DSKINNED -DLOCAL_SHADOW
+mesh_velocity.vert     mesh.vert         -DVELOCITY -DDEPTH_ONLY
+skin_velocity.vert     mesh.vert         -DVELOCITY -DDEPTH_ONLY -DSKINNED
+velocity.frag          velocity.frag
+mask.vert              mesh.vert         -DCLEAN -DDEPTH_ONLY -DSKINNED
 mesh.frag              mesh.frag
 mesh_lamps.frag        mesh.frag         -DLOCAL_SHADOWS
 mesh_overdraw.frag     mesh.frag         -DOVERDRAW

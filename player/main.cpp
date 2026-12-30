@@ -29,6 +29,9 @@ struct Options {
     bool benchmark = false;
     bool fly = false;
     bool cacheShadows = true;
+    bool temporal = true;
+    float scale = 0;
+    float dynamicMs = 0;
     bool audit = false;
     double budgetMs = 0;
     bool vsync = true;
@@ -50,6 +53,9 @@ void usage() {
         "  --screenshot=FILE  save the last frame as PNG (needs --frames)\n"
         "  --benchmark        vsync off, print a timing report at the end\n"
         "  --fly              move the camera along a fixed path, for benchmarks that are not a still picture\n"
+        "  --no-temporal      old edge filter instead of temporal anti-aliasing\n"
+        "  --dynamic=MS       lower the resolution as far as needed to stay under this GPU time\n"
+        "  --scale=X          draw the scene at this fraction of the output size\n"
         "  --no-shadow-cache  draw every sun shadow cascade every frame, to compare\n"
         "  --budget-ms=X      benchmark, and exit with code 3 if the GPU needs longer (95th percentile)\n"
         "  --audit            list broken references and wasted work in the scene, code 1 on errors\n"
@@ -167,6 +173,9 @@ int main(int argc, char** argv) {
         else if (a == "--benchmark") o.benchmark = true;
         else if (a == "--fly") o.fly = true;
         else if (a == "--no-shadow-cache") o.cacheShadows = false;
+        else if (a == "--no-temporal") o.temporal = false;
+        else if (const char* v10 = value("--dynamic=")) o.dynamicMs = static_cast<float>(std::atof(v10));
+        else if (const char* v9 = value("--scale=")) o.scale = static_cast<float>(std::atof(v9));
         else if (a == "--no-vsync") o.vsync = false;
         else if (a == "--help" || a == "-h") {
             usage();
@@ -267,6 +276,12 @@ int main(int argc, char** argv) {
     app.renderer.settings.load(project.render);
     app.renderer.settings.loadEnvironment();
     app.renderer.settings.shadowCaching = o.cacheShadows;
+    if (!o.temporal) app.renderer.settings.temporal = false;
+    if (o.dynamicMs > 0) {
+        app.renderer.settings.dynamicResolution = true;
+        app.renderer.settings.budgetMs = o.dynamicMs;
+    }
+    if (o.scale > 0) app.renderer.settings.renderScale = std::clamp(o.scale, 0.25f, 2.0f);
     app.renderer.settings.view = static_cast<DebugView>(o.view);
     if (o.offscreen) app.fixedDelta = 1.0f / 60.0f;
     app.world.startPlay(o.seed);
@@ -329,7 +344,7 @@ int main(int argc, char** argv) {
     if (o.benchmark) {
         const RenderStats& s = app.renderer.stats();
         std::printf("device            %s\n", app.context.properties.deviceName);
-        std::printf("resolution        %dx%d, %zu frames measured\n", o.width, o.height, total.size());
+        std::printf("resolution        %dx%d, scene at %.0f%%, %zu frames measured\n", o.width, o.height, static_cast<double>(s.renderScale) * 100, total.size());
         std::printf("frame ms          p50 %.3f   p99 %.3f\n", percentile(total, 0.5), percentile(total, 0.99));
         double mean = 0;
         for (const double g : gpu) mean += g / static_cast<double>(gpu.size());

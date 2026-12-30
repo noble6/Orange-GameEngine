@@ -5,6 +5,7 @@
 //   1  late:  everything, frustum + hierarchical depth test; draws what the early pass missed
 //   2  shadow cascade pc.pass
 //   3  cached local light view pc.pass
+//   4  visible objects that moved, for motion vectors
 layout(local_size_x = 64) in;
 
 layout(set = 0, binding = 5, std430) writeonly buffer VisibleList { uint visible[]; };
@@ -79,10 +80,13 @@ void main() {
         allowed = shadowViews[pc.pass].params.x * max(dot(m[3], vec4(center, 1)) - radius, 0.05);
     } else {
         if ((inst.flags & FLAG_TRANSPARENT) != 0) return;
+        if (pc.mode == 4 && ((inst.flags & FLAG_MOVED) == 0 || wasVisible[i] == 0)) return;
         bool inside = true;
         for (int p = 0; p < 5; ++p) inside = inside && dot(g.frustum[p], vec4(center, 1)) > -radius;
         bool before = wasVisible[i] != 0;
-        if (pc.mode == 0) {
+        if (pc.mode == 4) {
+            if (!inside) return;
+        } else if (pc.mode == 0) {
             if (!before || !inside) return;
         } else {
             bool shown = inside;
@@ -109,6 +113,7 @@ void main() {
     visible[args[slot + 4] + at] = i;
 
     uint triangles = mesh.lods[lod].indexCount / 3;
+    if (pc.mode == 4) return;
     if (pc.mode >= 2) {
         atomicAdd(stats.shadowInstances, 1);
         atomicAdd(stats.shadowTriangles, triangles);

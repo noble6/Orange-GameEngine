@@ -114,8 +114,8 @@ Surface evaluateSurface(Material m, vec3 world, vec3 normal, vec2 uv) {
     }
     uv *= m.params.w;
     Surface s;
-    vec4 base = m.baseColor * texture(textures[nonuniformEXT(m.albedoMap)], uv);
-    vec3 orm = texture(textures[nonuniformEXT(m.ormMap)], uv).rgb;
+    vec4 base = m.baseColor * texture(textures[nonuniformEXT(m.albedoMap)], uv, g.jitter.z);
+    vec3 orm = texture(textures[nonuniformEXT(m.ormMap)], uv, g.jitter.z).rgb;
     s.albedo = base.rgb;
     s.alpha = base.a;
     s.occlusion = orm.r;
@@ -124,7 +124,7 @@ Surface evaluateSurface(Material m, vec3 world, vec3 normal, vec2 uv) {
     s.emissive = m.emissive.rgb;
     s.normal = n;
     if (m.normalMap != 1) {
-        vec3 t = vec3(texture(textures[nonuniformEXT(m.normalMap)], uv).xy * 2 - 1, 0);
+        vec3 t = vec3(texture(textures[nonuniformEXT(m.normalMap)], uv, g.jitter.z).xy * 2 - 1, 0);
         t.z = sqrt(max(1 - dot(t.xy, t.xy), 0.0));
         t.xy *= m.params.z;
         s.normal = perturbNormal(n, world, uv, normalize(t));

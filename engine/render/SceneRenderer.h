@@ -22,10 +22,13 @@ struct RenderSettings {
     bool ambientOcclusion = true;
     bool bloom = true;
     bool antialiasing = true;
+    bool temporal = true;          // Smooth edges over several frames, and rebuild full resolution below render scale 1.
     bool fog = true;
     bool occlusionCulling = true;
     bool frustumFreeze = false;  // Keep culling from the old camera, to look at what was culled.
     float renderScale = 1.0f;
+    bool dynamicResolution = false;  // Lower the scale while the GPU is over budget. Needs temporal.
+    float minimumScale = 0.5f;
     float lodPixelError = 1.0f;
     int forcedLod = -1;
     int shadowResolution = 2048;
@@ -45,8 +48,11 @@ struct RenderSettings {
         v.field("ambientOcclusion", ambientOcclusion);
         v.field("bloom", bloom);
         v.field("antialiasing", antialiasing);
+        v.field("temporal", temporal);
         v.field("fog", fog);
         v.field("renderScale", renderScale, range(0.25f, 2.0f));
+        v.field("dynamicResolution", dynamicResolution);
+        v.field("minimumScale", minimumScale, range(0.25f, 1.0f));
         v.field("lodPixelError", lodPixelError, range(0.25f, 16.0f));
         v.field("shadowResolution", shadowResolution);
         v.field("localShadowUpdates", localShadowUpdates);
@@ -85,6 +91,7 @@ struct RenderStats {
     std::uint64_t sceneTriangles = 0;  // What a renderer without culling and LODs would submit.
     double gpuMs = 0.0;
     double recordMs = 0.0;
+    float renderScale = 1.0f;  // In use, after dynamic resolution.
     double waitMs = 0.0;
     std::uint64_t gpuMemory = 0;
 };
@@ -123,12 +130,12 @@ public:
     RenderSettings settings;
 
 private:
-    enum ImageId { Depth, HiZ, Shadow, ShadowAtlas, AoRaw, Ao, Hdr, Bloom, Selection, Ldr, ImageCount };
-    enum BufferId { Instances, Meshes, Materials, Lights, Visible, DrawArgs, Visibility, Clusters, Stats, Particles, Palettes, ShadowViews, Lines, ArgsTemplate, StatsReadback, GlobalsBuffer, BufferCount };
+    enum ImageId { Depth, HiZ, Shadow, ShadowAtlas, AoRaw, Ao, Hdr, Bloom, Selection, Ldr, Velocity, Resolved, History, ImageCount };
+    enum BufferId { Instances, Meshes, Materials, Lights, Visible, DrawArgs, Visibility, Clusters, Stats, Particles, Palettes, ShadowViews, PastRows, PastPalettes, Lines, ArgsTemplate, StatsReadback, GlobalsBuffer, BufferCount };
     enum PipelineId {
-        CullPipe, HizPipe, ClusterPipe, SsaoPipe, BloomPipe,
+        CullPipe, HizPipe, ClusterPipe, SsaoPipe, TemporalPipe, BloomPipe,
         DepthPipe, SkinDepthPipe, ShadowPipe, SkinShadowPipe, LocalShadowPipe, SkinLocalShadowPipe,
-        LightingPipe, SkinLightingPipe, LampLightingPipe, SkinLampLightingPipe, OverdrawPipe, SkyPipe, TransparentPipe, ParticlePipe, MaskPipe, PostPipe, GridPipe, LinePipe, LineHiddenPipe,
+        LightingPipe, SkinLightingPipe, LampLightingPipe, SkinLampLightingPipe, VelocityPipe, SkinVelocityPipe, OverdrawPipe, SkyPipe, TransparentPipe, ParticlePipe, MaskPipe, PostPipe, GridPipe, LinePipe,
         PipelineCount
     };
     struct Frame {
@@ -189,7 +196,7 @@ private:
     void bind(VkCommandBuffer cmd, PipelineId id);
     void push(VkCommandBuffer cmd, const Push& data);
     void pushImages(VkCommandBuffer cmd, bool compute, std::initializer_list<std::tuple<std::uint32_t, VkImageView, VkImageLayout, VkSampler>> sampled, VkImageView storage = VK_NULL_HANDLE);
-    void beginPass(VkCommandBuffer cmd, std::uint32_t width, std::uint32_t height, VkImageView color, bool clearColor, VkImageView depth, bool clearDepth, bool depthWrite, bool flip = true);
+    void beginPass(VkCommandBuffer cmd, std::uint32_t width, std::uint32_t height, VkImageView color, bool clearColor, VkImageView depth, bool clearDepth, bool depthWrite, bool flip = true, float clearValue = 0.0f);
     void drawBatches(VkCommandBuffer cmd, PipelineId rigid, PipelineId skinned, std::uint32_t firstPass, std::uint32_t passes = 1);
     void bindGeometry(VkCommandBuffer cmd);
     void dispatchCull(VkCommandBuffer cmd, std::uint32_t mode, std::uint32_t pass, std::uint32_t argsPass);
@@ -242,6 +249,33 @@ private:
     std::unordered_map<std::string, Track> tracks_;
     std::unordered_map<std::string, int> graphImages_;
     std::unordered_map<std::string, std::function<void(VkCommandBuffer)>> executors_;
+
+    // Where everything was last frame, for motion vectors. By entity, because instance slots get shuffled.
+    struct Past {
+        Entity entity = kNoEntity;
+        float rows[12] = {};
+    };
+    struct Mover {
+        std::uint32_t slot = 0;
+        float rows[12] = {};
+    };
+    void setMoved(std::size_t slot, bool moved);
+    std::vector<Past> past_;
+    std::vector<Mover> movers_;
+    std::vector<std::uint32_t> lastMovers_;
+    std::vector<PaletteMatrix> pastPalettes_;
+    bool temporal_ = false;       // Active this frame.
+    bool historyValid_ = false;
+    void adjustResolution();
+    float dynamicScale_ = 1.0f;
+    double dynamicGpu_ = 0;       // Smoothed GPU time since the last change.
+    int dynamicFrames_ = 0;
+    double knownPixels_ = 0;      // Measurement at the size before.
+    double knownGpu_ = 0;
+    std::uint64_t frameNumber_ = 0;
+    Mat4 previousViewProj_{};
+    Vec3 previousEye_{};
+    Vec3 previousForward_{};
 
     std::vector<ParticleInstance> particles_;
     Mat4 cullViewProj_{};
@@ -296,8 +330,8 @@ private:
     std::vector<PassTiming> timings_;
     std::uint32_t width_ = 0;
     std::uint32_t height_ = 0;
-    std::uint32_t pendingWidth_ = 0;
-    std::uint32_t pendingHeight_ = 0;
+    std::uint32_t targetWidth_ = 0;  // Output size. The scene itself may be drawn smaller.
+    std::uint32_t targetHeight_ = 0;
     std::uint32_t outputVersion_ = 0;
     std::uint32_t lineCount_ = 0;
     std::uint32_t worldLineCount_ = 0;

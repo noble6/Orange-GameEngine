@@ -1,0 +1,109 @@
+#version 460
+#include "common.glsl"
+// Temporal anti-aliasing and upscaling in one pass. Every frame is drawn with a different sub-pixel offset, and
+// this pass collects those samples at output resolution.
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(set = 1, binding = 0) uniform sampler2D currentMap;
+layout(set = 1, binding = 1) uniform sampler2D depthMap;
+layout(set = 1, binding = 2) uniform sampler2D historyMap;
+layout(set = 1, binding = 3) uniform sampler2D motionMap;
+layout(set = 1, binding = 4, rgba16f) uniform writeonly image2D dst;
+
+// Compress highlights while filtering, so one bright sample cannot outweigh its neighbours.
+vec3 squeeze(vec3 c) { return c / (1 + max(c.r, max(c.g, c.b))); }
+vec3 expand(vec3 c) { return c / max(1 - max(c.r, max(c.g, c.b)), 1e-3); }
+vec3 toYcc(vec3 c) { return vec3(dot(c, vec3(0.25, 0.5, 0.25)), dot(c, vec3(0.5, 0, -0.5)), dot(c, vec3(-0.25, 0.5, -0.25))); }
+vec3 fromYcc(vec3 c) { return vec3(c.x + c.y - c.z, c.x + c.z, c.x - c.y - c.z); }
+
+// Catmull-Rom from five bilinear taps. Plain bilinear history gets blurrier every frame.
+vec4 sampleHistory(vec2 uv, vec2 size) {
+    vec2 p = uv * size, c = floor(p - 0.5) + 0.5, f = p - c;
+    vec2 w0 = f * (-0.5 + f * (1 - 0.5 * f)), w1 = 1 + f * f * (-2.5 + 1.5 * f);
+    vec2 w2 = f * (0.5 + f * (2 - 1.5 * f)), w3 = f * f * (-0.5 + 0.5 * f);
+    vec2 w12 = w1 + w2, t0 = (c - 1) / size, t3 = (c + 2) / size, t12 = (c + w2 / w12) / size;
+    vec4 a = textureLod(historyMap, vec2(t12.x, t0.y), 0) * w12.x * w0.y + textureLod(historyMap, vec2(t0.x, t12.y), 0) * w0.x * w12.y +
+             textureLod(historyMap, t12, 0) * w12.x * w12.y + textureLod(historyMap, vec2(t3.x, t12.y), 0) * w3.x * w12.y +
+             textureLod(historyMap, vec2(t12.x, t3.y), 0) * w12.x * w3.y;
+    float total = w12.x * w0.y + w0.x * w12.y + w12.x * w12.y + w3.x * w12.y + w12.x * w3.y;
+    return max(a / total, vec4(0));
+}
+
+// Lanczos with two lobes. The negative part keeps texture detail that a bell curve would smear.
+float lanczos(float x2) {
+    x2 = min(x2, 4.0);
+    float a = 0.4 * x2 - 1, b = 0.25 * x2 - 1;
+    return (1.5625 * a * a - 0.5625) * b * b;
+}
+
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(p, ivec2(g.target.xy)))) return;
+    vec2 uv = (vec2(p) + 0.5) * g.target.zw;
+    // Where this output pixel falls in the jittered input picture.
+    vec2 at = (uv + g.jitter.xy) * g.viewport.xy;
+    ivec2 center = ivec2(floor(at)), last = ivec2(g.viewport.xy) - 1;
+    vec2 ratio = g.target.xy * g.viewport.zw;
+
+    vec3 color = vec3(0), mean = vec3(0), square = vec3(0), lo = vec3(9), hi = vec3(-9);
+    float total = 0, confidence = 0, nearest = -1;
+    ivec2 front = center;
+    for (int y = -1; y <= 1; ++y)
+        for (int x = -1; x <= 1; ++x) {
+            ivec2 q = clamp(center + ivec2(x, y), ivec2(0), last);
+            vec3 c = toYcc(squeeze(texelFetch(currentMap, q, 0).rgb));
+            vec2 d = (vec2(center + ivec2(x, y)) + 0.5 - at) * ratio;  // In output pixels.
+            float w = lanczos(dot(d, d) / max(ratio.x * ratio.x, 1.0));
+            color += c * w;
+            total += w;
+            confidence = max(confidence, exp(-2.0 * dot(d, d)));
+            lo = min(lo, c);
+            hi = max(hi, c);
+            mean += c;
+            square += c * c;
+            float z = texelFetch(depthMap, q, 0).r;
+            if (z > nearest) {
+                nearest = z;
+                front = q;
+            }
+        }
+    color = clamp(color / max(total, 1e-3), lo, hi);
+    mean /= 9;
+    vec3 spread = sqrt(max(square / 9 - mean * mean, vec3(0)));
+
+    // Motion of the closest surface nearby, so moving edges keep their smoothing. On a continuous surface the
+    // pixel's own motion is more exact.
+    ivec2 own = clamp(center, ivec2(0), last);
+    float mine = texelFetch(depthMap, own, 0).r;
+    if (mine > nearest * 0.9) {
+        front = own;
+        nearest = mine;
+    }
+    vec2 motion = pc.data.y > 0 ? texelFetch(motionMap, front, 0).rg : vec2(100);
+    if (motion.x > 8) {
+        vec2 f = (vec2(front) + 0.5) * g.viewport.zw;
+        vec4 before = g.previousViewProj * (g.invViewProj * vec4(f.x * 2 - 1, 1 - f.y * 2, nearest, 1));
+        vec2 was = before.xy / before.w * vec2(0.5, -0.5) + 0.5;
+        motion = (f - g.jitter.xy) - was;
+    }
+    vec2 old = uv - motion;
+    vec4 past = vec4(0);
+    bool usable = pc.data.x > 0 && all(greaterThanEqual(old, vec2(0))) && all(lessThanEqual(old, vec2(1)));
+    if (usable) past = sampleHistory(old, g.target.xy);
+
+    vec3 result = color;
+    float frames = 0;
+    if (usable && past.a > 0) {
+        // Pull history towards what is visible now. Still pixels get more room, which keeps fine detail stable.
+        float speed = length(motion * g.target.xy);
+        float room = mix(1.6, 0.9, clamp(speed * 0.25, 0, 1));
+        vec3 h = toYcc(past.rgb), half_ = spread * room + 1e-4;
+        vec3 off = h - mean, unit = abs(off / half_);
+        float outside = max(unit.x, max(unit.y, unit.z));
+        if (outside > 1) h = mean + off / outside;
+        // Every resampling softens history a little, so rely on it less while it moves.
+        frames = min(past.a, mix(24.0, 3.0, clamp(speed * 0.35, 0, 1)));
+        float a = clamp(confidence / (frames + confidence), 0.02, 1.0);
+        result = mix(h, color, a);
+    }
+    imageStore(dst, p, vec4(max(fromYcc(result), vec3(0)), frames + confidence + 1e-3));
+}
