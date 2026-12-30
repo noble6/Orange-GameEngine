@@ -65,6 +65,11 @@ struct GpuMesh {
     } lods[kMaxLods];
 };
 
+// Cells of the air volume, as in air.comp.
+constexpr std::uint32_t kAirX = 160;
+constexpr std::uint32_t kAirY = 90;
+constexpr std::uint32_t kAirZ = 64;
+
 struct GpuMaterial {
     float baseColor[4];
     float emissive[4];
@@ -340,6 +345,8 @@ bool SceneRenderer::createPipelines(std::array<VkPipeline, PipelineCount>& out) 
     compute(BouncePublishPipe, "bounce_publish.comp");
     compute(BloomPipe, "bloom.comp");
     compute(GrassPlacePipe, "grass.comp");
+    compute(AirPipe, "air.comp");
+    compute(AirSumPipe, "air_sum.comp");
     const VkCompareOp closer = VK_COMPARE_OP_GREATER_OR_EQUAL;
     for (const bool skin : {false, true}) {
         graphics(skin ? SkinDepthPipe : DepthPipe, {skin ? "skin_depth.vert" : "mesh_depth.vert", nullptr, VertexKind::Mesh, VK_FORMAT_UNDEFINED, kDepthFormat, true, closer, Blend::Off, VK_CULL_MODE_BACK_BIT});
@@ -440,10 +447,11 @@ bool SceneRenderer::initialize(VulkanContext& context, AssetLibrary& assets, con
                                                          {3, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, all, nullptr},
                                                          {4, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr},
                                                          {5, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, all, nullptr},
-                                                         {6, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, all, nullptr}};
+                                                         {6, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, all, nullptr},
+                                                         {7, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, all, nullptr}};
     VkDescriptorSetLayoutCreateInfo pi{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
     pi.flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR;
-    pi.bindingCount = 7;
+    pi.bindingCount = static_cast<std::uint32_t>(std::size(pushBindings));
     pi.pBindings = pushBindings;
     vkCreateDescriptorSetLayout(device, &pi, nullptr, &pushLayout_);
 
@@ -481,7 +489,7 @@ bool SceneRenderer::initialize(VulkanContext& context, AssetLibrary& assets, con
             vkCreateQueryPool(device, &q, nullptr, &f.pixelQuery);
         }
     }
-    graphImages_ = {{"depth", Depth}, {"hiz", HiZ}, {"shadow_map", Shadow}, {"shadow_atlas", ShadowAtlas}, {"ao_raw", AoRaw}, {"ao", Ao}, {"hdr_color", Hdr}, {"bloom", Bloom}, {"selection_mask", Selection}, {"backbuffer", Ldr}, {"velocity", Velocity}, {"resolved", Resolved}, {"history", History}, {"sun_view", SunView}, {"sun_view_depth", SunViewDepth}, {"bounce_light", BounceVolume}};
+    graphImages_ = {{"depth", Depth}, {"hiz", HiZ}, {"shadow_map", Shadow}, {"shadow_atlas", ShadowAtlas}, {"ao_raw", AoRaw}, {"ao", Ao}, {"hdr_color", Hdr}, {"bloom", Bloom}, {"selection_mask", Selection}, {"backbuffer", Ldr}, {"velocity", Velocity}, {"resolved", Resolved}, {"history", History}, {"sun_view", SunView}, {"sun_view_depth", SunViewDepth}, {"bounce_light", BounceVolume}, {"air_now", AirNow}, {"air_past", AirPast}, {"air", AirSum}};
     static_assert(SunViewDepth == kSunViewDepthId);
     createShadowMap();
     createShadowAtlas();
@@ -1306,8 +1314,8 @@ void SceneRenderer::fillGlobals(World& world, const RenderView& view, Frame& fra
     g.cleanViewProj = g.viewProj;
     g.invCleanViewProj = inverse(g.viewProj);
     // After a cut or a teleport nothing on screen has a history.
-    if (distanceSquared(eye, previousEye_) > 25 || dot(forward, previousForward_) < 0.7f) historyValid_ = false;
-    g.previousViewProj = historyValid_ ? previousViewProj_ : g.viewProj;
+    if (distanceSquared(eye, previousEye_) > 25 || dot(forward, previousForward_) < 0.7f) historyValid_ = airValid_ = false;
+    g.previousViewProj = historyValid_ || airValid_ ? previousViewProj_ : g.viewProj;
     previousViewProj_ = g.viewProj;
     previousEye_ = eye;
     previousForward_ = forward;
@@ -1393,7 +1401,8 @@ void SceneRenderer::fillGlobals(World& world, const RenderView& view, Frame& fra
     g.skyHorizon = color4(env.skyHorizon, env.ambient);
     g.ground = color4(env.ground, 0);
     g.fogColor = color4(env.fogColor, settings.fog ? env.fogDensity : 0.0f);
-    g.fogParams = Vec4{env.fogHeight, 0, 0, 0};
+    air_ = settings.airLight && settings.fog && env.fogDensity > 0 && env.fogLight > 0 && settings.view == DebugView::Lit;
+    g.fogParams = Vec4{env.fogHeight, air_ ? std::max(env.shadowDistance, 10.0f) : 0.0f, env.fogLight, 0};
     g.post = Vec4{env.exposure, settings.bloom ? env.bloom : 0.0f, env.vignette, env.saturation};
     const bool ao = settings.ambientOcclusion && env.aoStrength > 0;
     g.ao = Vec4{env.aoStrength, env.aoRadius, ao ? 1.0f : 0.0f, 0};
@@ -1615,7 +1624,7 @@ void SceneRenderer::collectResults(Frame& frame) {
 }
 
 void SceneRenderer::bind(VkCommandBuffer cmd, PipelineId id) {
-    vkCmdBindPipeline(cmd, id <= GrassPlacePipe ? VK_PIPELINE_BIND_POINT_COMPUTE : VK_PIPELINE_BIND_POINT_GRAPHICS, pipelines_[id]);
+    vkCmdBindPipeline(cmd, id <= AirSumPipe ? VK_PIPELINE_BIND_POINT_COMPUTE : VK_PIPELINE_BIND_POINT_GRAPHICS, pipelines_[id]);
 }
 
 void SceneRenderer::push(VkCommandBuffer cmd, const Push& data) {
@@ -1728,7 +1737,7 @@ void SceneRenderer::barriersFor(VkCommandBuffer cmd, const CompiledRenderPass& p
             m.dstStageMask = to.stage;
             m.dstAccessMask = to.access;
             // First use in a frame: old contents are not needed, so let the driver drop them, except for images that are caches.
-            const bool keep = it->second == ShadowAtlas || it->second == Shadow || it->second == History || it->second == BounceVolume;
+            const bool keep = it->second == ShadowAtlas || it->second == Shadow || it->second == History || it->second == BounceVolume || it->second == AirPast;
             m.oldLayout = b.stateBefore == RenderResourceState::Undefined && !keep ? VK_IMAGE_LAYOUT_UNDEFINED : track.layout;
             m.newLayout = to.layout;
             m.srcQueueFamilyIndex = m.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
@@ -1757,7 +1766,7 @@ void SceneRenderer::barriersFor(VkCommandBuffer cmd, const CompiledRenderPass& p
 void SceneRenderer::buildGraph(bool selection, bool hasTransparent) {
     const bool ao = settings.ambientOcclusion;
     const bool bloom = settings.bloom && settings.view == DebugView::Lit;
-    const std::uint64_t key = (selection ? 1u : 0u) | (hasTransparent ? 2u : 0u) | (ao ? 4u : 0u) | (bloom ? 8u : 0u) | (anyCascade_ ? 16u : 0u) | (shadowUpdates_.empty() ? 0u : 32u) | (temporal_ ? 64u : 0u) | (movers_.empty() ? 0u : 128u) | (bounce_.draw ? 256u : 0u) | (bounce_.gather ? 512u : 0u) | (grassJobs_ > 0 ? 1024u : 0u);
+    const std::uint64_t key = (selection ? 1u : 0u) | (hasTransparent ? 2u : 0u) | (ao ? 4u : 0u) | (bloom ? 8u : 0u) | (anyCascade_ ? 16u : 0u) | (shadowUpdates_.empty() ? 0u : 32u) | (temporal_ ? 64u : 0u) | (movers_.empty() ? 0u : 128u) | (bounce_.draw ? 256u : 0u) | (bounce_.gather ? 512u : 0u) | (grassJobs_ > 0 ? 1024u : 0u) | (air_ ? 2048u : 0u);
     if (key == graphKey_) return;
     graphKey_ = key;
 
@@ -1782,7 +1791,9 @@ void SceneRenderer::buildGraph(bool selection, bool hasTransparent) {
     n.push_back({"light_clusters", true, {"cull_late", "grass"}, {write("clusters", S::UnorderedAccess), modify("gpu_stats", S::UnorderedAccess)}});
     n.push_back({"ambient_occlusion", ao, {"depth_late"}, {read("depth", S::ShaderResource), write("ao_raw", S::UnorderedAccess)}});
     n.push_back({"occlusion_blur", ao, {"ambient_occlusion"}, {read("depth", S::ShaderResource), read("ao_raw", S::ShaderResource), write("ao", S::UnorderedAccess)}});
-    n.push_back({"lighting", true, {"shadows", "local_shadows", "light_clusters", "occlusion_blur", "bounce_light"}, {read("history", S::ShaderResource), read("bounce_light", S::ShaderResource), read("draw_args", S::IndirectArgument), read("grass_args", S::IndirectArgument), read("grass_blades", S::ShaderResource), read("visible_list", S::ShaderResource), read("depth", S::DepthStencilRead), read("shadow_map", S::ShaderResource), read("shadow_atlas", S::ShaderResource), read("ao", S::ShaderResource), read("clusters", S::ShaderResource), write("hdr_color", S::RenderTarget)}});
+    n.push_back({"air_light", air_, {"shadows", "local_shadows", "light_clusters"}, {read("shadow_map", S::ShaderResource), read("shadow_atlas", S::ShaderResource), read("clusters", S::ShaderResource), read("air_past", S::ShaderResource), write("air_now", S::UnorderedAccess)}});
+    n.push_back({"air_sum", air_, {"air_light"}, {read("air_now", S::ShaderResource), write("air", S::UnorderedAccess)}});
+    n.push_back({"lighting", true, {"shadows", "local_shadows", "light_clusters", "occlusion_blur", "bounce_light", "air_sum"}, {read("history", S::ShaderResource), read("bounce_light", S::ShaderResource), read("draw_args", S::IndirectArgument), read("grass_args", S::IndirectArgument), read("grass_blades", S::ShaderResource), read("visible_list", S::ShaderResource), read("depth", S::DepthStencilRead), read("shadow_map", S::ShaderResource), read("shadow_atlas", S::ShaderResource), read("ao", S::ShaderResource), read("clusters", S::ShaderResource), write("hdr_color", S::RenderTarget)}});
     n.push_back({"transparent", hasTransparent, {"lighting"}, {read("history", S::ShaderResource), read("bounce_light", S::ShaderResource), read("depth", S::DepthStencilRead), read("shadow_map", S::ShaderResource), read("shadow_atlas", S::ShaderResource), read("clusters", S::ShaderResource), modify("hdr_color", S::RenderTarget)}});
     const char* const picture = temporal_ ? "resolved" : "hdr_color";
     n.push_back({"velocity", temporal_ && !movers_.empty(), {"lighting"}, {read("draw_args", S::IndirectArgument), read("visible_list", S::ShaderResource), read("depth", S::DepthStencilRead), write("velocity", S::RenderTarget)}});
@@ -1792,6 +1803,11 @@ void SceneRenderer::buildGraph(bool selection, bool hasTransparent) {
     n.push_back({"post", true, {"bloom", "selection", "temporal"}, {read(picture, S::ShaderResource), read("bloom", S::ShaderResource), read("selection_mask", S::ShaderResource), write("backbuffer", S::RenderTarget)}});
     n.push_back({"overlay", true, {"post"}, {read("depth", S::DepthStencilRead), modify("backbuffer", S::RenderTarget)}});
     n.push_back({"present", true, {"overlay"}, {read("backbuffer", S::ShaderResource), read("gpu_stats", S::TransferSrc)}});
+    if (air_) {
+        for (RenderPassNodeDesc& pass : n) {
+            if (std::strcmp(pass.name, "lighting") == 0 || std::strcmp(pass.name, "transparent") == 0) pass.resources.push_back(read("air", S::ShaderResource));
+        }
+    }
     if (!graph_.build(std::move(n))) ORANGE_ERROR("Render graph: %s", graph_.lastError().c_str());
 }
 
@@ -1822,6 +1838,15 @@ void SceneRenderer::render(VkCommandBuffer cmd, World& world, const RenderView& 
     gatherLights(world, frame);
     fillGlobals(world, view, frame);
     planGrass(world, view, frame);
+    if (air_ && images_[AirSum].handle == VK_NULL_HANDLE) {
+        ImageDesc d;
+        d.format = VK_FORMAT_R16G16B16A16_SFLOAT;
+        d.width = kAirX;
+        d.height = kAirY;
+        d.depth = kAirZ;
+        d.usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+        for (const ImageId id : {AirNow, AirPast, AirSum}) vk_->createImage(d, images_[id]);
+    }
     world.particles.gather(world.scene, view.camera.position, particles_);
     ensure(frame.buffers[Particles], std::max<std::size_t>(particles_.size(), 1) * sizeof(ParticleInstance), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true);
     if (!particles_.empty()) std::memcpy(frame.buffers[Particles].mapped, particles_.data(), particles_.size() * sizeof(ParticleInstance));
@@ -2030,7 +2055,25 @@ void SceneRenderer::render(VkCommandBuffer cmd, World& world, const RenderView& 
     executors_["ambient_occlusion"] = [&](VkCommandBuffer) { occlusionPass(0, AoRaw); };
     executors_["occlusion_blur"] = [&](VkCommandBuffer) { occlusionPass(1, Ao); };
     const auto bindLightingInputs = [&] {
-        pushImages(cmd, false, {{0, images_[Shadow].view, depthRead, shadowSampler_}, {1, images_[Ao].view, readOnly, linearClamp_}, {2, images_[Depth].view, depthRead, nearestClamp_}, {3, images_[ShadowAtlas].view, depthRead, shadowSampler_}, {5, images_[BounceVolume].view, readOnly, linearClamp_}, {6, images_[History].view, readOnly, linearClamp_}});
+        pushImages(cmd, false, {{0, images_[Shadow].view, depthRead, shadowSampler_}, {1, images_[Ao].view, readOnly, linearClamp_}, {2, images_[Depth].view, depthRead, nearestClamp_}, {3, images_[ShadowAtlas].view, depthRead, shadowSampler_}, {5, images_[BounceVolume].view, readOnly, linearClamp_}, {6, images_[History].view, readOnly, linearClamp_}, {7, images_[air_ ? AirSum : BounceVolume].view, readOnly, linearClamp_}});
+    };
+    executors_["air_light"] = [&](VkCommandBuffer) {
+        bind(cmd, AirPipe);
+        pushImages(cmd, true, {{0, images_[Shadow].view, depthRead, shadowSampler_}, {1, images_[AirPast].view, readOnly, linearClamp_}, {3, images_[ShadowAtlas].view, depthRead, shadowSampler_}, {7, images_[BounceVolume].view, readOnly, linearClamp_}}, images_[AirNow].view);
+        Push p;
+        const float i = static_cast<float>(frameNumber_ % 64);
+        p.data[0] = std::fmod(0.5f + i * 0.7548777f, 1.0f);
+        p.data[1] = std::fmod(0.5f + i * 0.5698403f, 1.0f);
+        p.data[2] = std::fmod(i * 0.6180340f, 1.0f);
+        p.data[3] = airValid_ ? 1.0f : 0.0f;
+        push(cmd, p);
+        vkCmdDispatch(cmd, kAirX / 4, (kAirY + 3) / 4, kAirZ / 4);
+    };
+    executors_["air_sum"] = [&](VkCommandBuffer) {
+        bind(cmd, AirSumPipe);
+        pushImages(cmd, true, {{1, images_[AirNow].view, readOnly, nearestClamp_}}, images_[AirSum].view);
+        push(cmd, Push{});
+        vkCmdDispatch(cmd, groups(kAirX), groups(kAirY), 1);
     };
     executors_["lighting"] = [&](VkCommandBuffer) {
         if (vk_->pipelineStatistics) vkCmdBeginQuery(cmd, frame.pixelQuery, 0, 0);
@@ -2226,6 +2269,11 @@ void SceneRenderer::render(VkCommandBuffer cmd, World& world, const RenderView& 
         vkCmdWriteTimestamp2(cmd, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, frame.timestamps, q + 1);
         frame.timedPasses.push_back(pass.name);
     }
+    if (air_) {
+        std::swap(images_[AirNow], images_[AirPast]);
+        std::swap(tracks_["air_now"], tracks_["air_past"]);
+    }
+    airValid_ = air_;
     if (temporal_) {
         std::swap(images_[Resolved], images_[History]);
         std::swap(tracks_["resolved"], tracks_["history"]);

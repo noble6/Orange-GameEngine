@@ -24,6 +24,7 @@ struct RenderSettings {
     bool reflections = true;       // Smooth surfaces mirror what is on screen. Needs temporal.
     bool bloom = true;
     bool antialiasing = true;
+    bool airLight = true;
     bool grass = true;
     float grassDistance = 90.0f;
     float grassDensity = 1.0f;
@@ -55,6 +56,7 @@ struct RenderSettings {
         v.field("reflections", reflections);
         v.field("bloom", bloom);
         v.field("antialiasing", antialiasing);
+        v.field("airLight", airLight);
         v.field("grass", grass);
         v.field("grassDistance", grassDistance, range(10.0f, 400.0f));
         v.field("grassDensity", grassDensity, range(0.05f, 1.0f));
@@ -140,10 +142,10 @@ public:
     RenderSettings settings;
 
 private:
-    enum ImageId { Depth, HiZ, Shadow, ShadowAtlas, AoRaw, Ao, Hdr, Bloom, Selection, Ldr, Velocity, Resolved, History, SunView, SunViewDepth, BounceVolume, ImageCount };
+    enum ImageId { Depth, HiZ, Shadow, ShadowAtlas, AoRaw, Ao, Hdr, Bloom, Selection, Ldr, Velocity, Resolved, History, SunView, SunViewDepth, BounceVolume, AirNow, AirPast, AirSum, ImageCount };
     enum BufferId { Instances, Meshes, Materials, Lights, Visible, DrawArgs, Visibility, Clusters, Stats, BounceCells, Blades, GrassArgs, GrassPlan, Ground, GrassArgsTemplate, Particles, Palettes, ShadowViews, PastRows, PastPalettes, Lines, ArgsTemplate, StatsReadback, GlobalsBuffer, BufferCount };
     enum PipelineId {
-        CullPipe, HizPipe, ClusterPipe, SsaoPipe, TemporalPipe, BouncePipe, BouncePublishPipe, BloomPipe, GrassPlacePipe,
+        CullPipe, HizPipe, ClusterPipe, SsaoPipe, TemporalPipe, BouncePipe, BouncePublishPipe, BloomPipe, GrassPlacePipe, AirPipe, AirSumPipe,
         DepthPipe, SkinDepthPipe, ShadowPipe, SkinShadowPipe, LocalShadowPipe, SkinLocalShadowPipe,
         LightingPipe, SkinLightingPipe, LampLightingPipe, SkinLampLightingPipe, VelocityPipe, SkinVelocityPipe, SunViewPipe, SkinSunViewPipe, VoxelPipe, SkinVoxelPipe, OverdrawPipe, SkyPipe, TransparentPipe, ParticlePipe, MaskPipe, PostPipe, GridPipe, LinePipe,
         GrassDepthPipe, GrassPipe, GrassLampPipe, PipelineCount
@@ -201,6 +203,8 @@ private:
     void gatherLights(World& world, Frame& frame);
     void planGrass(World& world, const RenderView& view, Frame& frame);
     std::vector<std::array<std::uint32_t, 4>> grassPlan_;
+    bool air_ = false;       // Fog is lit through the air volume this frame.
+    bool airValid_ = false;  // The volume holds the last frame.
     std::uint32_t grassJobs_ = 0;  // Groups of places near the camera this frame. 0 when nothing grows.
     std::array<Vec4, 5> cullPlanes_{};
     void planLocalShadows(World& world, const RenderView& view, Frame& frame);

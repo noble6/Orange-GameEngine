@@ -315,6 +315,8 @@ void Editor::drawRenderSettings() {
     ImGui::Checkbox("Ambient occlusion", &r.ambientOcclusion);
     ImGui::Checkbox("Bloom", &r.bloom);
     ImGui::Checkbox("Fog", &r.fog);
+    ImGui::Checkbox("Light in fog", &r.airLight);
+    ImGui::SetItemTooltip("Shafts of sunlight and glow around lamps, wherever the scene has fog");
     ImGui::Checkbox("Grass", &r.grass);
     if (r.grass) {
         ImGui::SetNextItemWidth(150);

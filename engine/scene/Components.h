@@ -505,6 +505,7 @@ struct Environment {
     Vec3 fogColor{0.55f, 0.64f, 0.76f};
     float fogDensity = 0.004f;
     float fogHeight = 0.08f;
+    float fogLight = 1.0f;
     float windSpeed = 0.35f;
     float windDirection = 30.0f;
     float exposure = 1.0f;
@@ -527,6 +528,7 @@ struct Environment {
         v.field("ambient", ambient, range(0.0f, 5.0f, 0.01f));
         v.field("fogColor", fogColor, kind(FieldKind::Color));
         v.field("fogDensity", fogDensity, range(0.0f, 1.0f, 0.0005f));
+        v.field("fogLight", fogLight, range(0.0f, 10.0f, 0.01f, "How bright the sun and lamps shine in fog. Shadows cut shafts into it"));
         v.field("windSpeed", windSpeed, range(0.0f, 2.0f, 0.005f, "Moves grass"));
         v.field("windDirection", windDirection, range(-360.0f, 360.0f, 1.0f));
         v.field("fogHeight", fogHeight, range(0.0f, 2.0f, 0.002f, "Falloff with height"));

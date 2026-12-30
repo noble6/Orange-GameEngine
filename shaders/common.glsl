@@ -73,7 +73,7 @@ layout(set = 0, binding = 0, std140) uniform Globals {
     vec4 skyHorizon;               // w: ambient
     vec4 ground;
     vec4 fogColor;                 // w: density
-    vec4 fogParams;                // x: height falloff
+    vec4 fogParams;                // x: height falloff, y: reach of the air volume or 0, z: how much light fog scatters
     vec4 post;                     // exposure, bloom, vignette, saturation
     vec4 ao;                       // strength, radius, enabled
     vec4 lod;                      // projection scale, pixel error, near plane, forced lod or -1
@@ -120,19 +120,20 @@ vec3 skyColor(vec3 d) {
 }
 
 // Exponential height fog, integrated analytically so it needs no pass of its own.
-vec3 applyFog(vec3 color, vec3 world) {
+// How much of the sun the fog sends on, by the angle between the view and the sun.
+float airLobe(float towards) { return g.fogParams.z * (0.03 + 0.13 * pow(max(towards, 0), 6)); }
+
+// Fog between two points on a line of sight.
+vec3 applyFog(vec3 color, vec3 from, vec3 to) {
     float density = g.fogColor.w;
     if (density <= 0) return color;
-    vec3 ray = world - g.eye.xyz;
+    vec3 ray = to - from;
     float dist = length(ray);
     float k = max(g.fogParams.x, 1e-4);
     float h = clamp(ray.y * k, -40.0, 40.0);
     float line = abs(h) > 1e-3 ? (1 - exp(-h)) / h : 1.0;
-    float amount = density * dist * exp(-clamp(g.eye.y * k, -10.0, 40.0)) * line;
-    float f = 1 - exp(-max(amount, 0));
+    float amount = density * dist * exp(-clamp(from.y * k, -10.0, 40.0)) * line;
     vec3 fog = g.fogColor.rgb * g.skyTop.w;
-    if (g.sunDirection.w > 0) {
-        fog += g.sunColor.rgb * 0.08 * pow(max(dot(ray / max(dist, 1e-3), g.sunDirection.xyz), 0), 8);
-    }
-    return mix(color, fog, f);
+    if (g.sunDirection.w > 0) fog += g.sunColor.rgb * airLobe(dot(ray / max(dist, 1e-3), g.sunDirection.xyz));
+    return mix(fog, color, exp(-max(amount, 0)));
 }

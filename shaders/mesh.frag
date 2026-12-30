@@ -32,7 +32,7 @@ void main() {
     s.emissive = vec3(0);
     s.roughness = 0.62;
     s.metallic = 0;
-    s.occlusion = mix(mix(0.3, 0.8, far), 1.0, inUv.x);
+    s.occlusion = mix(mix(0.45, 0.85, far), 1.0, inUv.x);
     s.alpha = 1;
 #else
     Instance inst = instances[inInstance];
@@ -50,7 +50,7 @@ void main() {
         if (through > 0.01) color += s.albedo * g.sunColor.rgb * through * sunShadow(inWorld, s.normal);
     }
 #endif
-    color = applyFog(color, inWorld);
+    color = throughAir(color, inWorld, gl_FragCoord.xy * g.viewport.zw);
 #ifdef TRANSPARENT
     outColor = vec4(color * s.alpha, s.alpha);
 #else

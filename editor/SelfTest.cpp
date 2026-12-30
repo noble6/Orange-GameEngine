@@ -15,6 +15,22 @@ namespace fs = std::filesystem;
 
 namespace orange {
 
+namespace {
+
+// Switches one of the reflected options, or all of them.
+struct Flipper {
+    int which = -1;
+    int at = 0;
+    void field(const char*, bool& v, const FieldInfo& = {}) {
+        if (which < 0 || which == at) v = !v;
+        ++at;
+    }
+    template <class T>
+    void field(const char*, T&, const FieldInfo& = {}) {}
+};
+
+}  // namespace
+
 // Drives the real editor through typical sessions and compares scene contents after every step.
 int Editor::selfTest() {
     int failures = 0;
@@ -587,6 +603,32 @@ int Editor::selfTest() {
     check(bare > 0.02, "the picture has shadows");
     check(wrong < noise * 1.5 + 0.001, "cached shadows match");
 
+    // Fog without shadows looks the same from the air volume as from the formula. With shadows it does not.
+    {
+        const Environment was = s.environment;
+        s.environment.fogDensity = 0.06f;
+        s.environment.fogLight = 5;
+        s.environment.fogColor = Vec3{};
+        const Entity roof = s.create("Roof");
+        s.transform(roof).position = Vec3{0, 9, 0};
+        s.transform(roof).scale = Vec3{16, 0.5f, 16};
+        s.add<MeshRenderer>(roof);
+        const auto foggy = [&](bool air, bool shade) {
+            app_.renderer.settings.airLight = air;
+            app_.renderer.settings.shadows = shade;
+            frames(40);
+            return shoot();
+        };
+        const double open = foggy(true, false).difference(foggy(false, false), 5);
+        const double shaded = foggy(true, true).difference(foggy(false, true), 5);
+        app_.renderer.settings.airLight = true;
+        s.environment = was;
+        s.destroy(roof);
+        std::printf("fog: %.3f%% differs in the open, %.3f%% with shadows\n", open * 100, shaded * 100);
+        check(open < 0.005, "lit fog matches the formula");
+        check(shaded > open + 0.01, "shadows show in fog");
+    }
+
     // Grass grows where a layer that has some is painted, and nowhere else.
     {
         const Json blocks = s.save();
@@ -615,6 +657,26 @@ int Editor::selfTest() {
         frames(20);
         const double none = soil.difference(shoot());
         app_.renderer.settings.grass = true;
+        // Every option alone, then all of them, off and on again.
+        const RenderSettings usual = app_.renderer.settings;
+        int options = 0;
+        const auto flip = [&](int which) {
+            app_.renderer.settings = usual;
+            Flipper f{which};
+            app_.renderer.settings.reflect(f);
+            options = f.at;
+            frames(2);
+        };
+        flip(-1);
+        for (int i = 0; i < options; ++i) flip(i);
+        for (int v = 0; v < static_cast<int>(DebugView::Count); ++v) {
+            app_.renderer.settings = usual;
+            app_.renderer.settings.view = static_cast<DebugView>(v);
+            frames(2);
+        }
+        app_.renderer.settings = usual;
+        frames(4);
+        check(options >= 12 && app_.renderer.stats().instances > 0, "every render option can be switched");
         const double grass = grown.difference(bald);
         std::printf("grass: changes %.1f%% of the picture, %.3f%% on soil\n", grass * 100, none * 100);
         check(grass > 0.05, "grass grows on its layer");

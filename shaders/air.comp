@@ -1,0 +1,84 @@
+#version 460
+#define LOCAL_SHADOWS
+#define ONE_TAP
+#include "common.glsl"
+#include "shadows.glsl"
+#include "air.glsl"
+// Light in the air. The space in view is cut into 160 by 90 by 64 cells. The first pass finds how much light each
+// one sends towards the eye, looking at another place inside the cell every frame and blending with where the cell
+// was before. The second adds the cells up from front to back.
+#ifdef SUM
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(set = 1, binding = 1) uniform sampler3D scattered;
+layout(set = 1, binding = 4, rgba16f) uniform writeonly image3D dst;
+
+void main() {
+    ivec3 size = imageSize(dst);
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    if (p.x >= size.x || p.y >= size.y) return;
+    vec2 ndc = (vec2(p) + 0.5) / vec2(size.xy) * 2 - 1;
+    vec4 h = g.invCleanViewProj * vec4(ndc.x, -ndc.y, 0.5, 1);
+    vec3 d = normalize(h.xyz / h.w - g.eye.xyz);
+    float stretch = 1 / max(-(g.view * vec4(d, 0)).z, 1e-3);  // Rays at the edge are longer.
+    vec3 light = vec3(0);
+    float clear = 1, before = 0;
+    for (int i = 0; i < size.z; ++i) {
+        float after = airDepth(float(i + 1) / size.z);
+        vec4 s = texelFetch(scattered, ivec3(p, i), 0);
+        float pass = exp(-s.a * (after - before) * stretch);
+        light += clear * s.rgb * (1 - pass) / max(s.a, 1e-6);
+        clear *= pass;
+        before = after;
+        imageStore(dst, ivec3(p, i), vec4(light, clear));
+    }
+}
+#else
+layout(local_size_x = 4, local_size_y = 4, local_size_z = 4) in;
+layout(set = 1, binding = 1) uniform sampler3D before;
+layout(set = 1, binding = 4, rgba16f) uniform writeonly image3D dst;
+
+void main() {
+    ivec3 size = imageSize(dst), p = ivec3(gl_GlobalInvocationID);
+    if (any(greaterThanEqual(p, size))) return;
+    // Neighbours look at different depths, so that what is left of the noise is fine enough to blend away.
+    float dither = fract(52.9829189 * fract(dot(vec2(p.xy), vec2(0.06711056, 0.00583715))) + pc.data.z);
+    vec3 at = (vec3(p) + vec3(pc.data.xy, dither)) / vec3(size);
+    vec4 h = g.invCleanViewProj * vec4(at.x * 2 - 1, 1 - at.y * 2, 0.5, 1);
+    vec3 d = normalize(h.xyz / h.w - g.eye.xyz);
+    float along = max(-(g.view * vec4(d, 0)).z, 1e-3);
+    float z = airDepth(at.z);
+    vec3 world = g.eye.xyz + d * (z / along);
+
+    float density = g.fogColor.w * exp(-clamp(world.y * max(g.fogParams.x, 1e-4), -10.0, 40.0));
+    vec3 light = g.fogColor.rgb * g.skyTop.w;
+    if (g.sunDirection.w > 0) {
+        float lobe = airLobe(dot(d, g.sunDirection.xyz));
+        light += g.sunColor.rgb * lobe * sunShadow(world, g.sunDirection.xyz);
+    }
+    uint list = clusterIndex(at.xy * g.viewport.xy, z), count = clusters[list];
+    for (uint i = 0; i < count; ++i) {
+        GpuLight l = lights[clusters[list + 1 + i]];
+        vec3 to = l.positionRange.xyz - world;
+        float d2 = dot(to, to), range = l.positionRange.w;
+        if (d2 > range * range) continue;
+        vec3 dir = to * inversesqrt(max(d2, 1e-6));
+        float window = clamp(1 - pow(d2 / (range * range), 2), 0, 1);
+        float power = window * window / max(d2, 0.25);
+        if (l.color.w > 0) power *= smoothstep(l.direction.w, l.params.x, dot(-dir, l.direction.xyz));
+        if (power > 0 && l.params.y > 0) power *= localShadow(l, world, dir, to);
+        light += l.color.rgb * power * g.fogParams.z * 0.0796;  // Evenly to all sides.
+    }
+    vec4 now = vec4(light * density, density);
+
+    // Where the middle of this cell was in the last frame.
+    vec3 center = (vec3(p) + 0.5) / vec3(size);
+    vec4 hc = g.invCleanViewProj * vec4(center.x * 2 - 1, 1 - center.y * 2, 0.5, 1);
+    vec3 dc = normalize(hc.xyz / hc.w - g.eye.xyz);
+    vec3 place = g.eye.xyz + dc * (airDepth(center.z) / max(-(g.view * vec4(dc, 0)).z, 1e-3));
+    vec4 past = g.previousViewProj * vec4(place, 1);
+    vec3 uvw = vec3(past.xy / past.w * vec2(0.5, -0.5) + 0.5, airSlice(past.w));
+    float keep = pc.data.w > 0 && past.w > 0 && all(greaterThanEqual(uvw, vec3(0))) && all(lessThanEqual(uvw, vec3(1))) ? 0.93 : 0.0;
+    if (keep > 0) now = mix(now, textureLod(before, uvw, 0), keep);
+    imageStore(dst, p, now);
+}
+#endif

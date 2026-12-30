@@ -57,6 +57,8 @@ void Editor::buildExperiments() {
         {"Shadow map 1024", "Softer sun shadow edges", 2, [](R& r) { r.shadowResolution = 1024; }, [](const R& r) { return r.shadows && r.shadowResolution > 1024; }},
         {"Bloom", "Glow around bright things", 3, [](R& r) { r.bloom = false; }, [](const R& r) { return r.bloom; }},
         {"Screen reflections", "Smooth surfaces mirror what is on screen", 3, [](R& r) { r.reflections = false; }, [](const R& r) { return r.antialiasing && r.temporal && r.reflections; }},
+        {"Light in fog", "Shafts of sunlight and glow around lamps", 4, [](R& r) { r.airLight = false; }, [](const R& r) { return r.fog && r.airLight; }},
+        {"Grass density 50%", "Half as many blades", 5, [](R& r) { r.grassDensity *= 0.5f; }, [](const R& r) { return r.grass && r.grassDensity > 0.6f; }},
         {"Local light shadows", "Shadows of point and spot lights", 4, [](R& r) { r.localShadows = false; }, [](const R& r) { return r.shadows && r.localShadows; }},
         {"Ambient occlusion", "Soft shading in corners", 5, [](R& r) { r.ambientOcclusion = false; }, [](const R& r) { return r.ambientOcclusion; }},
         {"Bounce light", "Light that surfaces pass on, and darker interiors", 6, [](R& r) { r.bounceLight = false; }, [](const R& r) { return r.bounceLight; }},

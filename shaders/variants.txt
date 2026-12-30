@@ -43,3 +43,5 @@ grass.vert             grass.vert
 grass_depth.vert       grass.vert        -DDEPTH_ONLY
 grass.frag             mesh.frag         -DGRASS
 grass_lamps.frag       mesh.frag         -DGRASS -DLOCAL_SHADOWS
+air.comp               air.comp
+air_sum.comp           air.comp          -DSUM

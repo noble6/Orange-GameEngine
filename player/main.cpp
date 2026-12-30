@@ -33,6 +33,7 @@ struct Options {
     bool bounce = true;
     bool reflections = true;
     bool grass = true;
+    bool air = true;
     float scale = 0;
     float dynamicMs = 0;
     bool audit = false;
@@ -58,6 +59,7 @@ void usage() {
         "  --fly              move the camera along a fixed path, for benchmarks that are not a still picture\n"
         "  --no-bounce        without bounced sunlight\n"
         "  --no-reflections   without screen reflections\n"
+        "  --no-air           without light shafts in fog\n"
         "  --no-grass         without grass on terrain\n"
         "  --no-temporal      old edge filter instead of temporal anti-aliasing\n"
         "  --dynamic=MS       lower the resolution as far as needed to stay under this GPU time\n"
@@ -183,6 +185,7 @@ int main(int argc, char** argv) {
         else if (a == "--no-bounce") o.bounce = false;
         else if (a == "--no-reflections") o.reflections = false;
         else if (a == "--no-grass") o.grass = false;
+        else if (a == "--no-air") o.air = false;
         else if (const char* v10 = value("--dynamic=")) o.dynamicMs = static_cast<float>(std::atof(v10));
         else if (const char* v9 = value("--scale=")) o.scale = static_cast<float>(std::atof(v9));
         else if (a == "--no-vsync") o.vsync = false;
@@ -292,6 +295,7 @@ int main(int argc, char** argv) {
     app.renderer.settings.loadEnvironment();
     app.renderer.settings.shadowCaching = o.cacheShadows;
     if (!o.reflections) app.renderer.settings.reflections = false;
+    if (!o.air) app.renderer.settings.airLight = false;
     if (!o.grass) app.renderer.settings.grass = false;
     if (!o.bounce) app.renderer.settings.bounceLight = false;
     if (!o.temporal) app.renderer.settings.temporal = false;
