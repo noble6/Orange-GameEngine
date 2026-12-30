@@ -1334,7 +1334,7 @@ void ScriptEngine::start(unsigned seed) {
     lua_setglobal(L, "print");
     lua_pushcfunction(L, luaRequire);
     lua_setglobal(L, "require");
-    for (const auto& [name, fn] : {std::pair{"_arm", armThread}, std::pair{"_report", reportError}, std::pair{"_current", currentEntity}, std::pair{"debug_trace", threadTrace}}) {
+    for (const auto& [name, fn] : std::initializer_list<std::pair<const char*, lua_CFunction>>{{"_arm", armThread}, {"_report", reportError}, {"_current", currentEntity}, {"debug_trace", threadTrace}}) {
         lua_pushcfunction(L, fn);
         lua_setglobal(L, name);
     }
