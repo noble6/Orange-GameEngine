@@ -126,7 +126,8 @@ private:
     enum BufferId { Instances, Meshes, Materials, Lights, Visible, DrawArgs, Visibility, Clusters, Stats, Particles, Palettes, ShadowViews, Lines, ArgsTemplate, StatsReadback, GlobalsBuffer, BufferCount };
     enum PipelineId {
         CullPipe, HizPipe, ClusterPipe, SsaoPipe, BloomPipe,
-        DepthPipe, ShadowPipe, LocalShadowPipe, LightingPipe, OverdrawPipe, SkyPipe, TransparentPipe, ParticlePipe, MaskPipe, PostPipe, GridPipe, LinePipe, LineHiddenPipe,
+        DepthPipe, SkinDepthPipe, ShadowPipe, SkinShadowPipe, LocalShadowPipe, SkinLocalShadowPipe,
+        LightingPipe, SkinLightingPipe, LampLightingPipe, SkinLampLightingPipe, OverdrawPipe, SkyPipe, TransparentPipe, ParticlePipe, MaskPipe, PostPipe, GridPipe, LinePipe, LineHiddenPipe,
         PipelineCount
     };
     struct Frame {
@@ -188,7 +189,7 @@ private:
     void push(VkCommandBuffer cmd, const Push& data);
     void pushImages(VkCommandBuffer cmd, bool compute, std::initializer_list<std::tuple<std::uint32_t, VkImageView, VkImageLayout, VkSampler>> sampled, VkImageView storage = VK_NULL_HANDLE);
     void beginPass(VkCommandBuffer cmd, std::uint32_t width, std::uint32_t height, VkImageView color, bool clearColor, VkImageView depth, bool clearDepth, bool depthWrite, bool flip = true);
-    void drawBatches(VkCommandBuffer cmd, std::uint32_t pass);
+    void drawBatches(VkCommandBuffer cmd, PipelineId rigid, PipelineId skinned, std::uint32_t firstPass, std::uint32_t passes = 1);
     void bindGeometry(VkCommandBuffer cmd);
     void dispatchCull(VkCommandBuffer cmd, std::uint32_t mode, std::uint32_t pass, std::uint32_t argsPass);
     std::size_t meshCapacity() const { return meshCapacity_; }

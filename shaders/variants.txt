@@ -8,9 +8,14 @@ mesh.vert              mesh.vert
 mesh_depth.vert        mesh.vert         -DDEPTH_ONLY
 mesh_shadow.vert       mesh.vert         -DSHADOW
 mesh_local_shadow.vert mesh.vert         -DLOCAL_SHADOW
+skin.vert              mesh.vert         -DSKINNED
+skin_depth.vert        mesh.vert         -DSKINNED -DDEPTH_ONLY
+skin_shadow.vert       mesh.vert         -DSKINNED -DSHADOW
+skin_local_shadow.vert mesh.vert         -DSKINNED -DLOCAL_SHADOW
 mesh.frag              mesh.frag
+mesh_lamps.frag        mesh.frag         -DLOCAL_SHADOWS
 mesh_overdraw.frag     mesh.frag         -DOVERDRAW
-mesh_transparent.frag  mesh.frag         -DTRANSPARENT
+mesh_transparent.frag  mesh.frag         -DTRANSPARENT -DLOCAL_SHADOWS
 mask.frag              mask.frag
 sky.frag               sky.frag
 fullscreen.vert        fullscreen.vert

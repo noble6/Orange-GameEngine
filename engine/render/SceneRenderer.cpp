@@ -321,16 +321,19 @@ bool SceneRenderer::createPipelines(std::array<VkPipeline, PipelineCount>& out) 
     compute(SsaoPipe, "ssao.comp");
     compute(BloomPipe, "bloom.comp");
     const VkCompareOp closer = VK_COMPARE_OP_GREATER_OR_EQUAL;
-    graphics(DepthPipe, {"mesh_depth.vert", nullptr, VertexKind::Mesh, VK_FORMAT_UNDEFINED, kDepthFormat, true, closer, Blend::Off, VK_CULL_MODE_BACK_BIT});
-    graphics(ShadowPipe, {"mesh_shadow.vert", nullptr, VertexKind::Mesh, VK_FORMAT_UNDEFINED, kShadowFormat, true, VK_COMPARE_OP_LESS_OR_EQUAL, Blend::Off, VK_CULL_MODE_NONE, true});
-    graphics(LocalShadowPipe, {"mesh_local_shadow.vert", nullptr, VertexKind::Mesh, VK_FORMAT_UNDEFINED, kShadowFormat, true, VK_COMPARE_OP_LESS_OR_EQUAL, Blend::Off, VK_CULL_MODE_NONE, true});
-    // The depth prepass already resolved visibility, so EQUAL shades every pixel exactly once.
-    graphics(LightingPipe, {"mesh.vert", "mesh.frag", VertexKind::Mesh, kHdrFormat, kDepthFormat, false, VK_COMPARE_OP_EQUAL, Blend::Off, VK_CULL_MODE_BACK_BIT});
-    graphics(OverdrawPipe, {"mesh.vert", "mesh_overdraw.frag", VertexKind::Mesh, kHdrFormat, kDepthFormat, false, VK_COMPARE_OP_ALWAYS, Blend::Add, VK_CULL_MODE_BACK_BIT});
+    for (const bool skin : {false, true}) {
+        graphics(skin ? SkinDepthPipe : DepthPipe, {skin ? "skin_depth.vert" : "mesh_depth.vert", nullptr, VertexKind::Mesh, VK_FORMAT_UNDEFINED, kDepthFormat, true, closer, Blend::Off, VK_CULL_MODE_BACK_BIT});
+        graphics(skin ? SkinShadowPipe : ShadowPipe, {skin ? "skin_shadow.vert" : "mesh_shadow.vert", nullptr, VertexKind::Mesh, VK_FORMAT_UNDEFINED, kShadowFormat, true, VK_COMPARE_OP_LESS_OR_EQUAL, Blend::Off, VK_CULL_MODE_NONE, true});
+        graphics(skin ? SkinLocalShadowPipe : LocalShadowPipe, {skin ? "skin_local_shadow.vert" : "mesh_local_shadow.vert", nullptr, VertexKind::Mesh, VK_FORMAT_UNDEFINED, kShadowFormat, true, VK_COMPARE_OP_LESS_OR_EQUAL, Blend::Off, VK_CULL_MODE_NONE, true});
+        // The depth prepass already resolved visibility, so EQUAL shades every pixel exactly once.
+        graphics(skin ? SkinLightingPipe : LightingPipe, {skin ? "skin.vert" : "mesh.vert", "mesh.frag", VertexKind::Mesh, kHdrFormat, kDepthFormat, false, VK_COMPARE_OP_EQUAL, Blend::Off, VK_CULL_MODE_BACK_BIT});
+        graphics(skin ? SkinLampLightingPipe : LampLightingPipe, {skin ? "skin.vert" : "mesh.vert", "mesh_lamps.frag", VertexKind::Mesh, kHdrFormat, kDepthFormat, false, VK_COMPARE_OP_EQUAL, Blend::Off, VK_CULL_MODE_BACK_BIT});
+    }
+    graphics(OverdrawPipe, {"skin.vert", "mesh_overdraw.frag", VertexKind::Mesh, kHdrFormat, kDepthFormat, false, VK_COMPARE_OP_ALWAYS, Blend::Add, VK_CULL_MODE_BACK_BIT});
     graphics(SkyPipe, {"fullscreen.vert", "sky.frag", VertexKind::None, kHdrFormat, kDepthFormat, false, VK_COMPARE_OP_EQUAL});
-    graphics(TransparentPipe, {"mesh.vert", "mesh_transparent.frag", VertexKind::Mesh, kHdrFormat, kDepthFormat, false, closer, Blend::Premultiplied, VK_CULL_MODE_BACK_BIT});
+    graphics(TransparentPipe, {"skin.vert", "mesh_transparent.frag", VertexKind::Mesh, kHdrFormat, kDepthFormat, false, closer, Blend::Premultiplied, VK_CULL_MODE_BACK_BIT});
     graphics(ParticlePipe, {"particle.vert", "particle.frag", VertexKind::None, kHdrFormat, kDepthFormat, false, closer, Blend::Premultiplied});
-    graphics(MaskPipe, {"mesh.vert", "mask.frag", VertexKind::Mesh, VK_FORMAT_R8_UNORM, VK_FORMAT_UNDEFINED, false, VK_COMPARE_OP_ALWAYS, Blend::Off, VK_CULL_MODE_NONE});
+    graphics(MaskPipe, {"skin.vert", "mask.frag", VertexKind::Mesh, VK_FORMAT_R8_UNORM, VK_FORMAT_UNDEFINED, false, VK_COMPARE_OP_ALWAYS, Blend::Off, VK_CULL_MODE_NONE});
     graphics(PostPipe, {"fullscreen.vert", "post.frag", VertexKind::None, kLdrFormat});
     graphics(GridPipe, {"fullscreen.vert", "grid.frag", VertexKind::None, kLdrFormat, kDepthFormat, false, closer, Blend::Alpha});
     graphics(LinePipe, {"line.vert", "line.frag", VertexKind::Line, kLdrFormat, kDepthFormat, false, closer, Blend::Alpha});
@@ -854,15 +857,21 @@ void SceneRenderer::planLocalShadows(World& world, const RenderView& view, Frame
     }
 
     ensure(frame.buffers[ShadowViews], shadowTiles_.size() * sizeof(GpuShadowView), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true);
-    auto* out = static_cast<GpuShadowView*>(frame.buffers[ShadowViews].mapped);
+    // Mapped memory is slow to write in small pieces, so build the records first and copy only the used ones.
+    std::array<GpuShadowView, kAtlasSize / kTileSize * (kAtlasSize / kTileSize)> views;
     const std::uint32_t across = kAtlasSize / kTileSize;
+    const float k = 1.0f / static_cast<float>(across);
+    std::size_t used = 0;
     stats_.localShadowViews = 0;
     for (std::uint32_t t = 0; t < shadowTiles_.size(); ++t) {
         const ShadowTile& tile = shadowTiles_[t];
-        if (tile.light != kNoEntity) ++stats_.localShadowViews;
-        const float k = 1.0f / static_cast<float>(across);
-        out[t] = GpuShadowView{tile.drawn, {static_cast<float>(t % across) * k, static_cast<float>(t / across) * k, k, k}, {tile.texel, 1.0f / static_cast<float>(kTileSize), 0, 0}};
+        if (tile.light == kNoEntity) continue;
+        ++stats_.localShadowViews;
+        for (; used < t; ++used) views[used] = GpuShadowView{};
+        views[t] = GpuShadowView{tile.drawn, {static_cast<float>(t % across) * k, static_cast<float>(t / across) * k, k, k}, {tile.texel, 1.0f / static_cast<float>(kTileSize), 0, 0}};
+        used = t + 1;
     }
+    if (used > 0) std::memcpy(frame.buffers[ShadowViews].mapped, views.data(), used * sizeof(GpuShadowView));
     stats_.localShadowsDrawn = static_cast<std::uint32_t>(shadowUpdates_.size());
 }
 
@@ -1229,11 +1238,25 @@ void SceneRenderer::bindGeometry(VkCommandBuffer cmd) {
     vkCmdBindIndexBuffer(cmd, indices_.handle, 0, VK_INDEX_TYPE_UINT32);
 }
 
-void SceneRenderer::drawBatches(VkCommandBuffer cmd, std::uint32_t pass) {
-    if (perMesh_.empty()) return;
-    const std::uint32_t count = static_cast<std::uint32_t>(perMesh_.size()) * kMaxLods;
-    const VkDeviceSize offset = static_cast<VkDeviceSize>(pass) * meshCapacity_ * kMaxLods * sizeof(VkDrawIndexedIndirectCommand);
-    vkCmdDrawIndexedIndirect(cmd, shared_[DrawArgs].handle, offset, count, sizeof(VkDrawIndexedIndirectCommand));
+// Draws the culled objects of some passes. Rigid and skinned meshes use different vertex shaders.
+void SceneRenderer::drawBatches(VkCommandBuffer cmd, PipelineId rigid, PipelineId skinned, std::uint32_t firstPass, std::uint32_t passes) {
+    for (const bool skin : {false, true}) {
+        bool bound = false;
+        for (std::size_t first = 0; first < perMesh_.size();) {
+            if (perMesh_[first] == 0 || meshSlots_[first].skinned != skin) {
+                ++first;
+                continue;
+            }
+            std::size_t last = first + 1;
+            while (last < perMesh_.size() && (perMesh_[last] == 0 || meshSlots_[last].skinned == skin)) ++last;
+            if (!std::exchange(bound, true)) bind(cmd, skin ? skinned : rigid);
+            for (std::uint32_t pass = firstPass; pass < firstPass + passes; ++pass) {
+                const VkDeviceSize offset = (static_cast<VkDeviceSize>(pass) * meshCapacity_ + first) * kMaxLods * sizeof(VkDrawIndexedIndirectCommand);
+                vkCmdDrawIndexedIndirect(cmd, shared_[DrawArgs].handle, offset, static_cast<std::uint32_t>(last - first) * kMaxLods, sizeof(VkDrawIndexedIndirectCommand));
+            }
+            first = last;
+        }
+    }
 }
 
 void SceneRenderer::dispatchCull(VkCommandBuffer cmd, std::uint32_t mode, std::uint32_t pass, std::uint32_t argsPass) {
@@ -1423,10 +1446,9 @@ void SceneRenderer::render(VkCommandBuffer cmd, World& world, const RenderView& 
     };
     const auto depthPass = [&](bool first, std::uint32_t pass) {
         beginPass(cmd, width_, height_, VK_NULL_HANDLE, false, images_[Depth].view, first, true);
-        bind(cmd, DepthPipe);
         bindGeometry(cmd);
         push(cmd, Push{});
-        drawBatches(cmd, pass);
+        drawBatches(cmd, DepthPipe, SkinDepthPipe, pass);
         vkCmdEndRendering(cmd);
     };
 
@@ -1467,12 +1489,11 @@ void SceneRenderer::render(VkCommandBuffer cmd, World& world, const RenderView& 
     executors_["shadows"] = [&](VkCommandBuffer) {
         for (std::uint32_t c = 0; c < kCascades; ++c) {
             beginPass(cmd, images_[Shadow].width, images_[Shadow].height, VK_NULL_HANDLE, false, images_[Shadow].layerViews[c], true, true, false);
-            bind(cmd, ShadowPipe);
             bindGeometry(cmd);
             Push p;
             p.pass = c;
             push(cmd, p);
-            drawBatches(cmd, 2 + c);
+            drawBatches(cmd, ShadowPipe, SkinShadowPipe, 2 + c);
             vkCmdEndRendering(cmd);
         }
     };
@@ -1495,12 +1516,11 @@ void SceneRenderer::render(VkCommandBuffer cmd, World& world, const RenderView& 
             const VkViewport vp{static_cast<float>(area.offset.x), static_cast<float>(area.offset.y) + static_cast<float>(kTileSize), static_cast<float>(kTileSize), -static_cast<float>(kTileSize), 0, 1};
             vkCmdSetViewport(cmd, 0, 1, &vp);
             vkCmdSetScissor(cmd, 0, 1, &area);
-            bind(cmd, LocalShadowPipe);
             bindGeometry(cmd);
             Push p;
             p.pass = t;
             push(cmd, p);
-            drawBatches(cmd, kLocalPass + static_cast<std::uint32_t>(u));
+            drawBatches(cmd, LocalShadowPipe, SkinLocalShadowPipe, kLocalPass + static_cast<std::uint32_t>(u));
             vkCmdEndRendering(cmd);
         }
     };
@@ -1527,9 +1547,9 @@ void SceneRenderer::render(VkCommandBuffer cmd, World& world, const RenderView& 
         bindLightingInputs();
         bindGeometry(cmd);
         push(cmd, Push{});
-        bind(cmd, overdraw ? OverdrawPipe : LightingPipe);
-        drawBatches(cmd, 0);
-        drawBatches(cmd, 1);
+        const bool lamps = !shadowLights_.empty();
+        if (overdraw) drawBatches(cmd, OverdrawPipe, OverdrawPipe, 0, 2);
+        else drawBatches(cmd, lamps ? LampLightingPipe : LightingPipe, lamps ? SkinLampLightingPipe : SkinLightingPipe, 0, 2);
         if (!overdraw) {
             bind(cmd, SkyPipe);
             vkCmdDraw(cmd, 3, 1, 0, 0);

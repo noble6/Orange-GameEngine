@@ -5,10 +5,12 @@ layout(location = 1) in vec2 inNormal;
 layout(location = 2) in vec2 inUv;
 layout(set = 0, binding = 5, std430) readonly buffer VisibleList { uint visible[]; };
 
+#ifdef SKINNED  // Its own variant, so rigid meshes do not pay for it.
 struct SkinVertex { uint joints01, joints23, weights; };
 struct Palette { vec4 row0, row1, row2; };
 layout(set = 0, binding = 12, std430) readonly buffer Skins { SkinVertex skins[]; };
 layout(set = 0, binding = 13, std430) readonly buffer Palettes { Palette palettes[]; };
+#endif
 
 layout(location = 0) out vec3 outWorld;
 layout(location = 1) out vec3 outNormal;
@@ -21,6 +23,7 @@ void main() {
     uint id = pc.direct != 0 ? pc.direct - 1 : visible[gl_InstanceIndex];
     Instance inst = instances[id];
     vec3 position = inPosition;
+#ifdef SKINNED
     vec4 s0 = vec4(1, 0, 0, 0), s1 = vec4(0, 1, 0, 0), s2 = vec4(0, 0, 1, 0);
     if (inst.palette != 0) {
         SkinVertex v = skins[gl_VertexIndex + meshes[inst.mesh].skinDelta];
@@ -35,6 +38,7 @@ void main() {
         }
         position = vec3(dot(s0, vec4(inPosition, 1)), dot(s1, vec4(inPosition, 1)), dot(s2, vec4(inPosition, 1)));
     }
+#endif
     vec3 world = transformPoint(inst, position);
 #ifdef SHADOW
     gl_Position = g.cascade[pc.pass] * vec4(world, 1);
@@ -45,7 +49,9 @@ void main() {
 #ifndef DEPTH_ONLY
     vec3 n = vec3(inNormal, 1 - abs(inNormal.x) - abs(inNormal.y));
     if (n.z < 0) n.xy = (1 - abs(n.yx)) * mix(vec2(-1), vec2(1), greaterThanEqual(n.xy, vec2(0)));
+#ifdef SKINNED
     if (inst.palette != 0) n = vec3(dot(s0.xyz, n), dot(s1.xyz, n), dot(s2.xyz, n));
+#endif
     // Cofactor matrix: correct for non uniform and mirrored scale without an inverse.
     vec3 cx = vec3(inst.row0.x, inst.row1.x, inst.row2.x);
     vec3 cy = vec3(inst.row0.y, inst.row1.y, inst.row2.y);

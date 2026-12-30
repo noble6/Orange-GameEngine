@@ -4,7 +4,9 @@ layout(set = 0, binding = 11) uniform sampler2D textures[];
 layout(set = 1, binding = 0) uniform sampler2DArrayShadow shadowMap;
 layout(set = 1, binding = 1) uniform sampler2D aoMap;
 
+#ifdef LOCAL_SHADOWS
 layout(set = 1, binding = 3) uniform sampler2DShadow localShadowMap;
+#endif
 
 const float PI = 3.14159265;
 
@@ -66,6 +68,7 @@ float sunShadow(vec3 world, vec3 n) {
     return s;
 }
 
+#ifdef LOCAL_SHADOWS
 // d points from the surface to the light.
 float localShadow(GpuLight light, vec3 world, vec3 n, vec3 d) {
     uint view = uint(light.params.y) - 1;
@@ -88,6 +91,7 @@ float localShadow(GpuLight light, vec3 world, vec3 n, vec3 d) {
     }
     return sum * 0.25;
 }
+#endif
 
 uint clusterIndex(vec2 frag, float z) {
     uint slice = uint(clamp(log2(max(z, 1e-4)) * g.cluster.x + g.cluster.y, 0, CLUSTER_Z - 1));
@@ -153,7 +157,9 @@ vec3 shade(Surface s, vec3 geometric, vec3 world, vec2 frag, float ao, out uint 
         float window = clamp(1 - pow(d2 / (range * range), 2), 0, 1);
         float power = window * window / max(d2, 0.01);
         if (light.color.w > 0) power *= smoothstep(light.direction.w, light.params.x, dot(-l, light.direction.xyz));
+#ifdef LOCAL_SHADOWS
         if (power > 0 && light.params.y > 0) power *= localShadow(light, world, normalize(geometric), d);
+#endif
         if (power > 0) color += brdf(n, v, l, diffuse, f0, s.roughness) * light.color.rgb * power;
     }
 
