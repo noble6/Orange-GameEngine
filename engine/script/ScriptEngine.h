@@ -24,6 +24,7 @@ public:
     ScriptEngine& operator=(const ScriptEngine&) = delete;
 
     void start(unsigned seed);
+    void startNow(Entity e);  // Calls start() of its script, unless that has happened.
     void stop();
     bool running() const { return lua_ != nullptr; }
 

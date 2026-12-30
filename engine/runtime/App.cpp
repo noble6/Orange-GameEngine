@@ -242,7 +242,9 @@ void App::drawHud(ImDrawList* list, const std::vector<UiItem>& items, const ImVe
         const float fs = i.fontSize * k;
         const ImVec2 ts = font->CalcTextSizeA(fs, 1e9f, 0.0f, i.text.c_str());
         p.x -= ts.x * 0.5f * static_cast<float>(i.align);
-        const ImU32 shadow = IM_COL32(0, 0, 0, (i.color >> 24) * 160 / 255);
+        // Dark text has no use for a dark shadow.
+        const bool dark = (i.color & 0xFF) + (i.color >> 8 & 0xFF) + (i.color >> 16 & 0xFF) < 200;
+        const ImU32 shadow = IM_COL32(0, 0, 0, dark ? 0 : (i.color >> 24) * 160 / 255);
         list->AddText(font, fs, ImVec2(p.x + 1.5f * k, p.y + 1.5f * k), shadow, i.text.c_str());
         list->AddText(font, fs, p, i.color, i.text.c_str());
     }

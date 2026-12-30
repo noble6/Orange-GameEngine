@@ -81,6 +81,9 @@ void main() {
     gl_Position = g.cascade[pc.pass] * vec4(world, 1);
 #else
     gl_Position = g.viewProj * vec4(world, 1);
+    // One corner that is not a number drops the whole triangle, also from the depth that hides other things.
+    float clearView = float((inst.flags >> 8) & 0xFFu) / 8;
+    if (clearView > 0 && distance(world, g.eye.xyz) < clearView) gl_Position = vec4(uintBitsToFloat(0x7FC00000u));
 #endif
 #ifdef VELOCITY
     PastRows was = past[id];

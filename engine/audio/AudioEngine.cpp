@@ -57,6 +57,7 @@ void AudioEngine::shutdown() {
 }
 
 void AudioEngine::setRoot(const std::filesystem::path& root) {
+    if (root == root_) return;
     stopAll();
     root_ = root;
     clips_.clear();

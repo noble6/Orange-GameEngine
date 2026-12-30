@@ -53,6 +53,7 @@ struct MeshRenderer {
     bool visible = true;
     bool castShadows = true;
     bool decals = true;
+    float clearView = 0.0f;
 
     template <class V>
     void reflect(V& v) {
@@ -61,6 +62,7 @@ struct MeshRenderer {
         v.field("visible", visible);
         v.field("castShadows", castShadows);
         v.field("decals", decals, range(0, 0, 0, "Show decals that reach this object"));
+        v.field("clearView", clearView, range(0.0f, 30.0f, 0.05f, "Leaves out what is closer than this to the camera. For leaves that would block the view"));
     }
 };
 

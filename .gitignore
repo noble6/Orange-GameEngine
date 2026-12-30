@@ -27,3 +27,6 @@ third_person_shooter
 # Editor
 .trash/
 projects/*/build/
+
+# Python
+__pycache__/

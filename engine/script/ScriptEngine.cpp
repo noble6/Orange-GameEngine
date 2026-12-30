@@ -512,7 +512,9 @@ int entityAdd(lua_State* L) {
 }
 
 int entityScript(lua_State* L) {
-    const Script* s = worldOf(L).scene.get<Script>(toEntity(L, 1));
+    const Entity e = toEntity(L, 1);
+    engineOf(L).startNow(e);  // Scripts may ask for each other in start(), in any order.
+    const Script* s = worldOf(L).scene.get<Script>(e);
     if (s == nullptr || s->instanceRef < 0) lua_pushnil(L);
     else lua_rawgeti(L, LUA_REGISTRYINDEX, s->instanceRef);
     return 1;
@@ -1666,6 +1668,14 @@ void ScriptEngine::gui(float dt) {
     }
 }
 
+void ScriptEngine::startNow(Entity e) {
+    if (!world_.scene.valid(e) || !world_.scene.activeInHierarchy(e)) return;
+    const Script* known = world_.scene.get<Script>(e);
+    if (known == nullptr || known->started || !ensureInstance(e)) return;
+    world_.scene.get<Script>(e)->started = true;
+    callMethod(e, "start", 0);
+}
+
 void ScriptEngine::update(float dt) {
     if (lua_ == nullptr) return;
     lua_getfield(lua_, LUA_REGISTRYINDEX, "_tasks");
@@ -1674,12 +1684,7 @@ void ScriptEngine::update(float dt) {
     // Copy: scripts may create or destroy scripted entities while we iterate.
     const std::vector<Entity> list = world_.scene.pool<Script>().entities();
     for (const Entity e : list) {
-        if (!world_.scene.valid(e) || !world_.scene.activeInHierarchy(e) || !ensureInstance(e)) continue;
-        Script* s = world_.scene.get<Script>(e);
-        if (!s->started) {
-            s->started = true;
-            callMethod(e, "start", 0);
-        }
+        startNow(e);
     }
     for (const Entity e : list) {
         const Script* s = world_.scene.get<Script>(e);

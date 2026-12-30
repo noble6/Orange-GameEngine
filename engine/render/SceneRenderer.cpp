@@ -1100,7 +1100,7 @@ void SceneRenderer::syncInstances(World& world, Frame& frame) {
             const bool clear = assets_->materials()[static_cast<std::size_t>(material)].transparent;
             g.mesh = shown ? static_cast<std::uint32_t>(mesh) : 0xFFFFFFFFu;
             g.material = static_cast<std::uint32_t>(material);
-            g.flags = (r.castShadows && !clear ? 1u : 0u) | (clear ? 2u : 0u) | (r.decals ? 0u : kNoDecals);
+            g.flags = (r.castShadows && !clear ? 1u : 0u) | (clear ? 2u : 0u) | (r.decals ? 0u : kNoDecals) | static_cast<std::uint32_t>(std::clamp(r.clearView * 8.0f, 0.0f, 255.0f)) << 8;  // Bits 8 to 15, in eighths of a meter.
             g.palette = assets_->meshes()[static_cast<std::size_t>(mesh)].skin.empty() ? 0 : world.animation.paletteFor(scene, pool.entities()[i]);
             writeInstance(scene, i);
             if (!shown) continue;

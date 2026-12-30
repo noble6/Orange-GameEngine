@@ -120,7 +120,9 @@ Entity Editor::createScatter(const std::string& what) {
         return file;
     };
     const auto part = [](const char* name, float y, const Vec3& size, const char* mesh, const std::string& surface) {
-        return Json{{"name", name}, {"components", {{"Transform", {{"position", {0, y, 0}}, {"scale", {size.x, size.y, size.z}}}}, {"MeshRenderer", {{"mesh", mesh}, {"material", surface}}}}}};
+        Json look{{"mesh", mesh}, {"material", surface}};
+        if (std::string(mesh) != "builtin:trunk") look["clearView"] = 2.6f;
+        return Json{{"name", name}, {"components", {{"Transform", {{"position", {0, y, 0}}, {"scale", {size.x, size.y, size.z}}}}, {"MeshRenderer", look}}}};
     };
     const Json stem{{"shape", "Capsule"}, {"radius", 0.3f}, {"height", 3}, {"offset", {0, 1.5f, 0}}};
     Scatter r;

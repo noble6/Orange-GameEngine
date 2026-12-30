@@ -9,6 +9,7 @@
 namespace orange {
 
 void World::startPlay(unsigned seed) {
+    audio.setRoot(assets.root());
     if (playing_) return;
     playing_ = true;
     paused = false;

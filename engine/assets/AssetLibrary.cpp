@@ -183,7 +183,29 @@ AssetLibrary::AssetLibrary() {
 }
 
 void AssetLibrary::setRoot(const fs::path& root) {
+    if (root == root_) return;
     root_ = root;
+    // Files of another project can have the same names. Numbers stay taken, as the GPU has copies, but nothing finds
+    // them any more, and pictures shrink to a point to free their memory.
+    const auto builtin = [](const std::string& name) { return name.rfind("builtin:", 0) == 0; };
+    for (const auto& [name, id] : textureIds_) {
+        if (builtin(name)) continue;
+        TextureAsset& t = textures_[static_cast<std::size_t>(id)];
+        t = TextureAsset{};
+        t.name = "builtin:gone";
+        t.data = {255, 255, 255, 255};
+        changedTextures_.push_back(id);
+    }
+    for (const auto& [name, id] : materialIds_) {
+        if (builtin(name)) continue;
+        materials_[static_cast<std::size_t>(id)].name = "builtin:gone";
+        materials_[static_cast<std::size_t>(id)].modified = {};
+    }
+    for (auto* ids : {&textureIds_, &materialIds_, &meshIds_}) std::erase_if(*ids, [&](const auto& item) { return !builtin(item.first); });
+    models_.clear();
+    rigs_.clear();
+    graphs_.clear();
+    terrains_.clear();
 }
 
 const std::vector<const char*>& AssetLibrary::builtinMeshes() {
