@@ -40,6 +40,7 @@ struct SceneAudit {
 };
 
 // Works without a GPU, so it can also gate a build: orange_player project --audit
-SceneAudit auditScene(Scene& scene, AssetLibrary& assets);
+// Pictures that are still being imported count as nothing, unless it waits for them.
+SceneAudit auditScene(Scene& scene, AssetLibrary& assets, bool wait = false);
 
 }  // namespace orange

@@ -77,7 +77,7 @@ struct GpuMesh {
     struct {
         std::uint32_t firstIndex, indexCount;
         float error;
-        std::uint32_t pad;
+        float uvDensity;
     } lods[kMaxLods];
 };
 
@@ -107,10 +107,6 @@ struct GpuShadowView {
     float params[4];
 };
 
-struct GpuStats {
-    std::uint32_t drawnEarly, drawnLate, frustumCulled, occluded, shadowInstances, triangles, shadowTriangles, lightRefs;
-    std::uint32_t lodCounts[kMaxLods];
-};
 
 Vec4 color4(const Vec3& c, float w) {
     // Colors are authored in sRGB, lighting happens in linear space.
@@ -545,6 +541,7 @@ bool SceneRenderer::initialize(VulkanContext& context, AssetLibrary& assets, con
 
 void SceneRenderer::shutdown() {
     if (vk_ == nullptr) return;
+    stopStreaming();
     vk_->waitIdle();
     const VkDevice device = vk_->device;
     for (const VkPipeline p : pipelines_) vkDestroyPipeline(device, p, nullptr);
@@ -750,10 +747,10 @@ int SceneRenderer::uploadTexture(const TextureAsset& t, GpuImage& image) {
     if (t.blockFormat == 7) format = t.srgb ? VK_FORMAT_BC7_SRGB_BLOCK : VK_FORMAT_BC7_UNORM_BLOCK;
     ImageDesc d;
     d.format = format;
-    d.width = t.width;
-    d.height = t.height;
-    const bool generate = t.blockFormat == 0;
-    d.mips = generate ? mipCount(t.width, t.height) : t.mips;
+    d.width = std::max(1u, t.width >> t.top);
+    d.height = std::max(1u, t.height >> t.top);
+    const bool generate = t.blockFormat == 0 && t.mips == 1;
+    d.mips = generate ? mipCount(t.width, t.height) : t.mips - t.top;
     d.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
     GpuBuffer staging;
     if (!vk_->createImage(d, image) || !vk_->createBuffer(t.data.size(), VK_BUFFER_USAGE_TRANSFER_SRC_BIT, true, staging)) return -1;
@@ -766,9 +763,10 @@ int SceneRenderer::uploadTexture(const TextureAsset& t, GpuImage& image) {
             VkBufferImageCopy copy{};
             copy.bufferOffset = offset;
             copy.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, m, 0, 1};
-            copy.imageExtent = {std::max(1u, t.width >> m), std::max(1u, t.height >> m), 1};
+            copy.imageExtent = {std::max(1u, d.width >> m), std::max(1u, d.height >> m), 1};
             vkCmdCopyBufferToImage(cmd, staging.handle, image.handle, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &copy);
-            offset += static_cast<VkDeviceSize>((copy.imageExtent.width + 3) / 4) * ((copy.imageExtent.height + 3) / 4) * (t.blockFormat == 4 ? 8 : 16);
+            if (t.blockFormat == 0) offset += static_cast<VkDeviceSize>(copy.imageExtent.width) * copy.imageExtent.height * 4;
+            else offset += static_cast<VkDeviceSize>((copy.imageExtent.width + 3) / 4) * ((copy.imageExtent.height + 3) / 4) * (t.blockFormat == 4 ? 8 : 16);
         }
         for (std::uint32_t m = 1; generate && m < d.mips; ++m) {
             imageBarrier(cmd, image.handle, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, transfer, VK_ACCESS_2_TRANSFER_WRITE_BIT, transfer, VK_ACCESS_2_TRANSFER_READ_BIT, VK_IMAGE_ASPECT_COLOR_BIT, m - 1, 1);
@@ -790,17 +788,22 @@ int SceneRenderer::uploadTexture(const TextureAsset& t, GpuImage& image) {
     return 0;
 }
 
-void SceneRenderer::uploadTextures(VkCommandBuffer) {
+void SceneRenderer::uploadTextures(VkCommandBuffer cmd) {
     const std::vector<TextureAsset>& source = assets_->textures();
     const auto upload = [&](std::size_t i) {
         GpuImage image;
         const bool unsupported = source[i].blockFormat != 0 && !vk_->blockCompression;
         if (unsupported) ORANGE_ERROR("%s: this GPU cannot read block compressed textures", source[i].name.c_str());
-        if (unsupported || uploadTexture(source[i], image) != 0) {
+        if (unsupported || source[i].data.empty() || uploadTexture(source[i], image) != 0) {
             TextureAsset white;
             white.data.assign(4, 255);
             uploadTexture(white, image);
         }
+        streams_.resize(std::max(streams_.size(), i + 1));
+        Stream& s = streams_[i];
+        s.version = source[i].version;
+        s.top = s.loading = source[i].top;
+        s.usable = !unsupported;
         return image;
     };
     if (textures_.size() < source.size()) {
@@ -813,9 +816,10 @@ void SceneRenderer::uploadTextures(VkCommandBuffer) {
         vk_->retire(textures_[i]);
         textures_[i] = upload(i);
         for (Frame& f : frames_) f.texturesWritten = 0;
-        ++outputVersion_;
+        if (streams_[i].pinned) ++outputVersion_;
     }
     assets_->changedTextures().clear();
+    streamTextures(cmd);
 }
 
 void SceneRenderer::syncMaterials(Frame& frame) {
@@ -824,10 +828,13 @@ void SceneRenderer::syncMaterials(Frame& frame) {
     // Resolving map names can load textures, so do it before looking at the texture list.
     if (frame.materialVersion != assets_->materialVersion) {
         std::vector<GpuMaterial> packed(materials.size());
+        materialMaps_.assign(materials.size(), {});
         for (std::size_t i = 0; i < materials.size(); ++i) {
             const MaterialAsset& m = materials[i];
             GpuMaterial& g = packed[i];
             if (m.terrain) {
+                materialMaps_[i].terrain = true;
+                for (std::size_t l = 0; l < 4; ++l) materialMaps_[i].maps4[l] = static_cast<std::uint32_t>(m.layers[l]);
                 g = GpuMaterial{{m.baseColor.x, m.baseColor.y, m.baseColor.z, m.baseColor.w}, {0, 0, 0, 0},
                                 {static_cast<float>(m.layers[0]), static_cast<float>(m.layers[1]), static_cast<float>(m.layers[2]), static_cast<float>(m.layers[3])},
                                 {static_cast<std::uint32_t>(m.weights), 1, 0, 2}, {}};
@@ -837,14 +844,17 @@ void SceneRenderer::syncMaterials(Frame& frame) {
             const Vec4 emissive = color4(m.emissive, 0);
             const Vec4 grass = color4(m.grassColor, 0);
             const auto map = [&](const std::string& name, bool srgb, std::uint32_t fallback) {
-                const std::uint32_t id = name.empty() ? fallback : static_cast<std::uint32_t>(assets_->texture(name, srgb));
-                return id < kMaxTextures ? id : fallback;
+                const std::uint32_t id = name.empty() ? fallback : static_cast<std::uint32_t>(assets_->texture(name, srgb, fallback == 1));
+                return id < kMaxTextures && !assets_->textures()[id].pending ? id : fallback;
             };
             const float k = m.emissiveStrength;
             const GpuMaterial value{{base.x, base.y, base.z, base.w},
                                     {emissive.x * k, emissive.y * k, emissive.z * k, 0},
                                     {m.metallic, m.roughness, m.normalStrength, m.uvScale},
                                     {map(m.albedoMap, true, 0), map(m.normalMap, false, 1), map(m.ormMap, false, 0), m.worldUv ? 1u : 0u}, {grass.x, grass.y, grass.z, 0}};
+            materialMaps_[i].maps = {value.maps[0], value.maps[1], value.maps[2]};
+            materialMaps_[i].uvScale = std::fabs(m.uvScale);
+            materialMaps_[i].world = m.worldUv;
             g = value;
         }
         ensure(frame.buffers[Materials], packed.size() * sizeof(GpuMaterial), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true);
@@ -866,7 +876,7 @@ void SceneRenderer::syncMaterials(Frame& frame) {
             g.vertexOffset = meshSlots_[i].vertexOffset;
             g.skinDelta = meshSlots_[i].skinDelta;
             g.skinned = meshSlots_[i].skinned ? 1 : 0;
-            for (std::size_t l = 0; l < m.lods.size(); ++l) g.lods[l] = {meshSlots_[i].firstIndex + m.lods[l].firstIndex, m.lods[l].indexCount, m.lods[l].error, 0};
+            for (std::size_t l = 0; l < m.lods.size(); ++l) g.lods[l] = {meshSlots_[i].firstIndex + m.lods[l].firstIndex, m.lods[l].indexCount, m.lods[l].error, l == 0 ? m.uvDensity : 0.0f};
         }
         ensure(frame.buffers[Meshes], packed.size() * sizeof(GpuMesh), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true);
         std::memcpy(frame.buffers[Meshes].mapped, packed.data(), packed.size() * sizeof(GpuMesh));
@@ -1296,6 +1306,15 @@ std::uint32_t SceneRenderer::gatherDecals(World& world, Frame& frame) {
         const float numbers[12] = {center.x, center.y, center.z, radius, up.x, up.y, up.z, 0, d.opacity * fade, std::cos(radians(std::min(d.maxAngle, 179.0f))) - 0.15f, 0, 0};
         std::memcpy(g.sphere, numbers, sizeof numbers);
         g.material[0] = static_cast<std::uint32_t>(assets_->material(d.material));
+        if (g.material[0] < materialMaps_.size()) {
+            const float side = 2 * std::sqrt(std::max(lengthSquared(x), lengthSquared(z)));
+            const float pixels = side * cullScale_ / std::max(length(center - cullEye_) - radius, 0.1f);
+            for (const std::uint32_t id : materialMaps_[g.material[0]].maps) {
+                if (id >= streams_.size()) continue;
+                streams_[id].pixels = std::max(streams_[id].pixels, pixels / std::max(materialMaps_[g.material[0]].uvScale, 1e-4f));
+                streams_[id].seen = frameNumber_;
+            }
+        }
     }
     std::stable_sort(list.begin(), list.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
     if (list.size() > 4096) list.resize(4096);
@@ -1539,7 +1558,8 @@ void SceneRenderer::fillGlobals(World& world, const RenderView& view, Frame& fra
     g.post = Vec4{env.exposure, settings.bloom ? env.bloom : 0.0f, env.vignette, env.saturation};
     const bool ao = settings.ambientOcclusion && env.aoStrength > 0;
     g.ao = Vec4{env.aoStrength, env.aoRadius, ao ? 1.0f : 0.0f, 0};
-    g.lod = Vec4{static_cast<float>(height_) * 0.5f * g.proj.m[1][1], settings.lodPixelError, zn, static_cast<float>(settings.forcedLod)};
+    cullScale_ = static_cast<float>(height_) * 0.5f * g.proj.m[1][1];
+    g.lod = Vec4{cullScale_, settings.lodPixelError, zn, static_cast<float>(settings.forcedLod)};
     const float clusterNear = std::max(zn, 0.5f);
     const float scale = 23.0f / std::log2(200.0f / clusterNear);
     g.cluster = Vec4{scale, 1.0f - std::log2(clusterNear) * scale, clusterNear, 200.0f};
@@ -1754,6 +1774,7 @@ void SceneRenderer::collectResults(Frame& frame) {
     stats_.screenPixels = frame.screenPixels;
     GpuStats s;
     std::memcpy(&s, frame.buffers[StatsReadback].mapped, sizeof(s));
+    readWishes(frame);
     stats_.drawnEarly = s.drawnEarly;
     stats_.drawnLate = s.drawnLate;
     stats_.frustumCulled = s.frustumCulled;
@@ -1965,8 +1986,9 @@ void SceneRenderer::render(VkCommandBuffer cmd, World& world, const RenderView& 
     adjustResolution();
     createTargets();
     if (images_[Shadow].width != static_cast<std::uint32_t>(settings.shadowResolution)) createShadowMap();
-    ensure(frame.buffers[StatsReadback], sizeof(GpuStats), 0, true, true);
     collectResults(frame);
+    assets_->compress = vk_->blockCompression;
+    assets_->collect();
 
     world.animation.buildPalettes(world.scene, *assets_, view.camera.position, world.displayLag());
     stats_.animated = static_cast<std::uint32_t>(world.animation.posesBuilt());
@@ -1983,7 +2005,14 @@ void SceneRenderer::render(VkCommandBuffer cmd, World& world, const RenderView& 
         for (const char* name : {"builtin:bumps", "builtin:noise"}) assets_->texture(name, false);  // Before the upload below.
     }
     syncMaterials(frame);
+    if (waitForAssets && assets_->loading() > 0) {
+        assets_->finish();
+        syncMaterials(frame);
+    }
     uploadTextures(cmd);
+    frame.wishes = static_cast<std::uint32_t>(assets_->materials().size());
+    const VkDeviceSize statsBytes = sizeof(GpuStats) + VkDeviceSize{frame.wishes} * 8;
+    ensure(frame.buffers[StatsReadback], statsBytes, 0, true, true);
     planLocalShadows(world, view, frame);
     gatherLights(world, frame);
     fillGlobals(world, view, frame);
@@ -2036,7 +2065,7 @@ void SceneRenderer::render(VkCommandBuffer cmd, World& world, const RenderView& 
     if (ensure(shared_[Visibility], instanceCapacity * 4, storage, false)) resetVisibility_ = true;
     ensure(shared_[Exposure], 16, storage, false);
     ensure(shared_[Clusters], kClusterWords * 4, storage, false);
-    ensure(shared_[Stats], sizeof(GpuStats), storage, false);
+    ensure(shared_[Stats], statsBytes, storage, false);
     ensure(shared_[BounceCells], settings.bounceLight ? (VkDeviceSize{kVoxelCells} * kVoxelCells * kVoxelCells * 13 + kVoxelCells * kVoxelCells * kVoxelCells / 32 + kBounceCells * kBounceCells * kBounceCells * 13) * 4 : 1024, storage, false);
     ensure(frame.buffers[ArgsTemplate], argsBytes, 0, true);
 
@@ -2488,7 +2517,7 @@ void SceneRenderer::render(VkCommandBuffer cmd, World& world, const RenderView& 
         vkCmdEndRendering(cmd);
     };
     executors_["present"] = [&](VkCommandBuffer) {
-        const VkBufferCopy copy{0, 0, sizeof(GpuStats)};
+        const VkBufferCopy copy{0, 0, statsBytes};
         vkCmdCopyBuffer(cmd, shared_[Stats].handle, frame.buffers[StatsReadback].handle, 1, &copy);
         memoryBarrier(cmd, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_HOST_BIT, VK_ACCESS_2_HOST_READ_BIT);
     };

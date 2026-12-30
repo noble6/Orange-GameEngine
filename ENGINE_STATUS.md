@@ -12,10 +12,10 @@ Linux and Vulkan 1.3. Developed on Arch based systems with RADV, tested in CI on
 | Animation | glTF skinning, graphs with states, mixes, layers and events, cross fades, attachments to bones, ragdolls, sequences |
 | Prefabs | Linked instances with changes of their own, nesting, apply and revert |
 | Physics | Boxes, spheres, capsules, triangle meshes, terrain, joints with motors, limits and springs, triggers, sleeping, floating, character controller, rays |
-| Navigation | Walkable ground from colliders, paths, agents that avoid each other, links |
+| Navigation | Walkable ground from colliders, paths, agents that avoid each other |
 | Scripting | Lua 5.4 with hot reload, input actions, menus, tasks, saved progress |
 | Audio | Mixer with positions, WAV files and synthesized effects |
-| Assets | glTF, OBJ, PNG, JPEG, TGA, BC4, BC5 and BC7 compression |
+| Assets | glTF, OBJ, PNG, JPEG, TGA, import in the background with a cache, BC4, BC5 and BC7 compression, texture streaming with a memory budget |
 | Checks | Unit tests, render tests with validation layers, editor self test, scene checks, GPU budgets |
 
 ## Not there yet

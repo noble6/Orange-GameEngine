@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <vulkan/vulkan.h>
 
 #include <cstdint>
@@ -93,7 +94,7 @@ public:
     bool blockCompression = false;
     double timestampPeriod = 1.0;
     double fenceWaitMs = 0.0;
-    std::uint64_t memoryAllocated = 0;
+    std::atomic<std::uint64_t> memoryAllocated{0};  // Upload buffers are also made on other threads.
     static int validationErrors();
 
 private:

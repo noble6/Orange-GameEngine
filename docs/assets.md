@@ -1,0 +1,31 @@
+# Assets, import and streaming
+
+Put files into the project folder and use them. There is no import step to start and nothing to set up: pictures (PNG, JPEG, TGA, BMP), models (glTF, GLB, OBJ), sounds (WAV) and materials show up in Assets, and changes on disk are picked up while the editor runs.
+
+## What happens on import
+
+* **Pictures** are read on all processor cores in the background, get their mips, and are compressed: BC7 for colors and data, BC5 for normal maps. Up to 64 texels across they stay as they are. Meanwhile a small version is shown. The status bar counts what is still to do.
+* **Models** get their vertices sorted for the GPU and up to five detail levels per mesh.
+
+Results are kept in `~/.cache/orange`, under a fingerprint of the file they came from, so every project that uses the same picture shares one result. Set `ORANGE_CACHE` to keep them elsewhere. The folder can be deleted at any time. Exported games bring their results along.
+
+You can still make `.ogt` files yourself with `orange_texcomp`, for example with `--best` for the highest quality, or `--mask` for a single channel in half the memory.
+
+## Texture streaming
+
+Only the detail that can be seen is in GPU memory. While the GPU sorts out what is visible, it also writes down how large one repeat of each material's texture is on screen where it is nearest. The engine reads the mips that follow from this from disk and puts them into the picture as they arrive. The smallest mips are always there, so nothing is ever missing.
+
+What is not in view any more stays as long as there is room. **Texture memory** in Render Settings limits it, by default to a third of the memory of the GPU. When a view needs more than that, the nearest textures stay sharp and the others lose a mip.
+
+The Profiler shows how much is loaded, and how much it would be without streaming.
+
+Measured with 72 pictures of 2048 x 2048 and six models of 490,000 triangles, on a Core i9-10900K and a Radeon RX 6600:
+
+| | Before import and streaming existed | Now |
+| --- | --- | --- |
+| First start, everything imported | 9.0 s | 16.3 s, or at once with pictures that arrive while you work |
+| Every later start | 9.0 s | 0.9 s |
+| Textures in GPU memory | 1,540 MB | 40 MB |
+| Difference to full textures | | 63 dB, no pixel off by more than 7 of 255 |
+
+For benchmarks, `orange_player` has `--no-streaming`, `--texture-memory=MB`, and `--live-loading`, which does not wait for textures when it renders offscreen.

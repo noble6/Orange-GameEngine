@@ -34,7 +34,7 @@ A game engine and editor for Linux, written in C++20 and Vulkan, that treats per
 * **Physics:** terrain, boxes, spheres, capsules and triangle meshes, joints with motors, limits, springs and breaking force, triggers, character controller, ray casts
 * **Scripting:** Lua 5.4 with properties in the Inspector
 * **Audio:** positional mixer, WAV files, synthesized effects
-* **Assets:** glTF, OBJ and common image formats, BC4, BC5 and BC7 texture compressor
+* **Assets:** glTF, OBJ and common image formats, imported and compressed in the background, kept in a cache, and textures that stream only the detail in view
 
 ![Beacon Island, one of the templates](docs/images/island.jpg)
 
@@ -102,6 +102,7 @@ These numbers describe one synthetic scene on one computer. Run the command on y
 ## Documentation
 
 * [Scripting](docs/scripting.md)
+* [Assets, import and streaming](docs/assets.md)
 * [Prefabs](docs/prefabs.md)
 * [Going back in time](docs/replay.md)
 * [Animation](docs/animation.md)

@@ -295,6 +295,8 @@ bool Editor::exportGame(std::string& result) {
             if (file == "build" || file == "recordings" || file[0] == '.') continue;
             fs::copy(e.path(), out / "project" / file, overwrite);
         }
+        // With what was imported, so the first start is as fast as every other.
+        world_.assets.shipCache(out / "project");
     } catch (const std::exception& e) {
         result = e.what();
         ORANGE_ERROR("Export failed: %s", e.what());
@@ -1196,7 +1198,9 @@ void Editor::drawStatusBar(float height) {
         else ImGui::TextDisabled("Ready");
         const RenderStats& r = app_.renderer.stats();
         char text[640];
-        std::snprintf(text, sizeof(text), "%zu entities    %.0f fps    GPU %.2f ms    %.0f MB    %s", world_.scene.entityCount(), static_cast<double>(ImGui::GetIO().Framerate), r.gpuMs, static_cast<double>(r.gpuMemory) / 1048576.0,
+        char importing[48] = "";
+        if (const int busy = world_.assets.loading(); busy > 0) std::snprintf(importing, sizeof importing, "Importing %d pictures    ", busy);
+        std::snprintf(text, sizeof(text), "%s%zu entities    %.0f fps    GPU %.2f ms    %.0f MB    %s", importing, world_.scene.entityCount(), static_cast<double>(ImGui::GetIO().Framerate), r.gpuMs, static_cast<double>(r.gpuMemory) / 1048576.0,
                       app_.context.properties.deviceName);
         ImGui::SameLine(ImGui::GetWindowWidth() - ImGui::CalcTextSize(text).x - 12);
         ImGui::TextDisabled("%s", text);

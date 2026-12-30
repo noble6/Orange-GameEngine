@@ -27,7 +27,7 @@ struct Lod {
     uint firstIndex;
     uint indexCount;
     float error;
-    uint pad;
+    float uvDensity;  // Of the mesh, in the first one: texture repeats per meter.
 };
 
 struct Mesh {

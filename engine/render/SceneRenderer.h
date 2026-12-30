@@ -2,6 +2,7 @@
 
 #include <array>
 #include <functional>
+#include <memory>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -13,6 +14,12 @@
 #include "engine/runtime/World.h"
 
 namespace orange {
+
+// Written by the culling shader. After it follow two numbers per material, see TextureStreaming.cpp.
+struct GpuStats {
+    std::uint32_t drawnEarly, drawnLate, frustumCulled, occluded, shadowInstances, triangles, shadowTriangles, lightRefs;
+    std::uint32_t lodCounts[kMaxLods];
+};
 
 enum class DebugView { Lit, Albedo, Normals, Material, Occlusion, Lights, Cascades, Lods, Overdraw, Bounce, Count };
 extern const char* const kDebugViewNames[static_cast<int>(DebugView::Count)];
@@ -44,6 +51,8 @@ struct RenderSettings {
     bool shadowCaching = true;     // Keep sun shadow cascades until something in them changes.
     bool localShadows = true;      // Point and spot lights.
     int localShadowUpdates = 8;    // Most cached shadow views redrawn per frame.
+    bool textureStreaming = true;  // Only the mips that somebody can see are in memory.
+    int textureMemory = 0;         // In MB. 0 takes a third of what the GPU has.
     float budgetMs = 16.67f;
     DebugView view = DebugView::Lit;
 
@@ -74,6 +83,8 @@ struct RenderSettings {
         v.field("lodPixelError", lodPixelError, range(0.25f, 16.0f));
         v.field("shadowResolution", shadowResolution);
         v.field("localShadowUpdates", localShadowUpdates);
+        v.field("textureStreaming", textureStreaming);
+        v.field("textureMemory", textureMemory, range(0, 65536, 16));
         v.field("budgetMs", budgetMs, range(0.5f, 100.0f));
     }
     void load(const Json& json);
@@ -112,6 +123,12 @@ struct RenderStats {
     float renderScale = 1.0f;  // In use, after dynamic resolution.
     double waitMs = 0.0;
     std::uint64_t gpuMemory = 0;
+    std::uint64_t textureBytes = 0;        // In GPU memory now.
+    std::uint64_t textureBytesWanted = 0;  // For everything in view at full sharpness.
+    std::uint64_t textureBytesAll = 0;     // Without streaming.
+    std::uint64_t textureBudget = 0;
+    std::uint32_t texturesLoading = 0;
+    std::uint32_t textureBias = 0;         // Mips given up to stay in the budget.
 };
 
 struct RenderView {
@@ -135,7 +152,9 @@ public:
     VkImageView output() const { return images_[Ldr].view; }
     const GpuImage& outputImage() const { return images_[Ldr]; }
     std::uint32_t outputVersion() const { return outputVersion_; }
-    VkImageView textureView(int id) const { return id >= 0 && id < static_cast<int>(textures_.size()) ? textures_[static_cast<std::size_t>(id)].view : VK_NULL_HANDLE; }
+    VkImageView textureView(int id);  // For the interface. From then on it is kept in full size.
+    std::uint32_t textureTop(int id) const { return id >= 0 && id < static_cast<int>(streams_.size()) ? streams_[static_cast<std::size_t>(id)].top : 0; }
+    bool waitForAssets = false;       // Never show anything that is still loading. For pictures and tests.
     VkSampler sampler() const { return linearRepeat_; }
 
     const RenderStats& stats() const { return stats_; }
@@ -160,6 +179,7 @@ private:
         GpuBuffer buffers[BufferCount];  // Host visible, one set per frame in flight.
         VkDescriptorSet set = VK_NULL_HANDLE;
         std::uint32_t texturesWritten = 0;
+        std::uint32_t wishes = 0;  // Materials the shader reported on.
         std::vector<std::uint8_t> dirtyChunks;
         bool instancesStale = true;
         VkQueryPool timestamps = VK_NULL_HANDLE;
@@ -203,6 +223,35 @@ private:
     void uploadTextures(VkCommandBuffer cmd);
     int uploadTexture(const TextureAsset& asset, GpuImage& image);
     void syncMaterials(Frame& frame);
+
+    // TextureStreaming.cpp
+    struct Stream {
+        std::uint64_t version = 0;  // Of the asset that is on the GPU.
+        std::uint32_t top = 0;      // Largest mip on the GPU.
+        std::uint32_t loading = 0;  // Largest mip that is on its way, or the same as top.
+        std::uint32_t target = 0;
+        float pixels = 0;           // That one repeat covers on screen.
+        std::uint64_t seen = 0;
+        bool streams = false;
+        bool usable = true;
+        bool pinned = false;
+    };
+    struct MaterialMaps {
+        std::array<std::uint32_t, 3> maps{};
+        std::array<std::uint32_t, 4> maps4{};  // Materials of a terrain.
+        float uvScale = 1;
+        bool world = false;
+        bool terrain = false;
+    };
+    struct StreamInbox;
+    void readWishes(const Frame& frame);
+    void streamTextures(VkCommandBuffer cmd);
+    bool resizeTexture(VkCommandBuffer cmd, std::size_t i, std::uint32_t top, GpuBuffer* staging);
+    void stopStreaming();
+    std::uint64_t textureBudget() const;
+    std::vector<Stream> streams_;
+    std::vector<MaterialMaps> materialMaps_;
+    std::shared_ptr<StreamInbox> streamInbox_;
     void syncInstances(World& world, Frame& frame);
     void writeInstance(Scene& scene, std::size_t slot);
     void fillGlobals(World& world, const RenderView& view, Frame& frame);
@@ -315,6 +364,7 @@ private:
     std::vector<ParticleInstance> particles_;
     Mat4 cullViewProj_{};
     Vec3 cullEye_{};
+    float cullScale_ = 1000;  // Pixels per meter one meter away.
     // A sun cascade covers a little more than it needs, so it stays usable while the camera moves inside it.
     struct Cascade {
         Mat4 matrix{};

@@ -1,4 +1,6 @@
 #include "engine/assets/AssetLibrary.h"
+#include "engine/assets/ImportCache.h"
+#include "engine/core/Jobs.h"
 
 #include <cgltf.h>
 #include <meshoptimizer.h>
@@ -6,6 +8,10 @@
 
 #include <cstring>
 #include <fstream>
+#include <functional>
+#include <condition_variable>
+#include <mutex>
+#include <span>
 #include <memory>
 #include <sstream>
 
@@ -157,11 +163,6 @@ void fitSkinnedBounds(MeshAsset& mesh, const Rig& rig, const std::vector<Vec3>& 
     mesh.radius += skin;
 }
 
-struct OgtHeader {
-    char magic[4];
-    std::uint32_t width, height, mipCount, format;
-};
-
 }  // namespace
 
 AssetLibrary::AssetLibrary() {
@@ -193,6 +194,7 @@ void AssetLibrary::setRoot(const fs::path& root) {
         TextureAsset& t = textures_[static_cast<std::size_t>(id)];
         t = TextureAsset{};
         t.name = "builtin:gone";
+        t.version = ++textureVersion_;
         t.data = {255, 255, 255, 255};
         changedTextures_.push_back(id);
     }
@@ -203,6 +205,7 @@ void AssetLibrary::setRoot(const fs::path& root) {
     }
     for (auto* ids : {&textureIds_, &materialIds_, &meshIds_}) std::erase_if(*ids, [&](const auto& item) { return !builtin(item.first); });
     models_.clear();
+    modelBlobs_.clear();
     rigs_.clear();
     graphs_.clear();
     terrains_.clear();
@@ -320,7 +323,38 @@ bool AssetLibrary::rayMesh(const MeshAsset& mesh, const Vec3& o, const Vec3& d, 
     return hit;
 }
 
+// Decides how sharp textures have to be. Where they are stretched most they are needed at their finest, except for
+// the odd bad triangle: a tenth of the surface may be worse.
+float measureUv(const MeshAsset& m) {
+    if (m.lods.empty() || m.indices.empty()) return 0;  // Terrain shares its indices, and is textured by the meter.
+    std::vector<std::pair<float, float>> parts;  // Density and area.
+    const std::size_t triangles = m.lods[0].indexCount / 3;
+    const std::size_t step = std::max<std::size_t>(triangles / 4096, 1);
+    float total = 0;
+    for (std::size_t i = 0; i < triangles; i += step) {
+        const PackedVertex* v[3];
+        Vec2 uv[3];
+        for (std::size_t k = 0; k < 3; ++k) {
+            v[k] = &m.vertices[m.indices[m.lods[0].firstIndex + i * 3 + k]];
+            uv[k] = Vec2{meshopt_dequantizeHalf(v[k]->uv[0]), meshopt_dequantizeHalf(v[k]->uv[1])};
+        }
+        const float area = length(cross(v[1]->position - v[0]->position, v[2]->position - v[0]->position));
+        const float in = std::fabs((uv[1].x - uv[0].x) * (uv[2].y - uv[0].y) - (uv[2].x - uv[0].x) * (uv[1].y - uv[0].y));
+        if (area <= 1e-12f || in <= 1e-12f) continue;
+        parts.emplace_back(std::sqrt(in / area), area);
+        total += area;
+    }
+    std::sort(parts.begin(), parts.end());
+    float sum = 0;
+    for (const auto& [density, area] : parts) {
+        sum += area;
+        if (sum >= total * 0.1f) return density;
+    }
+    return 0;
+}
+
 int AssetLibrary::addMesh(MeshAsset&& m) {
+    if (m.uvDensity == 0) m.uvDensity = measureUv(m);
     const int id = static_cast<int>(meshes_.size());
     meshIds_[m.name] = id;
     meshes_.push_back(std::move(m));
@@ -453,17 +487,285 @@ int AssetLibrary::mesh(const std::string& name) {
     return 0;
 }
 
-int AssetLibrary::texture(const std::string& name, bool srgb) {
-    const std::string key = name + (srgb ? "|s" : "|l");
+int AssetLibrary::texture(const std::string& name, bool srgb, bool normal) {
+    // Normal maps are compressed in their own way. Files that are compressed already say what they are.
+    const std::string key = name + (srgb ? "|s" : (normal && !isBuiltin(name) && extensionOf(name) != ".ogt" ? "|n" : "|l"));
     if (const auto it = textureIds_.find(key); it != textureIds_.end()) return it->second;
     TextureAsset t;
     t.name = name;
     t.srgb = srgb;
     if (generateTexture(name, t)) return addTexture(std::move(t));
-    if (name.find('#') == std::string::npos && loadTextureFile(t)) return addTexture(std::move(t));
+    if (extensionOf(name) == ".ogt") {
+        if (loadTextureFile(t)) return addTexture(std::move(t));
+    } else {
+        std::error_code ec;
+        const fs::path file = resolve(name.substr(0, name.find("#image")));
+        if (!name.empty() && fs::is_regular_file(file, ec)) {
+            t.modified = name.find('#') == std::string::npos ? modifiedTime(file) : fs::file_time_type{};
+            t.pending = true;
+            const int id = static_cast<int>(textures_.size());
+            textureIds_[key] = id;
+            textures_.push_back(std::move(t));
+            importTexture(id, key.substr(key.size() - 1));
+            return id;
+        }
+    }
     ORANGE_ERROR("Texture not found: %s", name.c_str());
     textureIds_[key] = 0;
     return 0;
+}
+
+int AssetLibrary::thumbnail(const std::string& name) {
+    if (isBuiltin(name)) return texture(name, true);
+    if (const auto it = textureIds_.find(name + "|t"); it != textureIds_.end()) return it->second;
+    TextureAsset t;
+    t.name = name;
+    t.pending = true;
+    const int id = static_cast<int>(textures_.size());
+    textureIds_[name + "|t"] = id;
+    textures_.push_back(std::move(t));
+    importTexture(id, "t");
+    return id;
+}
+
+bool TextureFile::read(std::uint32_t firstMip, std::uint32_t count, void* out) const {
+    std::ifstream in(path, std::ios::binary);
+    in.seekg(static_cast<std::streamoff>(sizeof(OgtHeader) + mipOffset(header, firstMip)));
+    return static_cast<bool>(in.read(static_cast<char*>(out), static_cast<std::streamsize>(bytes(firstMip, count))));
+}
+
+namespace {
+
+constexpr std::uint32_t kImportVersion = 1;  // Raise it when the same input gives another result.
+constexpr std::uint32_t kTail = 64;          // Mips up to this size are always loaded.
+constexpr std::uint32_t kThumbnail = 160;
+
+// Opens an .ogt file and reads its small mips.
+bool openTexture(const fs::path& path, TextureAsset& t) {
+    if (path.empty()) return false;
+    auto file = std::make_shared<TextureFile>();
+    file->path = path;
+    std::ifstream in(path, std::ios::binary);
+    OgtHeader& h = file->header;
+    if (!in.read(reinterpret_cast<char*>(&h), sizeof h) || !validHeader(h)) return false;
+    std::error_code ec;
+    if (fs::file_size(path, ec) < sizeof h + mipOffset(h, h.mipCount)) return false;
+    std::uint32_t top = 0;
+    while (top + 1 < h.mipCount && std::max(h.width, h.height) >> top > kTail) ++top;
+    t.width = h.width;
+    t.height = h.height;
+    t.mips = h.mipCount;
+    t.blockFormat = h.format;
+    t.top = top;
+    t.pending = false;
+    if (!file->read(top, h.mipCount - top, t.data)) return false;
+    t.file = top > 0 ? file : nullptr;
+    return true;
+}
+
+bool readFile(const fs::path& path, std::vector<std::uint8_t>& out) {
+    std::ifstream in(path, std::ios::binary | std::ios::ate);
+    if (!in) return false;
+    out.resize(static_cast<std::size_t>(in.tellg()));
+    in.seekg(0);
+    return static_cast<bool>(in.read(reinterpret_cast<char*>(out.data()), static_cast<std::streamsize>(out.size())));
+}
+
+// The bytes of a picture file, or of a picture inside a model.
+bool readPicture(const fs::path& path, int inside, std::vector<std::uint8_t>& out) {
+    if (inside < 0) return readFile(path, out);
+    cgltf_options options{};
+    cgltf_data* raw = nullptr;
+    const std::string native = path.string();
+    if (cgltf_parse_file(&options, native.c_str(), &raw) != cgltf_result_success) return false;
+    const std::unique_ptr<cgltf_data, void (*)(cgltf_data*)> data(raw, cgltf_free);
+    if (cgltf_load_buffers(&options, raw, native.c_str()) != cgltf_result_success || cgltf_validate(raw) != cgltf_result_success) return false;
+    if (static_cast<std::size_t>(inside) >= raw->images_count || raw->images[inside].buffer_view == nullptr) return false;
+    const cgltf_buffer_view* view = raw->images[inside].buffer_view;
+    const std::uint8_t* bytes = cgltf_buffer_view_data(view);
+    if (bytes == nullptr) return false;
+    out.assign(bytes, bytes + view->size);
+    return true;
+}
+
+}  // namespace
+
+// Where jobs leave what they loaded. It outlives the library if a job is still busy.
+struct AssetLibrary::Inbox {
+    struct Item {
+        int id = 0;
+        std::uint64_t version = 0;
+        TextureAsset asset;
+        bool failed = false;
+    };
+    std::mutex mutex;
+    std::condition_variable arrived;
+    std::vector<Item> items;
+    int working = 0;
+};
+
+void AssetLibrary::importTexture(int id, const std::string& use) {
+    TextureAsset& t = textures_[static_cast<std::size_t>(id)];
+    t.version = ++textureVersion_;
+    const std::size_t mark = t.name.find("#image");
+    const int inside = mark == std::string::npos ? -1 : std::atoi(t.name.c_str() + mark + 6);
+    const fs::path file = resolve(t.name.substr(0, mark));
+    const bool small = use == "t";
+    const std::string how = use + (compress ? "c" : "r") + (inside < 0 ? std::string() : std::to_string(inside));
+
+    // The usual case: imported before. Reading a few kilobytes needs no thread.
+    TextureAsset ready = t;
+    const auto known = ImportCache::known(file, how);
+    if (openTexture(ImportCache::shipped(root_, t.name + "|" + use, ".ogt"), ready) || (known && openTexture(ImportCache::place(*known, ".ogt"), ready))) {
+        const bool changed = !t.pending;
+        t = std::move(ready);
+        if (changed) changedTextures_.push_back(id);
+        return;
+    }
+
+    if (inbox_ == nullptr) inbox_ = std::make_shared<Inbox>();
+    {
+        const std::lock_guard lock(inbox_->mutex);
+        ++inbox_->working;
+    }
+    TextureAsset frame;  // Everything but the picture.
+    frame.name = t.name;
+    frame.srgb = t.srgb;
+    frame.modified = t.modified;
+    frame.version = t.version;
+    const TextureKind kind = use == "n" ? TextureKind::Normal : (use == "l" ? TextureKind::Linear : TextureKind::Color);
+    Jobs::run([inbox = inbox_, frame, id, file, inside, small, how, kind, pack = compress] {
+        const auto deliver = [&](TextureAsset&& a, bool failed, bool last) {
+            {
+                const std::lock_guard lock(inbox->mutex);
+                inbox->items.push_back({id, frame.version, std::move(a), failed});
+                if (last) --inbox->working;
+            }
+            inbox->arrived.notify_all();
+        };
+        std::vector<std::uint8_t> bytes;
+        if (!readPicture(file, inside, bytes)) {
+            deliver(TextureAsset(frame), true, true);
+            return;
+        }
+        const std::uint64_t key = ImportCache::hash(bytes.data(), bytes.size(), (static_cast<std::uint64_t>(kImportVersion) << 16 | static_cast<std::uint64_t>(kind) << 8 | (small ? 2u : 0u) | (pack ? 1u : 0u)));
+        const fs::path place = ImportCache::place(key, ".ogt");
+        TextureAsset done = frame;
+        if (openTexture(place, done)) {
+            ImportCache::remember(file, how, key);
+            std::error_code ec;
+            fs::last_write_time(place, fs::file_time_type::clock::now(), ec);  // Still in use.
+            deliver(std::move(done), false, true);
+            return;
+        }
+        int w = 0;
+        int h = 0;
+        int channels = 0;
+        const std::unique_ptr<stbi_uc, void (*)(void*)> pixels(stbi_load_from_memory(bytes.data(), static_cast<int>(bytes.size()), &w, &h, &channels, 4), stbi_image_free);
+        if (pixels == nullptr || w > 16384 || h > 16384) {
+            deliver(TextureAsset(frame), true, true);
+            return;
+        }
+        const auto width = static_cast<std::uint32_t>(w);
+        const auto height = static_cast<std::uint32_t>(h);
+        const auto fill = [&](TextureAsset& a, EncodedTexture&& e) {
+            a.width = e.header.width;
+            a.height = e.header.height;
+            a.mips = e.header.mipCount;
+            a.blockFormat = e.header.format;
+            a.top = 0;
+            a.data = std::move(e.data);
+        };
+        // Something to look at while the real thing is made.
+        if (!small && std::max(width, height) > 512) {
+            TextureAsset preview = frame;
+            fill(preview, shrinkTexture(pixels.get(), width, height, kind, 256));
+            deliver(std::move(preview), false, false);
+        }
+        // Tiny pictures are often drawn texel by texel, where compression shows and saves nothing.
+        EncodedTexture e = small ? shrinkTexture(pixels.get(), width, height, kind, kThumbnail)
+                                 : encodeTexture(pixels.get(), width, height, kind, 0, pack && std::max(width, height) > 64);
+        if (ImportCache::write(place, {std::as_bytes(std::span(&e.header, 1)), std::as_bytes(std::span(e.data))}) && openTexture(place, done)) {
+            ImportCache::remember(file, how, key);
+        } else {
+            fill(done, std::move(e));  // No place to keep it, so it stays in memory.
+        }
+        deliver(std::move(done), false, true);
+    });
+}
+
+bool AssetLibrary::collect() {
+    if (inbox_ == nullptr) return false;
+    std::vector<Inbox::Item> items;
+    {
+        const std::lock_guard lock(inbox_->mutex);
+        items.swap(inbox_->items);
+    }
+    bool any = false;
+    for (Inbox::Item& i : items) {
+        TextureAsset& t = textures_[static_cast<std::size_t>(i.id)];
+        if (t.version != i.version) continue;  // Changed again since then.
+        any = true;
+        if (i.failed) {
+            ORANGE_ERROR("Cannot read the picture %s", t.name.c_str());
+            if (t.pending) {
+                for (auto& [key, id] : textureIds_) {
+                    if (id == i.id) id = 0;
+                }
+                t.pending = false;
+                t.data = {255, 255, 255, 255};
+                changedTextures_.push_back(i.id);
+                ++materialVersion;
+            }
+            continue;
+        }
+        const bool first = t.pending;
+        t = std::move(i.asset);
+        changedTextures_.push_back(i.id);
+        if (first) ++materialVersion;  // Materials showed a stand-in.
+    }
+    return any;
+}
+
+int AssetLibrary::loading() const {
+    if (inbox_ == nullptr) return 0;
+    const std::lock_guard lock(inbox_->mutex);
+    return inbox_->working;
+}
+
+void AssetLibrary::finish() {
+    if (inbox_ == nullptr) return;
+    {
+        std::unique_lock lock(inbox_->mutex);
+        inbox_->arrived.wait(lock, [&] { return inbox_->working == 0; });
+    }
+    collect();
+}
+
+std::uint64_t AssetLibrary::textureBytes(int id) const {
+    const TextureAsset& t = textures_[static_cast<std::size_t>(id)];
+    if (t.pending) return 0;
+    OgtHeader h;
+    h.width = t.width;
+    h.height = t.height;
+    h.format = t.blockFormat;
+    std::uint32_t count = 0;
+    for (std::uint32_t s = std::max(t.width, t.height); s > 0; s /= 2) ++count;
+    return mipOffset(h, t.blockFormat == 0 ? count : t.mips);
+}
+
+int AssetLibrary::shipCache(const fs::path& project) {
+    finish();
+    int count = 0;
+    std::error_code ec;
+    fs::create_directories(project / "cache", ec);
+    for (const auto& [key, id] : textureIds_) {
+        const TextureAsset& t = textures_[static_cast<std::size_t>(id)];
+        if (id == 0 || t.file == nullptr || key.back() == 't' || extensionOf(t.name) == ".ogt") continue;
+        count += fs::copy_file(t.file->path, ImportCache::shipped(project, key, ".ogt"), fs::copy_options::overwrite_existing, ec) ? 1 : 0;
+    }
+    for (const auto& [name, blob] : modelBlobs_) count += fs::copy_file(blob, ImportCache::shipped(project, name, ".mesh"), fs::copy_options::overwrite_existing, ec) ? 1 : 0;
+    return count;
 }
 
 const CollisionMesh* AssetLibrary::collision(const std::string& name) {
@@ -572,39 +874,99 @@ bool AssetLibrary::saveMaterial(const std::string& name) {
 bool AssetLibrary::loadTextureFile(TextureAsset& t) {
     const fs::path path = resolve(t.name);
     t.modified = modifiedTime(path);
-    if (extensionOf(t.name) == ".ogt") {
-        std::ifstream in(path, std::ios::binary);
-        OgtHeader h{};
-        if (!in.read(reinterpret_cast<char*>(&h), sizeof(h)) || std::memcmp(h.magic, "OGT1", 4) != 0 || h.width == 0 ||
-            h.height == 0 || h.width > 16384 || h.height > 16384 || h.mipCount == 0 || h.mipCount > 15 ||
-            (h.format != 4 && h.format != 5 && h.format != 7)) {
-            return false;
-        }
-        std::size_t size = 0;
-        for (std::uint32_t i = 0; i < h.mipCount; ++i) {
-            const std::size_t bx = (std::max(1u, h.width >> i) + 3) / 4;
-            const std::size_t by = (std::max(1u, h.height >> i) + 3) / 4;
-            size += bx * by * (h.format == 4 ? 8 : 16);
-        }
-        t.width = h.width;
-        t.height = h.height;
-        t.mips = h.mipCount;
-        t.blockFormat = h.format;
-        t.data.resize(size);
-        return static_cast<bool>(in.read(reinterpret_cast<char*>(t.data.data()), static_cast<std::streamsize>(size)));
-    }
-    int w = 0;
-    int h = 0;
-    int channels = 0;
-    stbi_uc* pixels = stbi_load(path.string().c_str(), &w, &h, &channels, 4);
-    if (pixels == nullptr) return false;
-    t.width = static_cast<std::uint32_t>(w);
-    t.height = static_cast<std::uint32_t>(h);
-    t.mips = 1;
-    t.blockFormat = 0;
-    t.data.assign(pixels, pixels + static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * 4);
-    stbi_image_free(pixels);
+    if (!openTexture(path, t)) return false;
+    t.version = ++textureVersion_;
     return true;
+}
+
+namespace {
+
+constexpr std::uint64_t kMeshVersion = 1;  // Raise it when buildMesh gives another result.
+
+struct MeshHeader {
+    std::uint32_t magic = 0x48534D4F;  // OMSH
+    std::uint32_t layout = sizeof(PackedVertex) * 1000000 + sizeof(SkinVertex) * 1000 + sizeof(MeshLod);
+    std::uint64_t key = 0;
+    std::uint64_t count = 0;
+};
+struct MeshShape {
+    std::uint64_t name = 0, vertices = 0, skin = 0, indices = 0, lods = 0;
+    Vec3 boundsMin{}, boundsMax{}, center{};
+    float radius = 0, uvDensity = 0;
+};
+
+}  // namespace
+
+bool AssetLibrary::readMeshes(const std::string& path, std::uint64_t key, std::vector<MeshAsset>& out) {
+    // Shipped games were exported with matching files. Everything else has to match the key.
+    for (const fs::path& file : {ImportCache::place(key, ".mesh"), ImportCache::shipped(root_, path, ".mesh")}) {
+        std::vector<std::uint8_t> bytes;
+        if (file.empty() || !readFile(file, bytes)) continue;
+        std::size_t at = 0;
+        const auto take = [&](void* to, std::size_t size) {
+            if (size > bytes.size() - at) return false;
+            if (size > 0) std::memcpy(to, bytes.data() + at, size);
+            at += size;
+            return true;
+        };
+        const auto takeAll = [&](auto& list, std::uint64_t n) {
+            const std::size_t each = sizeof(list[0]);
+            if (n > (bytes.size() - at) / each) return false;
+            list.resize(static_cast<std::size_t>(n));
+            return take(list.data(), static_cast<std::size_t>(n) * each);
+        };
+        MeshHeader h;
+        const MeshHeader expected;
+        if (!take(&h, sizeof h) || h.magic != expected.magic || h.layout != expected.layout || h.key != key) continue;
+        out.clear();
+        bool good = true;
+        for (std::uint64_t i = 0; good && i < h.count; ++i) {
+            MeshShape s;
+            MeshAsset m;
+            good = take(&s, sizeof s) && takeAll(m.name, s.name) && takeAll(m.vertices, s.vertices) && takeAll(m.skin, s.skin) && takeAll(m.indices, s.indices) && takeAll(m.lods, s.lods);
+            // The numbers come from a file, and the GPU does not check them.
+            for (const MeshLod& l : m.lods) good = good && l.firstIndex <= m.indices.size() && l.indexCount <= m.indices.size() - l.firstIndex;
+            for (const std::uint32_t v : m.indices) good = good && v < m.vertices.size();
+            m.boundsMin = s.boundsMin;
+            m.boundsMax = s.boundsMax;
+            m.center = s.center;
+            m.radius = s.radius;
+            m.uvDensity = s.uvDensity;
+            out.push_back(std::move(m));
+        }
+        if (good) {
+            // Names hold the path, and the same model may lie elsewhere now.
+            for (MeshAsset& m : out) m.name = path + (m.name.rfind("#mesh") == std::string::npos ? std::string() : m.name.substr(m.name.rfind("#mesh")));
+            modelBlobs_[path] = file;
+            return true;
+        }
+    }
+    out.clear();
+    return false;
+}
+
+void AssetLibrary::writeMeshes(const std::string& path, std::uint64_t key, const std::vector<MeshAsset>& meshes) {
+    const fs::path file = ImportCache::place(key, ".mesh");
+    if (file.empty()) return;
+    std::vector<std::byte> bytes;
+    const auto put = [&](const void* from, std::size_t size) {
+        const auto* p = static_cast<const std::byte*>(from);
+        bytes.insert(bytes.end(), p, p + size);
+    };
+    MeshHeader h;
+    h.key = key;
+    h.count = meshes.size();
+    put(&h, sizeof h);
+    for (const MeshAsset& m : meshes) {
+        const MeshShape s{m.name.size(), m.vertices.size(), m.skin.size(), m.indices.size(), m.lods.size(), m.boundsMin, m.boundsMax, m.center, m.radius, m.uvDensity};
+        put(&s, sizeof s);
+        put(m.name.data(), m.name.size());
+        put(m.vertices.data(), m.vertices.size() * sizeof(PackedVertex));
+        put(m.skin.data(), m.skin.size() * sizeof(SkinVertex));
+        put(m.indices.data(), m.indices.size() * 4);
+        put(m.lods.data(), m.lods.size() * sizeof(MeshLod));
+    }
+    if (ImportCache::write(file, {std::span<const std::byte>(bytes)})) modelBlobs_[path] = file;
 }
 
 bool AssetLibrary::loadModelFile(const std::string& path) {
@@ -621,13 +983,23 @@ bool AssetLibrary::loadModelFile(const std::string& path) {
     };
 
     if (extensionOf(path) == ".obj") {
-        std::vector<SourceVertex> v;
-        std::vector<std::uint32_t> idx;
-        if (!parseObj(file, v, idx)) {
-            ORANGE_ERROR("Cannot load model %s", path.c_str());
-            return false;
+        std::vector<std::uint8_t> bytes;
+        readFile(file, bytes);
+        const std::uint64_t key = ImportCache::hash(bytes.data(), bytes.size(), kMeshVersion);
+        std::vector<MeshAsset> meshes;
+        if (!readMeshes(path, key, meshes) || meshes.size() != 1) {
+            std::vector<SourceVertex> v;
+            std::vector<std::uint32_t> idx;
+            if (!parseObj(file, v, idx)) {
+                ORANGE_ERROR("Cannot load model %s", path.c_str());
+                return false;
+            }
+            meshes.clear();
+            meshes.push_back(buildMesh(path, std::move(v), std::move(idx)));
+            meshes[0].uvDensity = measureUv(meshes[0]);
+            writeMeshes(path, key, meshes);
         }
-        addMesh(buildMesh(path, std::move(v), std::move(idx)));
+        addMesh(std::move(meshes[0]));
         entity(0, stem, -1)["components"]["MeshRenderer"] = {{"mesh", path}, {"material", "builtin:default"}};
         return true;
     }
@@ -646,7 +1018,7 @@ bool AssetLibrary::loadModelFile(const std::string& path) {
         return false;
     }
 
-    const auto textureName = [&](const cgltf_texture_view& view, bool srgb) -> std::string {
+    const auto textureName = [&](const cgltf_texture_view& view) -> std::string {
         if (view.texture == nullptr || view.texture->image == nullptr) return {};
         const cgltf_image& image = *view.texture->image;
         if (image.uri != nullptr && std::strncmp(image.uri, "data:", 5) != 0) {
@@ -656,22 +1028,7 @@ bool AssetLibrary::loadModelFile(const std::string& path) {
         }
         if (image.buffer_view == nullptr) return {};
         const std::string name = path + "#image" + std::to_string(&image - raw->images);
-        if (textureIds_.count(name + (srgb ? "|s" : "|l")) != 0) return name;
-        int w = 0;
-        int h = 0;
-        int n = 0;
-        stbi_uc* pixels = stbi_load_from_memory(cgltf_buffer_view_data(image.buffer_view),
-                                                static_cast<int>(image.buffer_view->size), &w, &h, &n, 4);
-        if (pixels == nullptr) return {};
-        TextureAsset t;
-        t.name = name;
-        t.srgb = srgb;
-        t.width = static_cast<std::uint32_t>(w);
-        t.height = static_cast<std::uint32_t>(h);
-        t.data.assign(pixels, pixels + static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * 4);
-        stbi_image_free(pixels);
-        addTexture(std::move(t));
-        return name;
+        return name;  // Read when it is needed.
     };
 
     for (std::size_t i = 0; i < raw->materials_count; ++i) {
@@ -686,9 +1043,9 @@ bool AssetLibrary::loadModelFile(const std::string& path) {
         m.emissiveStrength = lengthSquared(m.emissive) > 0
                                  ? (src.has_emissive_strength ? src.emissive_strength.emissive_strength : 1.0f)
                                  : 0.0f;
-        m.albedoMap = textureName(pbr.base_color_texture, true);
-        m.ormMap = textureName(pbr.metallic_roughness_texture, false);
-        m.normalMap = textureName(src.normal_texture, false);
+        m.albedoMap = textureName(pbr.base_color_texture);
+        m.ormMap = textureName(pbr.metallic_roughness_texture);
+        m.normalMap = textureName(src.normal_texture);
         m.transparent = src.alpha_mode == cgltf_alpha_mode_blend;
         addMaterial(std::move(m));
     }
@@ -721,8 +1078,26 @@ bool AssetLibrary::loadModelFile(const std::string& path) {
         }
     }
 
+    // Simplifying takes most of the time, so finished meshes are kept.
+    std::uint64_t key = ImportCache::hash(raw->json, raw->json_size, kMeshVersion);
+    for (std::size_t i = 0; i < raw->buffers_count; ++i) key = ImportCache::hash(raw->buffers[i].data, raw->buffers[i].size, key);
+    std::vector<MeshAsset> kept;
+    const bool cached = readMeshes(path, key, kept);
+    std::vector<std::function<void()>> work;
+    std::vector<MeshAsset> built;
+
     std::vector<std::vector<int>> primitives(raw->meshes_count);
-    for (std::size_t i = 0; i < raw->meshes_count; ++i) {
+    if (cached) {
+        for (MeshAsset& m : kept) {
+            std::size_t i = 0;
+            int p = 0;
+            const std::string name = m.name;
+            if (std::sscanf(name.c_str() + name.rfind("#mesh"), "#mesh%zu.%d", &i, &p) != 2 || i >= primitives.size()) continue;
+            primitives[i].push_back(p);
+            addMesh(std::move(m));
+        }
+    }
+    for (std::size_t i = 0; !cached && i < raw->meshes_count; ++i) {
         for (std::size_t p = 0; p < raw->meshes[i].primitives_count; ++p) {
             const cgltf_primitive& prim = raw->meshes[i].primitives[p];
             const cgltf_accessor* position = cgltf_find_accessor(&prim, cgltf_attribute_type_position, 0);
@@ -753,11 +1128,19 @@ bool AssetLibrary::loadModelFile(const std::string& path) {
             idx.resize(idx.size() / 3 * 3);
             if (!inRange || idx.empty()) continue;
             if (normal == nullptr) computeNormals(v, idx);
-            MeshAsset built = buildMesh(path + "#mesh" + std::to_string(i) + "." + std::to_string(p), std::move(v), std::move(idx), skin != nullptr);
-            if (skin != nullptr) fitSkinnedBounds(built, *rig, reach);
-            addMesh(std::move(built));
+            work.emplace_back([&built, &rig, &reach, at = work.size(), name = path + "#mesh" + std::to_string(i) + "." + std::to_string(p), v = std::move(v), idx = std::move(idx), skinned = skin != nullptr]() mutable {
+                built[at] = buildMesh(name, std::move(v), std::move(idx), skinned);
+                if (skinned) fitSkinnedBounds(built[at], *rig, reach);
+                built[at].uvDensity = measureUv(built[at]);
+            });
             primitives[i].push_back(static_cast<int>(p));
         }
+    }
+    if (!cached) {
+        built.resize(work.size());
+        Jobs::parallel(work.size(), [&](std::size_t i) { work[i](); });
+        writeMeshes(path, key, built);
+        for (MeshAsset& m : built) addMesh(std::move(m));
     }
 
     int nextId = 0;
@@ -839,6 +1222,17 @@ bool AssetLibrary::pollChanges() {
         if (t.modified == fs::file_time_type{}) continue;
         const auto now = modifiedTime(resolve(t.name));
         if (now == fs::file_time_type{} || now == t.modified) continue;
+        if (extensionOf(t.name) != ".ogt") {
+            for (const auto& [key, id] : textureIds_) {
+                if (id != static_cast<int>(i)) continue;
+                t.modified = now;
+                importTexture(id, key.substr(key.size() - 1));
+                changed = true;
+                ORANGE_INFO("Reloading %s", t.name.c_str());
+                break;
+            }
+            continue;
+        }
         TextureAsset fresh;
         fresh.name = t.name;
         fresh.srgb = t.srgb;

@@ -25,6 +25,9 @@ struct Options {
     std::string screenshot;
     std::string record;
     std::string replay;
+    bool streaming = true;
+    bool liveLoading = false;
+    int textureMemory = 0;
     long frames = 0;
     bool headless = false;
     bool offscreen = false;
@@ -64,6 +67,9 @@ void usage() {
         "  --no-reflections   without screen reflections\n"
         "  --no-air           without light shafts in fog\n"
         "  --no-grass         without grass on terrain\n"
+        "  --no-streaming     load every texture in full size\n"
+        "  --live-loading     offscreen, but without waiting for what is still loading, as in a window\n"
+        "  --texture-memory=N stay below this many MB of textures\n"
         "  --no-temporal      old edge filter instead of temporal anti-aliasing\n"
         "  --dynamic=MS       lower the resolution as far as needed to stay under this GPU time\n"
         "  --scale=X          draw the scene at this fraction of the output size\n"
@@ -175,6 +181,9 @@ int main(int argc, char** argv) {
         else if (a == "--no-bounce") o.bounce = false;
         else if (a == "--no-reflections") o.reflections = false;
         else if (a == "--no-grass") o.grass = false;
+        else if (a == "--live-loading") o.liveLoading = true;
+        else if (a == "--no-streaming") o.streaming = false;
+        else if (const char* v13 = value("--texture-memory=")) o.textureMemory = std::atoi(v13);
         else if (a == "--no-air") o.air = false;
         else if (const char* v10 = value("--dynamic=")) o.dynamicMs = static_cast<float>(std::atof(v10));
         else if (const char* v9 = value("--scale=")) o.scale = static_cast<float>(std::atof(v9));
@@ -257,7 +266,7 @@ int main(int argc, char** argv) {
                 ++errors;
                 continue;
             }
-            const SceneAudit audit = auditScene(world.scene, world.assets);
+            const SceneAudit audit = auditScene(world.scene, world.assets, true);
             static const char* const levels[] = {"error", "warning", "hint"};
             for (const Finding& f : audit.findings) {
                 std::printf("  %-8s %-17s %s\n           %s\n", levels[f.level], f.code.c_str(), f.title.c_str(), f.detail.c_str());
@@ -308,6 +317,9 @@ int main(int argc, char** argv) {
     app.renderer.settings.shadowCaching = o.cacheShadows;
     if (!o.reflections) app.renderer.settings.reflections = false;
     if (!o.air) app.renderer.settings.airLight = false;
+    if (o.liveLoading) app.renderer.waitForAssets = false;
+    if (!o.streaming) app.renderer.settings.textureStreaming = false;
+    if (o.textureMemory > 0) app.renderer.settings.textureMemory = o.textureMemory;
     if (!o.grass) app.renderer.settings.grass = false;
     if (!o.bounce) app.renderer.settings.bounceLight = false;
     if (!o.temporal) app.renderer.settings.temporal = false;
@@ -393,6 +405,8 @@ int main(int argc, char** argv) {
         std::printf("CPU record ms     p50 %.3f   p99 %.3f\n", percentile(cpu, 0.5), percentile(cpu, 0.99));
         std::printf("objects           %u total, %u drawn, %u outside view, %u hidden\n", s.instances, s.drawnEarly + s.drawnLate, s.frustumCulled, s.occluded);
         std::printf("triangles         %.2f M drawn of %.2f M in scene\n", s.triangles / 1e6, static_cast<double>(s.sceneTriangles) / 1e6);
+        std::printf("textures          %.1f MB loaded, %.1f MB in view, %.1f MB in all, budget %.0f MB%s\n", static_cast<double>(s.textureBytes) / 1048576.0, static_cast<double>(s.textureBytesWanted) / 1048576.0,
+                    static_cast<double>(s.textureBytesAll) / 1048576.0, static_cast<double>(s.textureBudget) / 1048576.0, s.textureBias > 0 ? ", over budget" : "");
         if (s.screenPixels > 0) std::printf("shading           %.3f fragment runs per screen pixel\n", static_cast<double>(s.shadedPixels) / static_cast<double>(s.screenPixels));
         for (const PassTiming& t : app.renderer.timings()) std::printf("  %-18s %.3f ms\n", t.name.c_str(), t.smoothMs);
         std::puts("CPU, mean");

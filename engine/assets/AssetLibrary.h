@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "engine/anim/Animation.h"
+#include "engine/assets/TextureCodec.h"
 #include "engine/physics/CollisionMesh.h"
 #include "engine/terrain/Terrain.h"
 #include "engine/scene/Reflect.h"
@@ -55,7 +56,20 @@ struct MeshAsset {
     Vec3 boundsMax{};
     Vec3 center{};
     float radius = 0.0f;
+    float uvDensity = 0.0f;  // Texture repeats per meter where the texture is stretched most. 0 if unknown.
     int indicesOf = -1;  // Another mesh with the same indices, which is not stored again on the GPU.
+};
+
+// A picture on disk whose mips can be read one by one.
+struct TextureFile {
+    std::filesystem::path path;
+    OgtHeader header;
+    std::uint64_t bytes(std::uint32_t firstMip, std::uint32_t count) const { return mipOffset(header, firstMip + count) - mipOffset(header, firstMip); }
+    bool read(std::uint32_t firstMip, std::uint32_t count, void* out) const;  // That many bytes.
+    bool read(std::uint32_t firstMip, std::uint32_t count, std::vector<std::uint8_t>& out) const {
+        out.resize(bytes(firstMip, count));
+        return read(firstMip, count, out.data());
+    }
 };
 
 struct TextureAsset {
@@ -65,7 +79,11 @@ struct TextureAsset {
     std::uint32_t height = 1;
     std::uint32_t mips = 1;
     std::uint32_t blockFormat = 0;  // 0 = RGBA8, otherwise 4, 5 or 7 for BC4/BC5/BC7.
+    std::uint32_t top = 0;          // First mip in data. The larger ones are in the file.
     std::vector<std::uint8_t> data;
+    std::shared_ptr<const TextureFile> file;
+    bool pending = false;           // Being imported, there is nothing to show yet.
+    std::uint64_t version = 0;      // Changes with the contents.
     std::filesystem::file_time_type modified{};
 };
 
@@ -125,7 +143,16 @@ public:
     std::filesystem::path resolve(const std::string& name) const { return root_ / name; }
 
     int mesh(const std::string& name);
-    int texture(const std::string& name, bool srgb);
+    // Pictures are loaded in the background. Until then they are pending, or show a small version.
+    int texture(const std::string& name, bool srgb, bool normal = false);
+    int thumbnail(const std::string& name);  // At most 160 texels wide.
+    bool collect();  // Takes over what was loaded in the background. True if there was something.
+    void finish();   // Waits until nothing is pending.
+    int loading() const;
+    std::uint64_t textureBytes(int id) const;  // With all mips.
+    bool compress = true;  // Block compression for imported pictures. Off for a GPU that cannot read it.
+    // Puts everything that was imported for this project into a folder of it, for games that are given away.
+    int shipCache(const std::filesystem::path& project);
     int material(const std::string& name);
     const CollisionMesh* collision(const std::string& mesh);  // Built on first use. Null if the mesh is missing.
     const Rig* rig(const std::string& name);  // By model file. Null if it has no skeleton or clips.
@@ -172,7 +199,14 @@ private:
     int addMaterial(MaterialAsset&& material);
     int addTexture(TextureAsset&& texture);
     bool loadModelFile(const std::string& path);
+    bool readMeshes(const std::string& path, std::uint64_t key, std::vector<MeshAsset>& out);
+    void writeMeshes(const std::string& path, std::uint64_t key, const std::vector<MeshAsset>& meshes);
+    std::unordered_map<std::string, std::filesystem::path> modelBlobs_;  // Where finished meshes of a model are kept.
     bool loadTextureFile(TextureAsset& texture);
+    void importTexture(int id, const std::string& use);
+    struct Inbox;
+    std::shared_ptr<Inbox> inbox_;
+    std::uint64_t textureVersion_ = 0;
     bool loadMaterialFile(MaterialAsset& material);
 
     std::filesystem::path root_ = ".";

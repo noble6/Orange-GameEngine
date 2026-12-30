@@ -10,6 +10,12 @@
 #include <map>
 #include <random>
 
+#include <atomic>
+#include <chrono>
+#include <thread>
+
+#include "engine/assets/ImportCache.h"
+#include "engine/core/Jobs.h"
 #include "engine/core/Log.h"
 #include "engine/graphics/RenderGraph.h"
 #include "engine/runtime/Project.h"
@@ -442,6 +448,116 @@ void testTextures() {
         CHECK(t.blockFormat == format && t.width == 100 && t.height == 37 && t.mips == 7);
     }
 #endif
+}
+
+// Imports: compressed in the background, kept on disk, found again, and shipped with a game.
+void testImport() {
+    const TempFolder folder("import");
+    const auto picture = [&](const char* name, int size, int seed) {
+        std::vector<unsigned char> p;
+        for (int y = 0; y < size; ++y) {
+            for (int x = 0; x < size; ++x) p.insert(p.end(), {static_cast<unsigned char>((x * 3 + seed) & 255), static_cast<unsigned char>(y & 255), 90, static_cast<unsigned char>(x < size / 2 ? 255 : 0)});
+        }
+        CHECK(stbi_write_png((folder.path / name).string().c_str(), size, size, 4, p.data(), size * 4) != 0);
+    };
+    const int seed = static_cast<int>(std::chrono::steady_clock::now().time_since_epoch().count() & 0xFFFF);  // Not in the cache yet.
+    picture("a.png", 256, seed);
+    picture("small.png", 32, seed);
+    folder.write("broken.png", "not a picture");
+    const auto of = [](AssetLibrary& a, int id) -> const TextureAsset& { return a.textures()[static_cast<std::size_t>(id)]; };
+    AssetLibrary first;
+    first.setRoot(folder.path);
+    const int color = first.texture("a.png", true);
+    const int normal = first.texture("a.png", false, true);
+    const int small = first.texture("small.png", true);
+    const int broken = first.texture("broken.png", true);
+    const int thumb = first.thumbnail("a.png");
+    CHECK(color > 0 && normal > 0 && color != normal && of(first, color).pending && first.texture("a.png", true) == color);
+    CHECK(first.texture("nothing.png", true) == 0);
+    const std::uint64_t version = first.materialVersion;
+    first.finish();
+    CHECK(first.materialVersion != version);
+    const TextureAsset& t = of(first, color);
+    CHECK(!t.pending && t.blockFormat == 7 && t.width == 256 && t.mips == 9 && t.top == 2 && t.file != nullptr && t.data.size() == 64 * 64 + 32 * 32 + 256 + 64 + 16 * 3);
+    CHECK(of(first, normal).blockFormat == 5 && of(first, small).blockFormat == 0 && of(first, small).file == nullptr && of(first, small).mips == 6);
+    CHECK(of(first, thumb).width == 128 && of(first, thumb).blockFormat == 0);
+    CHECK(first.texture("broken.png", true) == 0 && !of(first, broken).pending);
+    std::vector<std::uint8_t> top;
+    CHECK(t.file->read(0, 1, top) && top.size() == 256 * 256);
+    CHECK(first.textureBytes(color) == 256 * 256 + 128 * 128 + t.data.size());
+
+    // The next start has it at once.
+    AssetLibrary second;
+    second.setRoot(folder.path);
+    const int again = second.texture("a.png", true);
+    CHECK(!of(second, again).pending && second.loading() == 0 && of(second, again).data == t.data);
+
+    // A copy elsewhere is recognized by its contents, a changed file is not mistaken for the old one.
+    fs::copy_file(folder.path / "a.png", folder.path / "b.png");
+    const int copy = second.texture("b.png", true);
+    second.finish();
+    CHECK(of(second, copy).file->path == t.file->path);
+    picture("a.png", 128, seed + 1);
+    fs::last_write_time(folder.path / "a.png", fs::last_write_time(folder.path / "a.png") + std::chrono::seconds(3));
+    CHECK(second.pollChanges());
+    second.finish();
+    CHECK(of(second, again).width == 128);
+
+    // Meshes come back exactly as they were built.
+    const fs::path model = fs::path(ORANGE_PROJECTS) / "templates" / "third_person" / "models" / "character.glb";
+    fs::copy_file(model, folder.path / "c.glb");
+    AssetLibrary third;
+    third.setRoot(folder.path);
+    third.importModel("c.glb");
+    AssetLibrary fourth;
+    fourth.setRoot(folder.path);
+    fourth.importModel("c.glb");
+    CHECK(third.meshes().size() == fourth.meshes().size() && third.meshes().size() > 1);
+    for (std::size_t i = 0; i < third.meshes().size(); ++i) {
+        const MeshAsset& a = third.meshes()[i];
+        const MeshAsset& b = fourth.meshes()[i];
+        CHECK(a.name == b.name && a.indices == b.indices && a.vertices.size() == b.vertices.size() && a.skin.size() == b.skin.size() && a.lods.size() == b.lods.size());
+        CHECK(std::memcmp(a.vertices.data(), b.vertices.data(), a.vertices.size() * sizeof(PackedVertex)) == 0 && a.radius == b.radius && a.uvDensity == b.uvDensity);
+    }
+
+    // An exported game brings its own.
+    second.importModel("c.glb");
+    const fs::path game = folder.path / "game";
+    CHECK(second.shipCache(game) >= 3);
+    fs::copy_file(folder.path / "b.png", game / "b.png");
+    fs::last_write_time(game / "b.png", fs::file_time_type::clock::now() - std::chrono::hours(999));
+    AssetLibrary player;
+    player.setRoot(game);
+    const int shipped = player.texture("b.png", true);
+    CHECK(!of(player, shipped).pending && of(player, shipped).file->path.parent_path().filename() == "cache" && of(player, shipped).data == t.data);
+}
+
+void testHash() {
+    std::vector<std::uint8_t> data(1000, 7);
+    std::vector<std::uint64_t> seen;
+    for (std::size_t n = 0; n <= 200; ++n) seen.push_back(ImportCache::hash(data.data(), n));
+    for (std::size_t i = 0; i < data.size(); ++i) {
+        data[i] ^= 1;
+        seen.push_back(ImportCache::hash(data.data(), data.size()));
+        data[i] ^= 1;
+    }
+    std::sort(seen.begin(), seen.end());
+    CHECK(std::adjacent_find(seen.begin(), seen.end()) == seen.end());
+}
+
+// Loops inside loops inside jobs must neither lose an index nor wait for each other forever.
+void testJobs() {
+    std::atomic<int> sum{0};
+    Jobs::parallel(100, [&](std::size_t i) { Jobs::parallel(50, [&](std::size_t k) { sum += static_cast<int>(i * k % 7); }); });
+    int expected = 0;
+    for (int i = 0; i < 100; ++i) {
+        for (int k = 0; k < 50; ++k) expected += i * k % 7;
+    }
+    CHECK(sum == expected);
+    std::atomic<int> jobs{0};
+    for (int i = 0; i < 200; ++i) Jobs::run([&] { Jobs::parallel(10, [&](std::size_t) { ++jobs; }); });
+    for (int i = 0; i < 5000 && jobs < 2000; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    CHECK(jobs == 2000);
 }
 
 void testRenderGraph() {
@@ -1679,7 +1795,7 @@ void testNavigation() {
     }
 }
 
-const std::pair<const char*, void (*)()> kTests[] = {{"scene", testScene}, {"prefabs", testPrefabs}, {"serialization", testSerialization}, {"physics", testPhysics}, {"characters", testCharacters}, {"mesh_colliders", testMeshColliders}, {"animation", testAnimation}, {"animation_graph", testAnimationGraph}, {"terrain", testTerrain}, {"scatter", testScatter}, {"decals", testDecals}, {"water", testWater}, {"sequence", testSequence}, {"ragdoll", testRagdoll}, {"tape", testTape}, {"lua_order", testLuaOrder}, {"island_game", testIslandGame}, {"navigation", testNavigation}, {"joints", testJoints}, {"scripts", testScripts}, {"script_kit", testScriptKit}, {"assets", testAssets}, {"textures", testTextures},
+const std::pair<const char*, void (*)()> kTests[] = {{"scene", testScene}, {"prefabs", testPrefabs}, {"serialization", testSerialization}, {"physics", testPhysics}, {"characters", testCharacters}, {"mesh_colliders", testMeshColliders}, {"animation", testAnimation}, {"animation_graph", testAnimationGraph}, {"terrain", testTerrain}, {"scatter", testScatter}, {"decals", testDecals}, {"water", testWater}, {"sequence", testSequence}, {"ragdoll", testRagdoll}, {"tape", testTape}, {"lua_order", testLuaOrder}, {"island_game", testIslandGame}, {"navigation", testNavigation}, {"joints", testJoints}, {"scripts", testScripts}, {"script_kit", testScriptKit}, {"assets", testAssets}, {"textures", testTextures}, {"import", testImport}, {"import_hash", testHash}, {"jobs", testJobs},
                                                      {"render_graph", testRenderGraph}, {"audit", testAudit}, {"determinism", testDeterminism}, {"frame_rate", testFrameRate}};
 
 }  // namespace

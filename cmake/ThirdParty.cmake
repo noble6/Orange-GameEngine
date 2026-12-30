@@ -29,7 +29,7 @@ if(ORANGE_VULKAN_LOADER)
     target_link_libraries(orange_vulkan INTERFACE ${ORANGE_VULKAN_LOADER})
 endif()
 
-if(ORANGE_BUILD_TOOLS)
+if(ORANGE_BUILD_TOOLS OR ORANGE_BUILD_ENGINE)
     orange_fetch(bc7enc_rdo https://github.com/richgel999/bc7enc_rdo/archive/dbe416d28a5530b4e8cc45b14bf034dc6b96bbde.tar.gz
         e997e7682259d5e2efefea4c4b626fafbe2c37b13853f93dbf5d7c29ee787171)
 endif()

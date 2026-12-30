@@ -554,12 +554,48 @@ int Editor::selfTest() {
         check(s.save() == fixed, "a fix can be redone");
         runAudit();
     }
-    if (fs::exists(fs::path(App::executableDirectory()) / "orange_texcomp")) {
-        const Finding* f = finding("raw-texture");
-        check(f != nullptr, "an uncompressed texture is found");
-        if (f != nullptr) fixFinding(Finding(*f));
+
+    // Only the mips that can be seen are loaded.
+    {
+        RenderSettings& settings = app_.renderer.settings;
+        const Json scene = s.save();
+        const Entity box = s.create("Poster");
+        s.add<MeshRenderer>(box).material = "materials/a.mat";
+        const int id = world_.assets.texture("textures/big.png", true);
+        const auto place = [&](float distance) {
+            const CameraView v = editorView();
+            s.transform(box).position = v.position + rotate(v.rotation, Vec3{0, 0, -distance});
+            s.markDirty(box);
+            frames(12);
+            return app_.renderer.textureTop(id);
+        };
+        const std::uint32_t far = place(150);
+        const std::uint32_t near = place(1.2f);
+        const TextureAsset& t = world_.assets.textures()[static_cast<std::size_t>(id)];
+        check(t.blockFormat == 7 && t.mips == 11 && t.data.size() < 8000, "a picture is compressed on import and only its small mips are kept");
+        check(far == 4 && near == 0, "a texture gets sharper when it comes closer");
+        const std::uint32_t back = place(150);
+        check(back == 0, "it stays while there is room");
+        const int memory = settings.textureMemory;
+        settings.textureMemory = 1;
         frames(4);
-        check(fs::exists(root / "textures" / "big.ogt") && finding("raw-texture") == nullptr, "compressing a texture updates its materials");
+        const std::uint32_t tight = app_.renderer.textureTop(id);
+        check(tight == 4, "it goes when the memory is needed");
+        settings.textureMemory = memory;
+        settings.textureStreaming = false;
+        frames(4);
+        check(app_.renderer.textureTop(id) == 0, "without streaming everything is loaded");
+        settings.textureStreaming = true;
+        // A new version of the file replaces it, also on the GPU.
+        const std::vector<unsigned char> red(512 * 512 * 3, 200);
+        stbi_write_png((root / "textures" / "big.png").string().c_str(), 512, 512, 3, red.data(), 512 * 3);
+        fs::last_write_time(root / "textures" / "big.png", fs::last_write_time(root / "textures" / "big.png") + std::chrono::seconds(2));
+        pollTimer_ = 1;
+        frames(4);
+        check(world_.assets.textures()[static_cast<std::size_t>(id)].width == 512, "a changed picture is imported again");
+        select(kNoEntity);
+        s.load(scene);
+        frames(2);
     }
 
     // Renaming a folder and a file keeps every reference, in files, the open scene and undo history.

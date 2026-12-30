@@ -30,7 +30,7 @@ int SceneAudit::errors() const {
     return static_cast<int>(std::count_if(findings.begin(), findings.end(), [](const Finding& f) { return f.level == Finding::Error; }));
 }
 
-SceneAudit auditScene(Scene& scene, AssetLibrary& assets) {
+SceneAudit auditScene(Scene& scene, AssetLibrary& assets, bool wait) {
     SceneAudit out;
     scene.updateTransforms();
     const auto add = [&](Finding::Level level, const char* code, std::string title, std::string detail) -> Finding& {
@@ -207,21 +207,18 @@ SceneAudit auditScene(Scene& scene, AssetLibrary& assets) {
     }
 
     // Textures the scene's materials pull in.
-    std::map<std::string, bool> textures;
+    std::map<std::string, int> textures;  // 0 color, 1 normal, 2 other data.
     for (const auto& [name, list] : users) {
         const MaterialAsset m = assets.materials()[static_cast<std::size_t>(assets.material(name))];
-        for (const auto& [map, srgb] : {std::pair(m.albedoMap, true), std::pair(m.normalMap, false), std::pair(m.ormMap, false)}) {
+        for (const auto& [map, use] : {std::pair(m.albedoMap, 0), std::pair(m.normalMap, 1), std::pair(m.ormMap, 2)}) {
             if (missing(assets, map)) add(Finding::Error, "missing-file", "Missing texture: " + map, "Used by " + name + ".").entities = list;
-            else if (!map.empty()) textures[map] = srgb;
+            else if (!map.empty()) textures[map] = use;
         }
     }
-    for (const auto& [name, srgb] : textures) {
-        const TextureAsset& t = assets.textures()[static_cast<std::size_t>(assets.texture(name, srgb))];
-        out.textureBytes += t.data.size();
-        if (t.blockFormat != 0 || name.rfind("builtin:", 0) == 0 || t.data.size() < (1u << 20)) continue;
-        Finding& f = add(Finding::Hint, "raw-texture", name + " is not compressed", number(static_cast<double>(t.data.size()) / 1048576.0, "%.1f") + " MB on the GPU. Block compression makes that " + number(static_cast<double>(t.data.size()) / 4194304.0, "%.1f") + " MB and is faster to sample.");
-        f.asset = name;
-        f.fixLabel = "Compress";
+    for (const auto& [name, use] : textures) assets.texture(name, use == 0, use == 1);
+    if (wait) assets.finish();
+    for (const auto& [name, use] : textures) {
+        out.textureBytes += assets.textureBytes(assets.texture(name, use == 0, use == 1));
     }
 
     // Physics.

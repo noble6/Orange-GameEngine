@@ -295,7 +295,6 @@ private:
     void fitBudget();
     void runAudit();
     void fixFinding(const Finding& finding);
-    bool compressTexture(const std::string& name);
 
     bool beginPanel(const char* name, ImGuiWindowFlags flags = 0);
 

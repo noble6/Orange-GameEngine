@@ -253,7 +253,7 @@ void Editor::drawAssets() {
                 const ImVec2 c(p.x + size.x * 0.5f, p.y + assetSize_ * 0.5f + 2);
                 bool drawn = false;
                 if (type == AssetType::Texture) {
-                    if (const std::uint64_t texture = app_.assetTexture(world_.assets.texture(name, true)); texture != 0) {
+                    if (const std::uint64_t texture = app_.assetTexture(world_.assets.thumbnail(name)); texture != 0) {
                         const float h = assetSize_ * 0.42f;
                         list->AddImageRounded(ImTextureRef(static_cast<ImTextureID>(texture)), ImVec2(c.x - h, c.y - h), ImVec2(c.x + h, c.y + h), ImVec2(0, 0), ImVec2(1, 1), IM_COL32_WHITE, 5);
                         drawn = true;

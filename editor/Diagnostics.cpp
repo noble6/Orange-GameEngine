@@ -130,7 +130,7 @@ void Editor::drawProfiler() {
     tile("Shading per pixel", value, "1.000 means no overdraw", w);
     next();
     std::snprintf(value, sizeof(value), "%.0f MB", static_cast<double>(s.gpuMemory) / 1048576.0);
-    std::snprintf(detail, sizeof(detail), "%u lights, %u particles", s.lights, s.particles);
+    std::snprintf(detail, sizeof(detail), "textures %.0f MB, %.0f MB without streaming", static_cast<double>(s.textureBytes) / 1048576.0, static_cast<double>(s.textureBytesAll) / 1048576.0);
     tile("GPU memory", value, detail, w);
 
     if (ImGui::BeginTable("columns", 2, ImGuiTableFlags_Resizable | ImGuiTableFlags_BordersInnerV)) {
@@ -344,6 +344,15 @@ void Editor::drawRenderSettings() {
     ImGui::EndDisabled();
     ImGui::EndDisabled();
     ImGui::SeparatorText("Culling and detail");
+    ImGui::Checkbox("Texture streaming", &r.textureStreaming);
+    ImGui::SetItemTooltip("Loads only the detail of textures that can be seen");
+    if (r.textureStreaming) {
+        ImGui::SetNextItemWidth(150);
+        ImGui::SliderInt("Texture memory", &r.textureMemory, 0, 8192, r.textureMemory == 0 ? "a third of the GPU" : "%d MB");
+        const RenderStats& now = app_.renderer.stats();
+        ImGui::TextDisabled("%.0f MB in use, %.0f MB to show everything in view", static_cast<double>(now.textureBytes) / 1048576.0, static_cast<double>(now.textureBytesWanted) / 1048576.0);
+        if (now.textureBias > 0) ImGui::TextColored(ImColor(kAccent), "Not enough: some textures are blurry");
+    }
     ImGui::Checkbox("Occlusion culling", &r.occlusionCulling);
     ImGui::Checkbox("Freeze culling", &r.frustumFreeze);
     ImGui::SetItemTooltip("Keep culling from the current view, then fly around to see what was skipped");

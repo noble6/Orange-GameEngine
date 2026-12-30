@@ -769,7 +769,7 @@ void Editor::drawMaterialEditor() {
     else if (materialDirty_) ImGui::TextColored(ImColor(kAccent), "Unsaved");
     for (const std::string* map : {&m.albedoMap, &m.normalMap, &m.ormMap}) {
         if (map->empty()) continue;
-        const std::uint64_t texture = app_.assetTexture(world_.assets.texture(*map, map == &m.albedoMap));
+        const std::uint64_t texture = app_.assetTexture(world_.assets.thumbnail(*map));
         if (texture == 0) continue;
         ImGui::Image(ImTextureRef(static_cast<ImTextureID>(texture)), ImVec2(72, 72));
         ImGui::SetItemTooltip("%s", map->c_str());

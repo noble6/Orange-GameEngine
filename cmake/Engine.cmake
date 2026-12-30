@@ -1,4 +1,5 @@
 find_package(SDL2 REQUIRED)
+find_package(Threads REQUIRED)
 if(NOT ORANGE_VULKAN_LOADER)
     message(FATAL_ERROR "The Vulkan loader was not found. Install it, or configure with -DORANGE_BUILD_ENGINE=OFF")
 endif()
@@ -20,6 +21,7 @@ file(GLOB ORANGE_MESHOPT_SOURCES ${meshoptimizer_SOURCE_DIR}/src/*.cpp)
 add_library(orange_thirdparty STATIC
     ${ORANGE_LUA_SOURCES}
     ${ORANGE_MESHOPT_SOURCES}
+    ${bc7enc_rdo_SOURCE_DIR}/bc7enc.cpp ${bc7enc_rdo_SOURCE_DIR}/bc7decomp.cpp ${bc7enc_rdo_SOURCE_DIR}/rgbcx.cpp
     ${imgui_SOURCE_DIR}/imgui.cpp
     ${imgui_SOURCE_DIR}/imgui_draw.cpp
     ${imgui_SOURCE_DIR}/imgui_tables.cpp
@@ -31,17 +33,21 @@ add_library(orange_thirdparty STATIC
     ${PROJECT_SOURCE_DIR}/cmake/single_headers.cpp)
 target_include_directories(orange_thirdparty SYSTEM PUBLIC
     ${lua_SOURCE_DIR} ${meshoptimizer_SOURCE_DIR}/src ${imgui_SOURCE_DIR} ${imguizmo_SOURCE_DIR}/src
-    ${cgltf_SOURCE_DIR} ${stb_SOURCE_DIR})
-target_link_libraries(orange_thirdparty PUBLIC orange_vulkan SDL2::SDL2 nlohmann_json::nlohmann_json)
+    ${cgltf_SOURCE_DIR} ${stb_SOURCE_DIR} ${bc7enc_rdo_SOURCE_DIR})
+set_source_files_properties(${bc7enc_rdo_SOURCE_DIR}/bc7enc.cpp ${bc7enc_rdo_SOURCE_DIR}/bc7decomp.cpp ${bc7enc_rdo_SOURCE_DIR}/rgbcx.cpp PROPERTIES COMPILE_OPTIONS "-w;-fno-strict-aliasing;-include;cstdint")
+target_link_libraries(orange_thirdparty PUBLIC orange_vulkan SDL2::SDL2 nlohmann_json::nlohmann_json Threads::Threads)
 target_compile_options(orange_thirdparty PRIVATE -w)
 
 # ---- Engine ----------------------------------------------------------------------------------------
 add_library(orange_engine STATIC
     engine/core/Log.cpp
+    engine/core/Jobs.cpp
     engine/scene/Scene.cpp
     engine/scene/Prefab.cpp
     engine/assets/AssetLibrary.cpp
     engine/assets/Foliage.cpp
+    engine/assets/ImportCache.cpp
+    engine/assets/TextureCodec.cpp
     engine/assets/Primitives.cpp
     engine/anim/Animation.cpp
     engine/anim/Ragdoll.cpp
@@ -64,6 +70,7 @@ add_library(orange_engine STATIC
     engine/graphics/RenderGraph.cpp
     engine/render/VulkanContext.cpp
     engine/render/SceneRenderer.cpp
+    engine/render/TextureStreaming.cpp
     engine/runtime/Input.cpp
     engine/runtime/Tape.cpp
     engine/runtime/World.cpp

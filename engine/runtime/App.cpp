@@ -43,6 +43,7 @@ bool App::initialize(const AppOptions& options) {
 
     const std::string base = executableDirectory();
     if (!renderer.initialize(context, world.assets, base + "shaders")) return false;
+    renderer.waitForAssets = offscreen_;
     rendererReady_ = true;
 
     IMGUI_CHECKVERSION();

@@ -17,7 +17,6 @@
 | `shadow-views` | More shadowed lamps than the atlas can keep |
 | `many-suns` | Only one directional light casts shadows |
 | `same-material` | Several material files with identical contents |
-| `raw-texture` | A texture without block compression. The fix runs `orange_texcomp` |
 | `mesh-collider`, `dynamic-mesh` | Collision geometry that is heavier than it needs to be |
 
 **Profiler** shows GPU time per pass and CPU time per system. The debug views in the toolbar show overdraw, detail levels, shadow cascades and lights per cluster. **Render Settings** can freeze culling, so you can fly around and see what was skipped.

@@ -1,6 +1,4 @@
 #include <imgui.h>
-#include <spawn.h>
-#include <sys/wait.h>
 
 #include <algorithm>
 #include <cmath>
@@ -9,8 +7,6 @@
 #include "editor/Editor.h"
 #include "engine/core/Log.h"
 #include "engine/runtime/IconsFontAwesome6.h"
-
-extern char** environ;
 
 namespace fs = std::filesystem;
 
@@ -24,17 +20,6 @@ double median(std::vector<double> v) {
     if (v.empty()) return 0;
     std::nth_element(v.begin(), v.begin() + static_cast<std::ptrdiff_t>(v.size() / 2), v.end());
     return v[v.size() / 2];
-}
-
-// Runs a program without a shell, so file names need no quoting.
-bool runProgram(std::vector<std::string> arguments) {
-    std::vector<char*> argv;
-    for (std::string& a : arguments) argv.push_back(a.data());
-    argv.push_back(nullptr);
-    pid_t pid = 0;
-    if (posix_spawn(&pid, argv[0], nullptr, nullptr, argv.data(), environ) != 0) return false;
-    int status = 0;
-    return waitpid(pid, &status, 0) == pid && WIFEXITED(status) && WEXITSTATUS(status) == 0;
 }
 
 const char* levelIcon(Finding::Level level) {
@@ -146,51 +131,8 @@ void Editor::fixFinding(const Finding& finding) {
         const Snapshot before = capture(touched);
         finding.fix(world_.scene);
         record(finding.fixLabel, before, {});
-    } else if (finding.code == "raw-texture") {
-        compressTexture(finding.asset);
     }
     runAudit();
-}
-
-// Writes an .ogt beside the image and points every material of the project at it. The image stays.
-bool Editor::compressTexture(const std::string& name) {
-    const fs::path tool = fs::path(App::executableDirectory()) / "orange_texcomp";
-    if (!fs::exists(tool)) {
-        ORANGE_ERROR("orange_texcomp is not next to the editor");
-        return false;
-    }
-    std::vector<std::string> materials;
-    std::error_code ec;
-    for (fs::recursive_directory_iterator it(project_.root, fs::directory_options::skip_permission_denied, ec), end; it != end && !ec; it.increment(ec)) {
-        const std::string file = it->path().filename().string();
-        if (it->is_directory(ec) && (file == "build" || file[0] == '.')) it.disable_recursion_pending();
-        else if (assetType(it->path()) == AssetType::Material) materials.push_back(it->path().lexically_relative(project_.root).generic_string());
-    }
-    std::string kind = "--linear";
-    const auto material = [&](const std::string& m) -> MaterialAsset& { return world_.assets.materials()[static_cast<std::size_t>(world_.assets.material(m))]; };
-    for (const std::string& m : materials) {
-        if (material(m).albedoMap == name) kind = "--color";
-        else if (material(m).normalMap == name) kind = "--normal";
-    }
-    const std::string target = fs::path(name).replace_extension(".ogt").generic_string();
-    if (!runProgram({tool.string(), world_.assets.resolve(name).string(), world_.assets.resolve(target).string(), kind})) {
-        ORANGE_ERROR("Could not compress %s", name.c_str());
-        return false;
-    }
-    int changed = 0;
-    for (const std::string& m : materials) {
-        MaterialAsset& a = material(m);
-        bool used = false;
-        for (std::string* map : {&a.albedoMap, &a.normalMap, &a.ormMap}) {
-            if (*map != name) continue;
-            *map = target;
-            used = true;
-        }
-        if (used && world_.assets.saveMaterial(m)) ++changed;
-    }
-    world_.assets.touchMaterials();
-    ORANGE_INFO("Compressed %s, %d materials updated", name.c_str(), changed);
-    return true;
 }
 
 void Editor::drawOptimizer() {
