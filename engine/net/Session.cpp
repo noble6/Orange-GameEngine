@@ -1,0 +1,674 @@
+#include "engine/net/Session.h"
+
+#include <arpa/inet.h>
+#include <fcntl.h>
+#include <netdb.h>
+#include <netinet/in.h>
+#include <netinet/tcp.h>
+#include <poll.h>
+#include <sys/socket.h>
+#include <unistd.h>
+
+#include <algorithm>
+#include <cerrno>
+#include <chrono>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <utility>
+
+#include "engine/assets/ImportCache.h"
+#include "engine/core/Log.h"
+#include "engine/runtime/World.h"
+
+// Messages: length (4 bytes), type (1 byte), content. Numbers are little endian, as on every machine this runs on.
+// Guest to host:  H hello (JSON), R has caught up, I tick and changed input, C tick and fingerprint
+// Both ways:      K still here
+// Host to guest:  W welcome (JSON), Y its number, D how many ticks early its input comes, B the input of everyone for the next tick, X why it cannot stay
+// Content of B:   tick, count, count times {what, number, [actions as length and JSON]}, count, count times {number, runs}
+namespace orange {
+namespace {
+
+constexpr int kProtocol = 1;
+constexpr std::size_t kFromGuest = 1u << 16;  // No message of a guest is longer.
+constexpr std::size_t kFromHost = 1u << 28;
+constexpr std::uint32_t kCompareEvery = 60;
+constexpr std::uint32_t kReportEvery = 30;
+constexpr double kPatience = 10;  // Seconds without a word until somebody is given up.
+constexpr std::uint8_t kJoins = 1;
+constexpr std::uint8_t kLeaves = 2;
+
+double now() {
+    return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+template <class T>
+void put(std::vector<std::uint8_t>& out, T v) {
+    const auto* raw = reinterpret_cast<const std::uint8_t*>(&v);
+    out.insert(out.end(), raw, raw + sizeof v);
+}
+
+template <class T>
+bool get(const std::vector<std::uint8_t>& in, std::size_t& at, T& v) {
+    if (in.size() - at < sizeof v) return false;
+    std::memcpy(&v, in.data() + at, sizeof v);
+    at += sizeof v;
+    return true;
+}
+
+std::vector<std::uint8_t> pack(const Json& j) {
+    const std::string text = j.dump(-1, ' ', false, Json::error_handler_t::replace);
+    return {text.begin(), text.end()};
+}
+
+Json unpack(const std::vector<std::uint8_t>& bytes) { return Json::parse(bytes.begin(), bytes.end(), nullptr, false); }
+
+std::string textOf(const Json& j, const char* key) {
+    const auto it = j.find(key);
+    return it != j.end() && it->is_string() ? it->get<std::string>() : std::string();
+}
+
+void prepare(int socket) {
+    const int on = 1;
+    setsockopt(socket, IPPROTO_TCP, TCP_NODELAY, &on, sizeof on);  // Input must not wait for more of it.
+    fcntl(socket, F_SETFL, fcntl(socket, F_GETFL, 0) | O_NONBLOCK);
+    fcntl(socket, F_SETFD, FD_CLOEXEC);
+}
+
+std::size_t stateSize() { return Input().state().size() + sizeof(float); }
+
+void begin(World& world, const Json& start) {
+    world.stopPlay();
+    world.saves.values = start.value("saves", Json::object());
+    world.players.clear();
+    world.addPlayer(1, start.value("actions", Json::object()));
+    world.startPlay(start.value("seed", 1234u));
+}
+
+}  // namespace
+
+// Everything that decides what happens. Pictures and sounds may differ.
+std::uint64_t Session::contentOf(const World& world) {
+    std::vector<std::filesystem::path> files;
+    std::error_code ec;
+    const std::filesystem::path root = world.assets.root();
+    for (std::filesystem::recursive_directory_iterator it(root, std::filesystem::directory_options::skip_permission_denied, ec), last; !ec && it != last; it.increment(ec)) {
+        // An exported game lies in the folder that it was made from.
+        const std::string name = it->path().filename().string();
+        if (name.starts_with('.') || (it.depth() == 0 && (name == "build" || name == "recordings"))) {
+            if (it->is_directory(ec)) it.disable_recursion_pending();
+            continue;
+        }
+        static const char* const kinds[] = {".lua", ".prefab", ".scene", ".anim", ".glb", ".gltf", ".bin", ".obj", ".terrain", ".seq", ".sequence", ".mat"};
+        const std::string kind = it->path().extension().string();
+        if (it->is_regular_file(ec) && std::any_of(std::begin(kinds), std::end(kinds), [&](const char* k) { return kind == k; })) files.push_back(it->path());
+    }
+    std::sort(files.begin(), files.end());
+    std::uint64_t hash = kProtocol;
+    for (const std::filesystem::path& file : files) {
+        const std::string name = std::filesystem::relative(file, root, ec).generic_string();
+        std::ifstream in(file, std::ios::binary);
+        const std::string content{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+        hash = ImportCache::hash(name.data(), name.size(), hash);
+        hash = ImportCache::hash(content.data(), content.size(), hash);
+    }
+    return hash;
+}
+
+bool Session::host(World& world, int port, unsigned seed, int delay) {
+    close();
+    trouble_.clear();
+    if (world.scene.pool<PlayerEntity>().size() == 0) {
+        trouble_ = "no entity in the scene has a Player component";
+        ORANGE_ERROR("Cannot host: %s", trouble_.c_str());
+        return false;
+    }
+    listener_ = socket(AF_INET6, SOCK_STREAM, 0);
+    const int on = 1;
+    const int off = 0;
+    sockaddr_in6 at{};
+    at.sin6_family = AF_INET6;
+    at.sin6_addr = in6addr_any;
+    at.sin6_port = htons(static_cast<std::uint16_t>(port));
+    if (listener_ >= 0) {
+        setsockopt(listener_, SOL_SOCKET, SO_REUSEADDR, &on, sizeof on);
+        setsockopt(listener_, IPPROTO_IPV6, IPV6_V6ONLY, &off, sizeof off);  // IPv4 as well.
+    }
+    if (listener_ < 0 || bind(listener_, reinterpret_cast<sockaddr*>(&at), sizeof at) != 0 || listen(listener_, 8) != 0) {
+        trouble_ = std::string("port ") + std::to_string(port) + ": " + std::strerror(errno);
+        ORANGE_ERROR("Cannot host: %s", trouble_.c_str());
+        close();
+        return false;
+    }
+    socklen_t size = sizeof at;
+    getsockname(listener_, reinterpret_cast<sockaddr*>(&at), &size);
+    port_ = ntohs(at.sin6_port);
+    prepare(listener_);
+    delay_ = std::clamp(delay, 1, 30);
+    content_ = contentOf(world);
+    start_ = Json{{"scene", world.scene.save()}, {"seed", seed}, {"saves", world.saves.values}, {"actions", world.input.saveActions()}};
+    world.scene.load(start_["scene"]);
+    tick_ = 0;
+    members_[1] = Member{0, Bytes(stateSize(), 0)};
+    active_ = true;
+    world.localPlayer = 1;
+    world.session = this;
+    begin(world, start_);
+    ORANGE_INFO("Others can join at port %d", port_);
+    return true;
+}
+
+bool Session::join(World& world, const std::string& address, int port, double seconds) {
+    close();
+    trouble_.clear();
+    const auto fail = [&](const std::string& why) {
+        trouble_ = why;
+        ORANGE_ERROR("Cannot join %s: %s", address.c_str(), why.c_str());
+        close();
+        return false;
+    };
+    addrinfo hints{};
+    hints.ai_socktype = SOCK_STREAM;
+    addrinfo* found = nullptr;
+    if (getaddrinfo(address.c_str(), std::to_string(port).c_str(), &hints, &found) != 0) return fail("there is no such address");
+    content_ = contentOf(world);
+    auto link = std::make_unique<Link>();
+    for (const addrinfo* a = found; a != nullptr && link->socket < 0; a = a->ai_next) {
+        const int s = socket(a->ai_family, a->ai_socktype, a->ai_protocol);
+        if (s < 0) continue;
+        prepare(s);
+        bool good = connect(s, a->ai_addr, a->ai_addrlen) == 0;
+        if (!good && errno == EINPROGRESS) {
+            pollfd wait{s, POLLOUT, 0};
+            int error = 0;
+            socklen_t size = sizeof error;
+            good = poll(&wait, 1, static_cast<int>(seconds * 1000)) == 1 && getsockopt(s, SOL_SOCKET, SO_ERROR, &error, &size) == 0 && error == 0;
+        }
+        if (good) link->socket = s;
+        else ::close(s);
+    }
+    freeaddrinfo(found);
+    if (link->socket < 0) return fail("nobody answers");
+    links_.push_back(std::move(link));
+    Link& host = *links_.back();
+    send(host, 'H', pack(Json{{"protocol", kProtocol}, {"content", uuidToString(content_)}, {"actions", world.input.saveActions()}}));
+    world.saves.setAside();  // What the host has saved counts, and stays with the host.
+    world.session = this;
+    for (const double started = now(); !active_;) {
+        pollfd wait{host.socket, POLLIN, 0};
+        flush(host);
+        poll(&wait, 1, 20);
+        const bool open = receive(host);
+        char type = 0;
+        Bytes payload;
+        while (!active_ && trouble_.empty() && nextMessage(host, type, payload)) fromHost(world, type, payload);
+        if (!active_ && (!trouble_.empty() || !open || now() - started > seconds)) {
+            world.session = nullptr;
+            world.saves.giveBack();
+            return fail(!trouble_.empty() ? trouble_ : (open ? "the host does not answer" : "the connection was closed"));
+        }
+    }
+    return true;
+}
+
+void Session::close() {
+    for (const std::unique_ptr<Link>& l : links_) {
+        if (l->socket >= 0) ::close(l->socket);
+    }
+    links_.clear();
+    if (listener_ >= 0) ::close(listener_);
+    listener_ = -1;
+    active_ = false;
+    asked_ = false;
+    members_.clear();
+    bundles_.clear();
+    history_.clear();
+    own_.clear();
+    prints_.clear();
+    lastSent_.clear();
+    nextInput_ = 0;
+    change_ = 0;
+    compared_ = 0;
+    sent_ = 0;
+    waited_ = 0;
+    tick_ = 0;
+}
+
+void Session::end(World& world, const std::string& why) {
+    ORANGE_ERROR("The session is over: %s", why.c_str());
+    trouble_ = why;
+    close();
+    world.session = nullptr;  // Its own saves come back in leave(), as this world may still run a few ticks.
+    if (returns) world.wish = {World::Wish::Leave, {}, 0};  // Back to the first scene, which can say what happened.
+    else world.quitRequested = true;
+}
+
+void Session::leave(World& world) {
+    for (const std::unique_ptr<Link>& l : links_) flush(*l);
+    close();
+    if (world.session == this) world.session = nullptr;
+    world.saves.giveBack();
+    world.players.clear();
+    world.localPlayer = 0;
+}
+
+void Session::serve(World& world, const std::string& firstScene, unsigned seed) {
+    const World::Wish wish = std::exchange(world.wish, {});
+    if (wish.what == World::Wish::Nothing) return;
+    const Json actions = world.input.saveActions();
+    world.sessionTrouble.clear();
+    if (wish.what == World::Wish::Join) {
+        leave(world);
+        if (!join(world, wish.address, wish.port, 5)) world.sessionTrouble = trouble_;
+        return;
+    }
+    const std::string scene = wish.what == World::Wish::Host ? wish.address : firstScene;
+    const std::string file = world.assets.resolve(scene).string();
+    std::error_code ec;
+    if (!std::filesystem::is_regular_file(file, ec)) {
+        world.sessionTrouble = "there is no " + scene;
+        return;
+    }
+    world.stopPlay();
+    leave(world);
+    const std::string lost = trouble_;
+    world.quitRequested = false;
+    world.scene.loadFile(file);
+    if (wish.what == World::Wish::Host && host(world, wish.port, seed)) return;
+    world.sessionTrouble = wish.what == World::Wish::Host ? trouble_ : lost;
+    world.input.setActions(actions);
+    world.startPlay(seed);
+}
+
+void Session::send(Link& link, char type, const Bytes& payload) {
+    put(link.out, static_cast<std::uint32_t>(payload.size()));
+    link.out.push_back(static_cast<std::uint8_t>(type));
+    link.out.insert(link.out.end(), payload.begin(), payload.end());
+}
+
+void Session::flush(Link& link) {
+    std::size_t done = 0;
+    while (done < link.out.size()) {
+        const ssize_t n = ::send(link.socket, link.out.data() + done, link.out.size() - done, MSG_NOSIGNAL);
+        if (n <= 0) {
+            if (n < 0 && errno == EINTR) continue;
+            if (n < 0 && errno != EAGAIN && errno != EWOULDBLOCK) link.gone = "the connection broke";
+            break;
+        }
+        done += static_cast<std::size_t>(n);
+    }
+    sent_ += done;
+    link.out.erase(link.out.begin(), link.out.begin() + static_cast<std::ptrdiff_t>(done));
+}
+
+bool Session::receive(Link& link) {
+    std::uint8_t part[16384];
+    for (std::size_t total = 0; total < (hosting() ? kFromGuest : kFromHost);) {
+        const ssize_t n = recv(link.socket, part, sizeof part, 0);
+        if (n > 0) {
+            link.in.insert(link.in.end(), part, part + n);
+            link.heard = now();
+            total += static_cast<std::size_t>(n);
+            continue;
+        }
+        if (n < 0 && errno == EINTR) continue;
+        return n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK);
+    }
+    return true;
+}
+
+bool Session::nextMessage(Link& link, char& type, Bytes& payload) {
+    std::uint32_t size = 0;
+    std::size_t at = 0;
+    if (!link.gone.empty() || !get(link.in, at, size)) return false;
+    if (size > (hosting() ? kFromGuest : kFromHost)) {
+        link.gone = "it sends something else than a game";
+        return false;
+    }
+    if (link.in.size() < 5 + std::size_t{size}) return false;
+    type = static_cast<char>(link.in[4]);
+    payload.assign(link.in.begin() + 5, link.in.begin() + 5 + static_cast<std::ptrdiff_t>(size));
+    link.in.erase(link.in.begin(), link.in.begin() + 5 + static_cast<std::ptrdiff_t>(size));
+    return true;
+}
+
+void Session::fromPlayer(Link& link, char type, const Bytes& payload) {
+    std::size_t at = 0;
+    if (type == 'K') return;  // Only says that it is there.
+    if (type == 'H' && !link.greeted) {
+        const Json hello = unpack(payload);
+        if (!hello.is_object() || hello.value("protocol", Json(0)) != Json(kProtocol)) link.gone = "it has another version of the engine";
+        else if (textOf(hello, "content") != uuidToString(content_)) link.gone = "the files of the game are not the same";
+        if (!link.gone.empty()) return;
+        link.actions = hello.value("actions", Json::object());
+        link.greeted = true;
+        send(link, 'W', pack(Json{{"start", start_}, {"delay", delay_}}));
+        for (const Bytes& b : history_) send(link, 'B', b);
+    } else if (type == 'R' && link.greeted && link.number == 0) {
+        link.wants = true;
+    } else if (type == 'I' && link.number > 0) {
+        std::uint32_t tick = 0;
+        if (!get(payload, at, tick) || tick != link.next || tick > tick_ + 1000 || !applyRuns(payload, at, link.last)) {
+            link.gone = "its input makes no sense";
+            return;
+        }
+        link.inputs[link.next++] = link.last;
+    } else if (type == 'C' && link.greeted) {
+        std::uint32_t tick = 0;
+        std::uint64_t print = 0;
+        if (!get(payload, at, tick) || !get(payload, at, print)) return;
+        // A fast guest runs a tick before the host does.
+        if (tick > tick_ && link.prints.size() < 8) link.prints[tick] = print;
+        else compare(link, tick, print);
+    } else {
+        link.gone = "it sends something else than a game";
+    }
+}
+
+void Session::fromHost(World& world, char type, const Bytes& payload) {
+    if (type == 'K') return;
+    if (type == 'X') {
+        trouble_ = std::string(payload.begin(), payload.end());
+    } else if (type == 'W' && !active_) {
+        const Json welcome = unpack(payload);
+        const auto start = welcome.is_object() ? welcome.find("start") : welcome.end();
+        if (!welcome.is_object() || start == welcome.end() || !start->is_object() || !start->contains("scene") || !(*start)["scene"].is_object()) {
+            trouble_ = "the host sends something else than a game";
+            return;
+        }
+        start_ = *start;
+        delay_ = welcome.contains("delay") && welcome["delay"].is_number_integer() ? std::clamp(welcome["delay"].get<int>(), 1, 30) : 2;
+        world.stopPlay();
+        if (!world.scene.load(start_["scene"])) {
+            trouble_ = "the scene of the host is damaged";
+            return;
+        }
+        members_[1] = Member{0, Bytes(stateSize(), 0)};
+        world.localPlayer = 0;  // Until the host says who this is.
+        active_ = true;
+        begin(world, start_);
+    } else if (type == 'B' && active_) {
+        bundles_.push_back(payload);
+    } else if (type == 'D' && payload.size() == 2) {
+        // Two or three ticks to spare are enough for a connection that trembles a little.
+        const int margin = payload[0];
+        const int late = payload[1];
+        change_ = late > 0 ? late : (margin == 1 ? 1 : (margin > 3 ? -(margin - 2) / 2 : 0));
+        if (nextInput_ > tick_ + 60) change_ = std::min(change_, 0);  // A second is more than anybody can play with.
+    } else if (type == 'Y' && payload.size() == 1) {
+        world.localPlayer = payload[0];
+    } else {
+        trouble_ = "the host sends something else than a game";
+    }
+}
+
+void Session::pump(World& world) {
+    if (!active_) return;
+    if (hosting()) {
+        for (int s = accept(listener_, nullptr, nullptr); s >= 0; s = accept(listener_, nullptr, nullptr)) {
+            prepare(s);
+            auto link = std::make_unique<Link>();
+            link->socket = s;
+            link->heard = now();
+            links_.push_back(std::move(link));
+            if (links_.size() >= kMaxPlayers) links_.back()->gone = "the game is full";
+        }
+    }
+    // While somebody is waited for, the others would seem to be gone as well.
+    const bool sign = now() - kept_ > 1;
+    if (sign) kept_ = now();
+    for (const std::unique_ptr<Link>& l : links_) {
+        if (sign && (l->greeted || !hosting())) send(*l, 'K', {});
+        const bool open = receive(*l);
+        char type = 0;
+        Bytes payload;
+        while (nextMessage(*l, type, payload)) {
+            if (hosting()) fromPlayer(*l, type, payload);
+            else fromHost(world, type, payload);
+        }
+        if (!open && l->gone.empty()) l->gone = "the connection was closed";
+        if (now() - l->heard > kPatience && l->heard > 0) l->gone = "nothing was heard for too long";
+        if (l->gone.empty()) flush(*l);
+    }
+    if (!hosting()) {
+        if (!trouble_.empty()) end(world, trouble_);
+        else if (!links_.front()->gone.empty() && bundles_.empty()) end(world, links_.front()->gone);
+        return;
+    }
+    for (auto it = links_.begin(); it != links_.end();) {
+        Link& l = **it;
+        if (l.gone.empty() || l.number > 0) {  // Who plays leaves in seal(), at a tick that all agree on.
+            ++it;
+            continue;
+        }
+        ORANGE_WARN("Somebody could not join: %s", l.gone.c_str());
+        const std::string why = std::exchange(l.gone, std::string());
+        send(l, 'X', Bytes(why.begin(), why.end()));
+        flush(l);
+        ::close(l.socket);
+        it = links_.erase(it);
+    }
+}
+
+Session::Bytes Session::sample(World& world) const {
+    Bytes state = world.input.state();
+    put(state, world.aspect);
+    world.input.endTick();
+    return state;
+}
+
+bool Session::ready(World& world) {
+    if (!active_) return true;
+    if (!hosting()) return !bundles_.empty();
+    if (!bundles_.empty()) return true;
+    for (const std::unique_ptr<Link>& l : links_) {
+        if (l->number > 0 && l->gone.empty() && tick_ >= members_[l->number].since && l->inputs.count(tick_) == 0) {
+            if (l->since == 0) l->since = now();
+            return false;
+        }
+    }
+    seal(world);
+    return true;
+}
+
+// Tells a guest how early its input comes. What it changes shows after a while, so it is not told again before that.
+void Session::report(Link& l) {
+    const double time = now();
+    l.margin = std::min(l.margin, static_cast<int>(l.next - tick_));
+    const double late = l.since > 0 ? time - std::exchange(l.since, 0.0) : 0.0;
+    waited_ += late;
+    if (time - l.told < 1) {
+        if (late == 0 && time - l.told < 0.5) l.margin = 100;
+        return;
+    }
+    if (late == 0 && tick_ % kReportEvery != 0) return;
+    const int ticks = late > 0 ? static_cast<int>(late * 60) + 2 : 0;
+    if (ticks == 0 && l.margin == 100) return;
+    send(l, 'D', Bytes{static_cast<std::uint8_t>(std::min(l.margin, 100)), static_cast<std::uint8_t>(std::min(ticks, 60))});
+    l.margin = 100;
+    l.told = time;
+}
+
+void Session::compare(Link& link, std::uint32_t tick, std::uint64_t print) {
+    const auto own = prints_.find(tick);
+    if (own == prints_.end()) return;
+    if (own->second != print) link.gone = "its world went another way before tick " + std::to_string(tick);
+    else ++compared_;
+}
+
+// Puts the input for the next tick together.
+void Session::seal(World&) {
+    Bytes b;
+    put(b, tick_);
+    const std::size_t events = b.size();
+    b.push_back(0);
+    for (auto it = links_.begin(); it != links_.end();) {
+        Link& l = **it;
+        if (l.number > 0 && !l.gone.empty()) {
+            ORANGE_INFO("Player %d is gone: %s", l.number, l.gone.c_str());
+            b.push_back(kLeaves);
+            b.push_back(static_cast<std::uint8_t>(l.number));
+            ++b[events];
+            members_.erase(l.number);
+            send(l, 'X', Bytes(l.gone.begin(), l.gone.end()));
+            flush(l);
+            ::close(l.socket);
+            it = links_.erase(it);
+            continue;
+        }
+        if (l.wants && l.number == 0 && l.gone.empty()) {
+            int number = 2;
+            while (members_.count(number) != 0) ++number;
+            l.number = number;
+            l.last.assign(stateSize(), 0);
+            l.next = tick_ + static_cast<std::uint32_t>(delay_);
+            members_[number] = Member{l.next, Bytes(stateSize(), 0)};
+            const Bytes actions = pack(l.actions);
+            b.push_back(kJoins);
+            b.push_back(static_cast<std::uint8_t>(number));
+            put(b, static_cast<std::uint32_t>(actions.size()));
+            b.insert(b.end(), actions.begin(), actions.end());
+            ++b[events];
+            send(l, 'Y', Bytes{static_cast<std::uint8_t>(number)});
+            ORANGE_INFO("Player %d joins", number);
+        }
+        ++it;
+    }
+    const auto add = [&](int number, const Bytes& state) {
+        b.push_back(static_cast<std::uint8_t>(number));
+        putRuns(b, members_[number].state, state);
+        members_[number].state = state;
+    };
+    const std::size_t count = b.size();
+    b.push_back(0);
+    if (const auto own = own_.find(tick_); own != own_.end()) {
+        add(1, own->second);
+        ++b[count];
+        own_.erase(own);
+    }
+    for (const std::unique_ptr<Link>& l : links_) {
+        const auto input = l->number > 0 ? l->inputs.find(tick_) : l->inputs.end();
+        if (input == l->inputs.end()) continue;
+        add(l->number, input->second);
+        ++b[count];
+        report(*l);
+        l->inputs.erase(input);
+    }
+    history_.push_back(b);
+    for (const std::unique_ptr<Link>& l : links_) {
+        if (!l->greeted) continue;
+        send(*l, 'B', b);
+        flush(*l);
+    }
+    bundles_.push_back(std::move(b));
+}
+
+bool Session::apply(World& world, const Bytes& b) {
+    std::size_t at = 0;
+    std::uint32_t tick = 0;
+    std::uint8_t count = 0;
+    if (!get(b, at, tick) || tick != tick_ || !get(b, at, count)) return false;
+    for (int i = 0; i < count; ++i) {
+        std::uint8_t what = 0;
+        std::uint8_t number = 0;
+        if (!get(b, at, what) || !get(b, at, number) || number < 2 || number > kMaxPlayers) return false;
+        if (what == kLeaves) {
+            if (!hosting()) members_.erase(number);
+            world.removePlayer(number);
+        } else {
+            std::uint32_t size = 0;
+            if (!get(b, at, size) || size > b.size() - at) return false;
+            const Json actions = unpack(Bytes(b.begin() + static_cast<std::ptrdiff_t>(at), b.begin() + static_cast<std::ptrdiff_t>(at + size)));
+            at += size;
+            if (!hosting()) members_[number] = Member{tick_ + static_cast<std::uint32_t>(delay_), Bytes(stateSize(), 0)};
+            world.addPlayer(number, actions);
+        }
+    }
+    if (!get(b, at, count)) return false;
+    for (int i = 0; i < count; ++i) {
+        std::uint8_t number = 0;
+        if (!get(b, at, number)) return false;
+        const auto member = members_.find(number);
+        if (member == members_.end()) return false;
+        // The host has the new state already.
+        Bytes skipped = member->second.state;
+        if (!applyRuns(b, at, hosting() ? skipped : member->second.state)) return false;
+        World::Player* p = world.playerWith(number);
+        if (p == nullptr) return false;
+        p->input.setState(member->second.state);
+        std::memcpy(&p->aspect, member->second.state.data() + member->second.state.size() - sizeof(float), sizeof(float));
+        if (!(p->aspect > 0.05f && p->aspect < 20)) p->aspect = 16.0f / 9.0f;
+    }
+    return true;
+}
+
+void Session::before(World& world) {
+    if (!active_ || (bundles_.empty() && !ready(world))) return;
+    const Bytes bundle = std::move(bundles_.front());
+    bundles_.pop_front();
+    // What is pressed now counts a few ticks later, when it has reached everyone.
+    if (hosting()) own_[tick_ + static_cast<std::uint32_t>(delay_)] = sample(world);
+    if (!apply(world, bundle)) {
+        end(world, "the host sends something else than a game");
+        return;
+    }
+    if (!hosting()) {
+        const auto me = members_.find(world.localPlayer);
+        if (me == members_.end()) {
+            world.input.endTick();
+        } else {
+            if (lastSent_.empty()) {
+                lastSent_.assign(stateSize(), 0);
+                nextInput_ = me->second.since;
+            }
+            // One for each tick that runs. One more, and from now on it is a tick further ahead. None, and what was
+            // pressed goes with the next.
+            const int count = change_ < 0 ? 0 : 1 + change_;
+            change_ = change_ < 0 ? change_ + 1 : 0;
+            for (int i = 0; i < count; ++i) {
+                const Bytes state = sample(world);  // The second time without what was only just pressed.
+                Bytes message;
+                put(message, nextInput_++);
+                putRuns(message, lastSent_, state);
+                lastSent_ = state;
+                send(*links_.front(), 'I', message);
+            }
+        }
+    }
+}
+
+void Session::after(World& world) {
+    if (!active_) return;
+    ++tick_;
+    if (const World::Player* p = world.playerWith(world.localPlayer)) world.input.wantMouseLock = p->input.wantMouseLock;
+    if (tick_ % kCompareEvery == 0) {
+        const std::uint64_t print = world.fingerprint();
+        if (hosting()) {
+            prints_[tick_] = print;
+            if (prints_.size() > 3600) prints_.erase(prints_.begin());
+            for (const std::unique_ptr<Link>& l : links_) {
+                if (const auto early = l->prints.extract(tick_); !early.empty()) compare(*l, tick_, early.mapped());
+            }
+        } else {
+            Bytes message;
+            put(message, tick_);
+            put(message, print);
+            send(*links_.front(), 'C', message);
+        }
+    }
+    if (!hosting()) {
+        if (!asked_ && bundles_.size() < 8) {
+            asked_ = true;
+            send(*links_.front(), 'R', {});
+        }
+        flush(*links_.front());
+    }
+}
+
+// Who is behind runs faster: a newcomer as fast as it can, and after a hiccup until only a tick or two are left.
+void Session::catchUp(World& world) {
+    const double started = now();
+    while (active_ && !hosting() && bundles_.size() > 3 && world.playing() && world.session == this && now() - started < 0.012) world.tick();
+}
+
+}  // namespace orange

@@ -2,6 +2,7 @@
 
 #include <filesystem>
 #include <string>
+#include <utility>
 #include <unordered_map>
 #include <vector>
 
@@ -43,6 +44,7 @@ public:
     int reloadChanged();  // Returns how many scripts have a new version.
     int errors() const { return errors_; }
     void report(const std::string& message);
+    Entity as(Entity e) { return std::exchange(current_, e); }
     Entity current() const { return current_; }  // Whose script runs right now.
 
     // Reads the "properties" table of a script without running a game, for the inspector.

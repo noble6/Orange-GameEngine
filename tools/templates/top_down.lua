@@ -5,11 +5,12 @@ local Player = {
 
 function Player:start()
   self.body = self.entity:find_child("Body")
-  self.camera = Scene.find("Main Camera")
+  self.camera = Scene.camera()
   self.facing = 180
   self.left = self.seconds
   self.score = 0
-  self.total = #Scene.find("Orbs"):children()
+  self.orbs = Scene.find("Orbs")
+  self.total = #self.orbs:children()
 end
 
 function Player:collect(orb)
@@ -19,7 +20,8 @@ end
 
 function Player:update(dt)
   local e = self.entity
-  local done = self.score == self.total or self.left <= 0
+  local all = #self.orbs:children() == 0
+  local done = all or self.left <= 0
   if not done then self.left = math.max(0, self.left - dt) end
   if done and Input.pressed("r") then Scene.load("scenes/main.scene") end
 
@@ -35,16 +37,16 @@ function Player:update(dt)
 
   local goal = e.position + vec3(0, self.camera_height, self.camera_height * 0.62)
   self.camera.position = self.camera.position:lerp(goal, 0.08)
-  self:draw(done)
+  self:draw(done, all)
 end
 
-function Player:draw(done)
+function Player:draw(done, all)
   local w, h = UI.size()
   UI.rect(24, 24, 210, 74, { 0.03, 0.04, 0.06, 0.6 }, 8)
   UI.text(40, 34, self.score .. " / " .. self.total .. " orbs", 24, { 1, 0.6, 0.15, 1 })
   UI.text(40, 64, string.format("%.1f s", self.left), 20)
   if done then
-    UI.text(w / 2, h * 0.4, self.score == self.total and "All collected" or "Out of time", 52, { 1, 1, 1, 1 }, "center")
+    UI.text(w / 2, h * 0.4, all and "All collected" or "Out of time", 52, { 1, 1, 1, 1 }, "center")
     UI.text(w / 2, h * 0.4 + 62, "Press R to try again", 20, { 1, 1, 1, 0.8 }, "center")
   end
 end

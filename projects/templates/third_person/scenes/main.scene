@@ -148,7 +148,8 @@
     "Script": {
      "file": "scripts/player.lua",
      "properties": {}
-    }
+    },
+    "Player": {}
    }
   },
   {

@@ -15,6 +15,7 @@ Linux and Vulkan 1.3. Developed on Arch based systems with RADV, tested in CI on
 | Navigation | Walkable ground from colliders, paths, agents that avoid each other |
 | Scripting | Lua 5.4 with hot reload, input actions, menus, tasks, saved progress |
 | Large worlds | Zones that come and go with the camera and keep their state |
+| Playing together | Up to 8 players by exchanging input only, joining late, adapting to the connection |
 | Audio | Echo and muffling from the colliders, streamed Ogg Vorbis, WAV files, synthesized effects, groups, ducking, limiter |
 | Assets | glTF, OBJ, PNG, JPEG, TGA, import in the background with a cache, BC4, BC5 and BC7 compression, texture streaming with a memory budget |
 | Checks | Unit tests, render tests with validation layers, editor self test, scene checks, GPU budgets |
@@ -23,11 +24,10 @@ Linux and Vulkan 1.3. Developed on Arch based systems with RADV, tested in CI on
 
 * Windows and macOS builds
 * Node based material editor and visual scripting. Materials are parameter files, logic is Lua
-* Inverse kinematics
 * Light that bounces from lamps, and more than one bounce in detail. Ray tracing hardware is not used
-* Streaming of worlds that do not fit into memory
-* Networking
-* Music streaming, reverb and mixing groups. Sounds are loaded whole
+* Worlds whose entities do not fit into memory. Zones save the work, and textures are streamed
+* Prediction for fast games over slow connections, encryption, finding other players
+* Particles that collide with the world
 
 ## The original prototype
 

@@ -6,6 +6,7 @@
 
 #include "engine/core/CpuProfiler.h"
 #include "engine/core/Log.h"
+#include "engine/net/Session.h"
 
 namespace orange {
 
@@ -31,6 +32,13 @@ void World::startPlay(unsigned seed) {
     navigation.start(scene, assets);  // Knows the ground of zones that are packed right after.
     zones.start(*this);
     sequences.start(scene);
+    playerCopy_ = cameraCopy_ = Json();
+    if (Pool<PlayerEntity>& pool = scene.pool<PlayerEntity>(); !players.empty() && pool.size() > 0) {
+        playerCopy_ = scene.saveSubtree(pool.entities()[0]);
+        for (Player& p : players) p.entity = p.camera = kNoEntity;
+        if (const Entity camera = mainCamera(); scene.valid(camera)) cameraCopy_ = scene.saveSubtree(camera);
+        for (Player& p : players) placePlayer(p);
+    }
     scripts.start(seed);
     audio.setPaused(false);
 }
@@ -225,7 +233,9 @@ void World::startAudio() {
 
 void World::tick() {
     if (tape != nullptr) tape->before(*this);
+    if (session != nullptr) session->before(*this);
     simulate();
+    if (session != nullptr) session->after(*this);
     if (tape != nullptr) tape->after(*this);
 }
 
@@ -268,7 +278,7 @@ void World::simulate() {
     if (gamePaused) {
         scripts.gui(kTick);
         flushDestroyed();
-        input.endTick();
+        endInput();
         changeScene();
         return;
     }
@@ -324,7 +334,7 @@ void World::simulate() {
     }
     flushDestroyed();
     startAudio();
-    input.endTick();
+    endInput();
     time += kTick;
     ++ticks;
 
@@ -343,6 +353,77 @@ void World::changeScene() {
     else quitRequested = true;
 }
 
+void World::endInput() {
+    if (players.empty()) input.endTick();  // Otherwise the session has read it already.
+    for (Player& p : players) p.input.endTick();
+}
+
+World::Player* World::playerWith(int number) {
+    const auto it = std::find_if(players.begin(), players.end(), [&](const Player& p) { return p.number == number; });
+    return it != players.end() ? &*it : nullptr;
+}
+
+World::Player* World::playerOf(Entity e) {
+    if (players.empty()) return nullptr;
+    for (; scene.valid(e); e = scene.transform(e).parent) {
+        if (const PlayerEntity* p = scene.get<PlayerEntity>(e)) return playerWith(p->number);
+        for (Player& p : players) {
+            if (p.camera == e) return &p;
+        }
+    }
+    return nullptr;
+}
+
+void World::addPlayer(int number, const Json& actions) {
+    if (playerWith(number) != nullptr) return;
+    Player p;
+    p.number = number;
+    p.input.setActions(actions);
+    players.push_back(std::move(p));
+    if (playing_) placePlayer(players.back());
+}
+
+void World::removePlayer(int number) {
+    Player* p = playerWith(number);
+    if (p == nullptr) return;
+    for (const Entity e : {p->entity, p->camera}) {
+        if (scene.valid(e)) requestDestroy(e);
+    }
+    flushDestroyed();
+    players.erase(players.begin() + (p - players.data()));
+}
+
+// The first one takes the player and the camera that the scene has, the others get copies.
+void World::placePlayer(Player& p) {
+    if (playerCopy_.is_null()) return;
+    const auto taken = [&](Entity e) { return std::any_of(players.begin(), players.end(), [&](const Player& o) { return &o != &p && (o.entity == e || o.camera == e); }); };
+    Pool<PlayerEntity>& pool = scene.pool<PlayerEntity>();
+    p.entity = p.number == 1 && pool.size() > 0 && !taken(pool.entities()[0]) ? pool.entities()[0] : scene.loadSubtree(playerCopy_);
+    PlayerEntity& mark = *scene.get<PlayerEntity>(p.entity);
+    mark.number = p.number;
+    // To the right, to the left, further to the right and so on.
+    const float side = static_cast<float>(p.number / 2) * (p.number % 2 == 0 ? 1.0f : -1.0f);
+    Transform& t = scene.transform(p.entity);
+    t.position = t.position + rotate(t.rotation, Vec3{side * mark.spacing, 0, 0});
+    scene.markDirty(p.entity);
+    std::vector<Entity> own;
+    scene.collectSubtree(p.entity, own);
+    const auto inside = std::find_if(own.begin(), own.end(), [&](Entity c) { return scene.get<Camera>(c) != nullptr; });
+    if (inside != own.end()) p.camera = *inside;
+    else if (!cameraCopy_.is_null()) p.camera = p.number == 1 ? mainCamera() : scene.loadSubtree(cameraCopy_);
+    if (Camera* c = scene.valid(p.camera) ? scene.get<Camera>(p.camera) : nullptr; c != nullptr && p.number != 1) c->primary = false;
+    scene.updateTransforms();
+}
+
+void World::viewers(std::vector<Vec3>& out) {
+    out.clear();
+    for (const Player& p : players) {
+        if (scene.valid(p.camera)) out.push_back(translationOf(scene.transform(p.camera).world));
+    }
+    CameraView view;
+    if (out.empty() && activeCamera(view)) out.push_back(view.position);
+}
+
 void World::frame(float dt) {
     if (!playing_) {
         terrains.sync(scene, assets);
@@ -358,10 +439,16 @@ void World::frame(float dt) {
     }
     // Clamp so a long hitch slows the game down instead of triggering a spiral of catch up ticks.
     accumulator_ += std::min(dt, 0.1f) * timeScale;
+    if (session != nullptr) session->pump(*this);
     while (accumulator_ >= kTick && playing_) {
+        if (session != nullptr && !session->ready(*this)) {
+            accumulator_ = kTick;  // Somebody's input is still on its way.
+            break;
+        }
         accumulator_ -= kTick;
         tick();
     }
+    if (session != nullptr) session->catchUp(*this);
     const float alpha = std::clamp(accumulator_ / kTick, 0.0f, 1.0f);
     for (const Entity e : interpolated_) {
         if (!scene.valid(e)) continue;
@@ -412,15 +499,21 @@ bool World::activeCamera(CameraView& view) {
     return true;
 }
 
-bool World::gameCamera(CameraView& view) {
+Entity World::mainCamera() {
     Pool<Camera>& pool = scene.pool<Camera>();
     int best = -1;
     for (std::size_t i = 0; i < pool.size(); ++i) {
         if (!scene.activeInHierarchy(pool.entities()[i])) continue;
         if (best < 0 || (pool.data()[i].primary && !pool.data()[static_cast<std::size_t>(best)].primary)) best = static_cast<int>(i);
     }
-    if (best < 0) return false;
-    cameraOf(pool.entities()[static_cast<std::size_t>(best)], view);
+    return best >= 0 ? pool.entities()[static_cast<std::size_t>(best)] : kNoEntity;
+}
+
+bool World::gameCamera(CameraView& view) {
+    const Player* p = playerWith(localPlayer);
+    const Entity e = p != nullptr && scene.valid(p->camera) ? p->camera : mainCamera();
+    if (e == kNoEntity) return false;
+    cameraOf(e, view);
     return true;
 }
 

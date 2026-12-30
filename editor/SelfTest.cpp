@@ -1,3 +1,5 @@
+#include <sys/wait.h>
+
 #include <SDL2/SDL.h>
 #include <cstdio>
 #include <fstream>
@@ -511,6 +513,19 @@ int Editor::selfTest() {
     check(fs::exists(fs::path(message) / "project" / "project.json") && fs::exists(fs::path(message) / "Self_Test") && !fs::exists(fs::path(message) / "project" / "build"), "the export is complete");
     const std::string command = "\"" + (fs::path(message) / "Self_Test").string() + "\" --headless --frames=30 > /dev/null 2>&1";
     check(std::system(command.c_str()) == 0, "the exported game runs");
+    {
+        const Entity hero = s.create("Together");
+        s.add<PlayerEntity>(hero);
+        saveScene("scenes/main.scene");
+        int good = 0;
+        for (const int id : playTogether({"--headless", "--frames=180"}, {"--headless", "--frames=60"})) {
+            int status = -1;
+            if (waitpid(id, &status, 0) == id && WIFEXITED(status) && WEXITSTATUS(status) == 0) ++good;
+        }
+        check(good == 2, "two games play together");
+        s.destroy(hero);
+        saveScene("scenes/main.scene");
+    }
 
     // The scene check finds planted problems, and its fixes are ordinary undo steps.
     const auto finding = [&](const char* code) -> const Finding* {

@@ -1,0 +1,125 @@
+#pragma once
+// Playing together. The simulation is deterministic, so the machines only tell each other what was pressed: every one
+// of them runs the whole game and gets the same result. Scripts need no code for it. One machine is the host. It puts
+// the input of all players for a tick together and sends it around, and the tick runs once it is there.
+//
+// Whoever joins gets the scene as it was at the start and all input since then, and runs through it until it has caught
+// up. Once a second the machines compare the fingerprints of their worlds.
+
+#include <cstdint>
+#include <deque>
+#include <map>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "engine/scene/Scene.h"
+
+namespace orange {
+
+class World;
+
+class Session {
+public:
+    static constexpr int kPort = 27650;
+    static constexpr int kMaxPlayers = 8;
+
+    Session() = default;
+    ~Session() { close(); }
+    Session(const Session&) = delete;
+    Session& operator=(const Session&) = delete;
+
+    // Starts the open scene and lets others in. delay: ticks between pressing something and the tick that uses it, for
+    // the host. Guests start with it and then find out by themselves how much their connection needs.
+    bool host(World& world, int port, unsigned seed, int delay = 2);
+    // Waits for the host and starts its scene.
+    bool join(World& world, const std::string& address, int port, double seconds = 10);
+    void leave(World& world);
+    // Does what a script asked for with Game.host, Game.join or Game.leave. Call it between two frames. Afterwards the
+    // world plays: together, or as before if that failed. Leaving, or losing the host, starts the first scene again.
+    void serve(World& world, const std::string& firstScene, unsigned seed);
+
+    // World calls these.
+    void pump(World& world);
+    bool ready(World& world);  // Whether the next tick can run.
+    void before(World& world);
+    void after(World& world);
+    void catchUp(World& world);
+
+    bool returns = false;  // When the host is gone: whether to go back to the first scene. Otherwise the game quits.
+
+    bool hosting() const { return listener_ >= 0; }
+    bool active() const { return active_; }
+    const std::string& trouble() const { return trouble_; }  // Why it ended.
+    std::uint32_t tick() const { return tick_; }             // The next one.
+    std::size_t backlog() const { return bundles_.size(); }
+    std::uint32_t compared() const { return compared_; }     // How many fingerprints of others were equal to the own.
+    std::size_t sent() const { return sent_; }               // Bytes.
+    int port() const { return port_; }
+    // Seconds that the host has waited for input.
+    double waited() const { return waited_; }
+    int ahead() const { return hosting() ? delay_ : static_cast<int>(nextInput_ - tick_); }  // The delay right now, in ticks.
+
+private:
+    using Bytes = std::vector<std::uint8_t>;
+    struct Link {
+        int socket = -1;
+        int number = 0;      // Of the player, 0 while it is only watching.
+        bool greeted = false;
+        bool wants = false;  // Has caught up and wants to play.
+        Json actions;
+        Bytes in, out;
+        Bytes last;          // Input it sent last.
+        std::uint32_t next = 0;   // Tick of the input that is expected from it.
+        std::map<std::uint32_t, Bytes> inputs;
+        double heard = 0;
+        int margin = 100;    // How many ticks of input were there when one was needed, at worst.
+        double since = 0;    // It is being waited for since then.
+        double told = 0;     // When it last heard how early its input comes.
+        std::map<std::uint32_t, std::uint64_t> prints;  // Of ticks that the host has yet to run.
+        std::string gone;    // Why it has to go.
+    };
+    struct Member {
+        std::uint32_t since = 0;  // The first tick that has input from this player.
+        Bytes state;
+    };
+    static void send(Link& link, char type, const Bytes& payload);
+    void flush(Link& link);
+    bool receive(Link& link);
+    bool nextMessage(Link& link, char& type, Bytes& payload);
+    void fromPlayer(Link& link, char type, const Bytes& payload);
+    void fromHost(World& world, char type, const Bytes& payload);
+    void seal(World& world);
+    void compare(Link& link, std::uint32_t tick, std::uint64_t print);
+    void report(Link& link);
+    bool apply(World& world, const Bytes& bundle);
+    Bytes sample(World& world) const;
+    void close();
+    void end(World& world, const std::string& why);
+    static std::uint64_t contentOf(const World& world);
+
+    bool active_ = false;
+    int listener_ = -1;
+    int port_ = 0;
+    int delay_ = 2;
+    std::uint32_t tick_ = 0;
+    std::string trouble_;
+    std::uint64_t content_ = 0;
+    Json start_;
+    std::map<int, Member> members_;
+    std::vector<std::unique_ptr<Link>> links_;  // The host has one for each guest, a guest has one to the host.
+    std::deque<Bytes> bundles_;                 // Ready to run.
+    std::vector<Bytes> history_;                // The host keeps all, for those who join later.
+    std::map<std::uint32_t, Bytes> own_;        // Of the host, for ticks to come.
+    Bytes lastSent_;
+    std::map<std::uint32_t, std::uint64_t> prints_;
+    std::uint32_t compared_ = 0;
+    std::size_t sent_ = 0;
+    bool asked_ = false;
+    std::uint32_t nextInput_ = 0;  // Of a guest: the tick that its next input is for.
+    int change_ = 0;               // How many ticks further ahead it should send.
+    double kept_ = 0;
+    double waited_ = 0;
+};
+
+}  // namespace orange

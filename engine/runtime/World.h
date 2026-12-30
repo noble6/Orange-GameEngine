@@ -37,8 +37,18 @@ struct CameraView {
 
 // A scene plus everything needed to run it. The simulation advances in fixed 60 Hz ticks; drawing
 // interpolates between the last two, so motion is smooth at any refresh rate and runs stay reproducible.
+class Session;
+
 class World {
 public:
+    // Somebody who plays along, here or on another machine.
+    struct Player {
+        int number = 0;
+        Input input;
+        float aspect = 16.0f / 9.0f;
+        Entity entity = kNoEntity;
+        Entity camera = kNoEntity;
+    };
     static constexpr float kTick = 1.0f / 60.0f;
 
     World() : scripts(*this) {
@@ -56,6 +66,30 @@ public:
     // How far the drawn picture trails the last simulation tick, in seconds.
     float displayLag() const { return playing_ && !paused ? std::max(0.0f, kTick - accumulator_) : 0.0f; }
     bool activeCamera(CameraView& view);
+    // Where the game is looked at from, by everyone who plays. The same on all of their machines.
+    void viewers(std::vector<Vec3>& out);
+
+    // Empty unless several people play together, see Session.
+    std::vector<Player> players;
+    // What a script asked for. Whoever runs the world does it between two ticks, see player/main.cpp.
+    struct Wish {
+        enum { Nothing, Host, Join, Leave } what = Nothing;
+        std::string address;  // Or the scene to host.
+        int port = 0;
+    } wish;
+    std::string sessionTrouble;  // Why the last one did not start or ended.
+    int localPlayer = 0;  // The number of the one in front of this screen.
+    Session* session = nullptr;
+    Player* playerOf(Entity e);  // Whose entity this is or belongs to. Null if it is nobody's.
+    Player* playerWith(int number);
+    // What the script of this entity listens to.
+    Input& inputFor(Entity e) { Player* p = playerOf(e); return p != nullptr ? p->input : (players.empty() ? input : players.front().input); }
+    float aspectFor(Entity e) { Player* p = playerOf(e); return p != nullptr ? p->aspect : (players.empty() ? aspect : players.front().aspect); }
+    // False for the menus and sounds of somebody else.
+    bool shownHere(Entity e) { Player* p = playerOf(e); return p == nullptr || p->number == localPlayer; }
+    Entity mainCamera();  // The first one, or the one marked as primary.
+    void addPlayer(int number, const Json& actions);
+    void removePlayer(int number);
 
     // A linked instance follows later edits of the prefab. Games spawn plain copies, which is faster.
     Entity instantiate(const std::string& prefab, const Vec3* position = nullptr, const Quat* rotation = nullptr, bool linked = false);
@@ -112,6 +146,10 @@ public:
     void flushDestroyed();  // Carries out requestDestroy now.
 
 private:
+    void placePlayer(Player& player);
+    void endInput();
+    Json playerCopy_;  // The player and the camera as they are in the scene.
+    Json cameraCopy_;
     void startAudio();
 
     bool playing_ = false;

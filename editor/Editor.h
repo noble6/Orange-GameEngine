@@ -118,6 +118,8 @@ private:
     void saveSettings();
     void defaultPanels();
     bool exportGame(std::string& result);
+    // Starts the saved scene as two games that play with each other. Returns their process ids.
+    std::vector<int> playTogether(const std::vector<std::string>& forHost = {}, const std::vector<std::string>& forGuest = {});
     bool renameAsset(const std::string& from, const std::string& to, std::string& message);
 
     // Undo
@@ -327,6 +329,7 @@ private:
     Json idleEnvironment_;
     bool environmentEditing_ = false;
     Json playSnapshot_;
+    std::vector<int> games_;  // Processes that Play together has started.
     Tape tape_;  // The play session, to go back in it.
     std::int64_t seekTarget_ = -1;
     std::vector<std::uint64_t> seekSelection_;

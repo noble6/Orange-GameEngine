@@ -14,6 +14,10 @@ namespace orange {
 
 class World;
 
+// The runs of bytes in which two states of equal size differ, and back. applyRuns is false if the data is damaged.
+void putRuns(std::vector<std::uint8_t>& out, const std::vector<std::uint8_t>& before, const std::vector<std::uint8_t>& now);
+bool applyRuns(const std::vector<std::uint8_t>& in, std::size_t& at, std::vector<std::uint8_t>& state);
+
 class Tape {
 public:
     enum Mode { Off, Record, Replay };

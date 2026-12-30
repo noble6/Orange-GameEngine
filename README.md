@@ -34,6 +34,7 @@ A game engine and editor for Linux, written in C++20 and Vulkan, that treats per
 * **Physics:** on all cores with the same result each time, terrain, boxes, spheres, capsules and triangle meshes, joints with motors, limits, springs and breaking force, triggers, character controller, ray casts
 * **Scripting:** Lua 5.4 with properties in the Inspector
 * **Large worlds:** zones that are packed up while the camera is far away and come back as they were, in portions, without separate level files
+* **Playing together:** up to 8 people, without network code in the scripts. Only input travels, as every machine computes the same world
 * **Audio:** echo and muffling measured from the level itself, streamed Ogg Vorbis music, WAV files and synthesized effects, groups with ducking, Doppler shift, mixer panel
 * **Assets:** glTF, OBJ and common image formats, imported and compressed in the background, kept in a cache, and textures that stream only the detail in view
 
@@ -106,6 +107,7 @@ These numbers describe one synthetic scene on one computer. Run the command on y
 * [Assets, import and streaming](docs/assets.md)
 * [Sound](docs/sound.md)
 * [Zones](docs/zones.md)
+* [Playing together](docs/multiplayer.md)
 * [Particles](docs/particles.md)
 * [Prefabs](docs/prefabs.md)
 * [Going back in time](docs/replay.md)

@@ -1,5 +1,9 @@
 #include "editor/Editor.h"
 
+#include <spawn.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
 #include <SDL2/SDL.h>
 #include <imgui_internal.h>
 #include <misc/cpp/imgui_stdlib.h>
@@ -306,6 +310,26 @@ bool Editor::exportGame(std::string& result) {
     result = out.string();
     ORANGE_INFO("Exported %s", result.c_str());
     return true;
+}
+
+std::vector<int> Editor::playTogether(const std::vector<std::string>& forHost, const std::vector<std::string>& forGuest) {
+    const std::string program = (fs::path(App::executableDirectory()) / "orange_player").string();
+    std::vector<int> started;
+    for (const bool host : {true, false}) {
+        const std::vector<std::string>& options = host ? forHost : forGuest;
+        std::vector<std::string> words{program, project_.root.string(), "--scene=" + scenePath_, host ? "--host" : "--join=127.0.0.1"};
+        words.insert(words.end(), options.begin(), options.end());
+        std::vector<char*> raw;
+        for (std::string& w : words) raw.push_back(w.data());
+        raw.push_back(nullptr);
+        pid_t id = 0;
+        if (const int error = posix_spawn(&id, program.c_str(), nullptr, nullptr, raw.data(), environ); error != 0) {
+            ORANGE_ERROR("Cannot start %s: %s", program.c_str(), std::strerror(error));
+            break;
+        }
+        started.push_back(id);
+    }
+    return started;
 }
 
 // ---- Play mode ----------------------------------------------------------------------------------------
@@ -891,6 +915,12 @@ void Editor::buildActions() {
     }, {}, true);
 
     add("Game", "Play / stop", ICON_FA_PLAY, ctrl | ImGuiKey_P, [this] { playing() ? stop() : play(); });
+    add("Game", "Play together", ICON_FA_USERS, ctrl | shift | ImGuiKey_T, [this] {
+        guarded([this] {
+            const std::vector<int> started = playTogether();
+            games_.insert(games_.end(), started.begin(), started.end());
+        });
+    }, [this] { return !playing() && !scenePath_.empty() && world_.scene.pool<PlayerEntity>().size() > 0; });
     add("Game", "Pause", ICON_FA_PAUSE, ctrl | shift | ImGuiKey_P, [this] { world_.paused = !world_.paused; }, [this] { return playing(); });
     add("Game", "Step one tick", ICON_FA_FORWARD_STEP, ImGuiKey_F10, [this] {
         world_.paused = true;
@@ -1530,6 +1560,11 @@ void Editor::drawPalette() {
 }
 
 RenderView Editor::frame(float dt) {
+    std::erase_if(games_, [](int id) { return waitpid(id, nullptr, WNOHANG) != 0; });
+    if (std::exchange(world_.wish, {}).what != World::Wish::Nothing) {
+        world_.sessionTrouble = "the editor plays alone, use Play Together";
+        ORANGE_WARN("Game.host and Game.join do nothing in the editor. Play Together starts the game in windows of its own");
+    }
     if (world_.quitRequested && playing()) stop();
     std::erase_if(selection_, [&](Entity e) { return !world_.scene.valid(e); });
     pollTimer_ += dt;

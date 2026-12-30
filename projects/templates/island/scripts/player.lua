@@ -5,7 +5,7 @@ local Player = {
 
 function Player:start()
   self.body = self.entity:find_child("Body")
-  self.camera = Scene.find("Main Camera")
+  self.camera = Scene.camera()
   self.game = Scene.find("Game"):script()
   self.yaw, self.pitch = self.entity.rotation.y, -10
   self.facing = self.yaw

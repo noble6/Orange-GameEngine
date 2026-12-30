@@ -95,8 +95,9 @@ def sun(s, pitch=-48, yaw=35, intensity=3.4, color=(1.0, 0.95, 0.86)):
     s.add("Sun", (0, 20, 0), (pitch, yaw, 0), Light={"type": "Directional", "color": list(color), "intensity": intensity})
 
 
-def player(s, name, position, yaw=0, body=True, graph=None, **properties):
-    root = s.add("Player", position, (0, yaw, 0), CharacterController={"radius": 0.32, "height": 1.8}, Script=script(name, **properties))
+def player(s, name, position, yaw=0, body=True, graph=None, together=False, **properties):
+    several = {"Player": {}} if together else {}  # Others can join the game.
+    root = s.add("Player", position, (0, yaw, 0), CharacterController={"radius": 0.32, "height": 1.8}, Script=script(name, **properties), **several)
     if body:
         part = s.add("Body", parent=root, Animator={"rig": "models/character.glb", "clip": "Idle", **({"graph": graph} if graph else {})}, Limbs={})
         for i in range(4):
@@ -159,7 +160,7 @@ def third_person():
     s.add("Main Camera", (0, 2.4, 13.5), (-10, 0, 0), Camera={"fov": 62})
     s.add("Terrain", Terrain={"file": "terrain/hills.terrain", "ground": mat("ground"), "soil": mat("soil"), "rock": mat("rock"), "top": mat("rock")})
     write("models/character.anim", CHARACTER)
-    player(s, "player", (0, 0.1, 9), graph="models/character.anim")
+    player(s, "player", (0, 0.1, 9), graph="models/character.anim", together=True)
     course = s.group("Course")
     for i in range(6):
         s.block("Step", (-6, 0.15 + i * 0.3, 1 - i * 0.9), (3, 0.3 + i * 0.6, 0.9), mat("wall"), course)
@@ -217,7 +218,7 @@ def top_down():
     s = Scene(23, **DAY)
     sun(s, -58, 30, 3.0)
     s.add("Main Camera", (0, 11, 13), (-58, 0, 0), Camera={"fov": 52})
-    player(s, "player", (0, 0.05, 6))
+    player(s, "player", (0, 0.05, 6), together=True)
     s.block("Floor", (0, -0.25, 0), (36, 0.5, 36), mat("floor"))
     walls = s.group("Walls")
     for p, size in (((0, 0.8, -18), (36.6, 1.6, 0.6)), ((0, 0.8, 18), (36.6, 1.6, 0.6)), ((-18, 0.8, 0), (0.6, 1.6, 36.6)), ((18, 0.8, 0), (0.6, 1.6, 36.6))):

@@ -1,6 +1,6 @@
 # Zones: large worlds in one scene
 
-Put everything that belongs together, such as a house with its rooms, furniture and people, below one entity, and add a **Zone** to it. While the game runs, its contents are only there when the camera is nearer than **Distance** to the box around them. Otherwise they are packed up: no bodies, scripts, sounds or instances, and no work per tick.
+Put everything that belongs together, such as a house with its rooms, furniture and people, below one entity, and add a **Zone** to it. While the game runs, its contents are only there when the camera is nearer than **Distance** to the box around them. With several players, any of their cameras counts. Otherwise they are packed up: no bodies, scripts, sounds or instances, and no work per tick.
 
 There are no level files to split and nothing to load by hand. In the editor the whole world is there, and the zone draws its box and its reach when it is selected.
 

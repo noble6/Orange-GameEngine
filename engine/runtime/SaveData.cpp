@@ -7,6 +7,21 @@
 
 namespace orange {
 
+void SaveData::setAside() {
+    if (aside_) return;
+    flush();
+    aside_ = values;
+    frozen = true;
+}
+
+void SaveData::giveBack() {
+    if (!aside_) return;
+    values = std::move(*aside_);
+    aside_.reset();
+    dirty_ = false;
+    frozen = false;
+}
+
 void SaveData::open(const std::string& path) {
     flush();
     path_ = path;

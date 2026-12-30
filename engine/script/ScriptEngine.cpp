@@ -11,6 +11,7 @@
 #include <lualib.h>
 
 #include "engine/core/Log.h"
+#include "engine/net/Session.h"
 #include "engine/runtime/World.h"
 #include "engine/water/Water.h"
 
@@ -58,8 +59,8 @@ _vec3_meta = mt
 
 // Runs after the engine's own tables exist. Written in Lua, as it only combines what they offer.
 const char* kKit = R"LUA(
-local arm, report, current, debug_trace = _arm, _report, _current, debug_trace
-_arm, _report, _current = nil, nil, nil
+local arm, report, current, run_as, debug_trace = _arm, _report, _current, _as, debug_trace
+_arm, _report, _current, _as = nil, nil, nil, nil
 
 -- A coroutine gets its own allowance of instructions each time it goes on.
 local resume = coroutine.resume
@@ -74,7 +75,9 @@ end
 local tasks, now = {}, 0
 Task = {}
 local function go(t, ...)
+  local before = run_as(t.owner)
   local ok, seconds = coroutine.resume(t.co, ...)
+  run_as(before)
   if not ok then
     report(debug_trace(t.co, seconds))
     t.done = true
@@ -210,6 +213,11 @@ ScriptEngine& engineOf(lua_State* L) {
 
 World& worldOf(lua_State* L) {
     return engineOf(L).world();
+}
+
+// Of whoever plays the entity whose script runs.
+Input& inputOf(lua_State* L) {
+    return worldOf(L).inputFor(engineOf(L).current());
 }
 
 void pushVec3(lua_State* L, const Vec3& v) {
@@ -908,6 +916,44 @@ int entityToString(lua_State* L) {
     return 1;
 }
 
+// Lets a task run as the entity that started it. Returns who it was before.
+int runAs(lua_State* L) {
+    const auto* e = static_cast<const Entity*>(luaL_testudata(L, 1, kEntityMeta));  // It may be gone by now.
+    pushEntity(L, engineOf(L).as(e != nullptr ? *e : kNoEntity));
+    return 1;
+}
+
+int sceneCamera(lua_State* L) {
+    World& w = worldOf(L);
+    const World::Player* p = w.playerOf(engineOf(L).current());
+    pushEntity(L, p != nullptr && w.scene.valid(p->camera) ? p->camera : w.mainCamera());
+    return 1;
+}
+
+int inputPlayer(lua_State* L) {
+    const World::Player* p = worldOf(L).playerOf(engineOf(L).current());
+    lua_pushinteger(L, p != nullptr ? p->number : 1);
+    return 1;
+}
+
+int scenePlayers(lua_State* L) {
+    World& w = worldOf(L);
+    lua_newtable(L);
+    lua_Integer n = 0;
+    if (w.players.empty()) {
+        for (const Entity e : w.scene.pool<PlayerEntity>().entities()) {
+            pushEntity(L, e);
+            lua_rawseti(L, -2, ++n);
+        }
+    }
+    for (const World::Player& p : w.players) {
+        if (!w.scene.valid(p.entity)) continue;
+        pushEntity(L, p.entity);
+        lua_rawseti(L, -2, ++n);
+    }
+    return 1;
+}
+
 int sceneFind(lua_State* L) {
     pushEntity(L, worldOf(L).scene.find(luaL_checkstring(L, 1)));
     return 1;
@@ -1012,44 +1058,44 @@ int checkKey(lua_State* L) {
 }
 
 int inputKey(lua_State* L) {
-    lua_pushboolean(L, worldOf(L).input.key(checkKey(L)));
+    lua_pushboolean(L, inputOf(L).key(checkKey(L)));
     return 1;
 }
 
 int inputPressed(lua_State* L) {
-    lua_pushboolean(L, worldOf(L).input.keyPressed(checkKey(L)));
+    lua_pushboolean(L, inputOf(L).keyPressed(checkKey(L)));
     return 1;
 }
 
 int inputButton(lua_State* L) {
-    lua_pushboolean(L, worldOf(L).input.button(static_cast<int>(luaL_checkinteger(L, 1))));
+    lua_pushboolean(L, inputOf(L).button(static_cast<int>(luaL_checkinteger(L, 1))));
     return 1;
 }
 
 int inputButtonPressed(lua_State* L) {
-    lua_pushboolean(L, worldOf(L).input.buttonPressed(static_cast<int>(luaL_checkinteger(L, 1))));
+    lua_pushboolean(L, inputOf(L).buttonPressed(static_cast<int>(luaL_checkinteger(L, 1))));
     return 1;
 }
 
 int inputMouse(lua_State* L) {
-    const Vec2 d = worldOf(L).input.mouseDelta();
+    const Vec2 d = inputOf(L).mouseDelta();
     lua_pushnumber(L, static_cast<double>(d.x));
     lua_pushnumber(L, static_cast<double>(d.y));
     return 2;
 }
 
 int inputWheel(lua_State* L) {
-    lua_pushnumber(L, static_cast<double>(worldOf(L).input.wheel()));
+    lua_pushnumber(L, static_cast<double>(inputOf(L).wheel()));
     return 1;
 }
 
 int inputAxis(lua_State* L) {
-    lua_pushnumber(L, static_cast<double>(worldOf(L).input.axis(luaL_checkstring(L, 1))));
+    lua_pushnumber(L, static_cast<double>(inputOf(L).axis(luaL_checkstring(L, 1))));
     return 1;
 }
 
 int inputLock(lua_State* L) {
-    worldOf(L).input.wantMouseLock = lua_toboolean(L, 1) != 0;
+    inputOf(L).wantMouseLock = lua_toboolean(L, 1) != 0;
     return 0;
 }
 
@@ -1134,6 +1180,7 @@ int audioPlay(lua_State* L) {
         how.fade = number("fade", 0);
         how.range = number("range", how.range);
     }
+    if (how.range <= 0 && !w.shownHere(engineOf(L).current())) how.volume = 0;  // Only for the ears of somebody else.
     const std::uint32_t id = w.audio.play(clip, how);
     if (on != kNoEntity) w.carry(on, id);
     lua_pushinteger(L, id);
@@ -1192,7 +1239,7 @@ int uiText(lua_State* L) {
     item.color = packColor(toColor(L, 5, Vec4{1, 1, 1, 1}));
     const std::string align = luaL_optstring(L, 6, "left");
     item.align = align == "center" ? 1 : (align == "right" ? 2 : 0);
-    worldOf(L).ui.push_back(std::move(item));
+    if (worldOf(L).shownHere(engineOf(L).current())) worldOf(L).ui.push_back(std::move(item));
     return 0;
 }
 
@@ -1202,12 +1249,12 @@ int uiRect(lua_State* L) {
     item.size = Vec2{static_cast<float>(luaL_checknumber(L, 3)), static_cast<float>(luaL_checknumber(L, 4))};
     item.color = packColor(toColor(L, 5, Vec4{1, 1, 1, 1}));
     item.rounding = static_cast<float>(luaL_optnumber(L, 6, 0));
-    worldOf(L).ui.push_back(std::move(item));
+    if (worldOf(L).shownHere(engineOf(L).current())) worldOf(L).ui.push_back(std::move(item));
     return 0;
 }
 
 int uiSize(lua_State* L) {
-    lua_pushnumber(L, 720.0 * static_cast<double>(worldOf(L).aspect));
+    lua_pushnumber(L, 720.0 * static_cast<double>(worldOf(L).aspectFor(engineOf(L).current())));
     lua_pushnumber(L, 720.0);
     return 2;
 }
@@ -1333,7 +1380,7 @@ int saveClear(lua_State* L) {
 }
 
 int inputAction(lua_State* L) {
-    const Input& input = worldOf(L).input;
+    const Input& input = inputOf(L);
     const char* name = luaL_checkstring(L, 1);
     if (input.actions.find(name) == input.actions.end()) return luaL_error(L, "there is no action '%s'. Actions are set up in Window, Input", name);
     const float v = input.action(name);
@@ -1343,7 +1390,7 @@ int inputAction(lua_State* L) {
 }
 
 int inputActionPressed(lua_State* L) {
-    const Input& input = worldOf(L).input;
+    const Input& input = inputOf(L);
     const char* name = luaL_checkstring(L, 1);
     if (input.actions.find(name) == input.actions.end()) return luaL_error(L, "there is no action '%s'. Actions are set up in Window, Input", name);
     lua_pushboolean(L, input.actionPressed(name));
@@ -1353,13 +1400,13 @@ int inputActionPressed(lua_State* L) {
 int inputControlPressed(lua_State* L) {
     const char* name = luaL_checkstring(L, 1);
     if (!Input::known(name)) return luaL_error(L, "there is no control '%s'", name);
-    lua_pushboolean(L, worldOf(L).input.controlPressed(name));
+    lua_pushboolean(L, inputOf(L).controlPressed(name));
     return 1;
 }
 
 // Without a list it returns the controls of an action. With one it replaces them until the game ends.
 int inputBind(lua_State* L) {
-    Input& input = worldOf(L).input;
+    Input& input = inputOf(L);
     std::vector<std::string>& list = input.actions[luaL_checkstring(L, 1)];
     if (lua_istable(L, 2)) {
         std::vector<std::string> next;
@@ -1380,19 +1427,19 @@ int inputBind(lua_State* L) {
 }
 
 int inputLast(lua_State* L) {
-    const std::string& last = worldOf(L).input.lastPressed();
+    const std::string& last = inputOf(L).lastPressed();
     if (last.empty()) lua_pushnil(L);
     else lua_pushstring(L, last.c_str());
     return 1;
 }
 
 int inputPadUsed(lua_State* L) {
-    lua_pushboolean(L, worldOf(L).input.padUsed());
+    lua_pushboolean(L, inputOf(L).padUsed());
     return 1;
 }
 
 int inputCursor(lua_State* L) {
-    const Input& input = worldOf(L).input;
+    const Input& input = inputOf(L);
     lua_pushnumber(L, input.wantMouseLock ? -1.0 : static_cast<double>(input.cursor.x));
     lua_pushnumber(L, input.wantMouseLock ? -1.0 : static_cast<double>(input.cursor.y));
     return 2;
@@ -1406,12 +1453,40 @@ int uiImage(lua_State* L) {
     item.text = luaL_checkstring(L, 5);
     item.color = packColor(toColor(L, 6, Vec4{1, 1, 1, 1}));
     item.rounding = static_cast<float>(luaL_optnumber(L, 7, 0));
-    worldOf(L).ui.push_back(std::move(item));
+    if (worldOf(L).shownHere(engineOf(L).current())) worldOf(L).ui.push_back(std::move(item));
     return 0;
 }
 
+// All machines run the scripts of all players. Whether to leave, each player decides alone.
+bool decidesHere(lua_State* L) { return worldOf(L).shownHere(engineOf(L).current()); }
+
+// Game.host("scenes/main.scene", port): starts the scene and lets others in.
+int gameHost(lua_State* L) {
+    const char* scene = luaL_checkstring(L, 1);
+    if (decidesHere(L)) worldOf(L).wish = {World::Wish::Host, scene, static_cast<int>(std::clamp<lua_Integer>(luaL_optinteger(L, 2, Session::kPort), 1, 65535))};
+    return 0;
+}
+
+int gameJoin(lua_State* L) {
+    const char* address = luaL_checkstring(L, 1);
+    if (decidesHere(L)) worldOf(L).wish = {World::Wish::Join, address, static_cast<int>(std::clamp<lua_Integer>(luaL_optinteger(L, 2, Session::kPort), 1, 65535))};
+    return 0;
+}
+
+int gameLeave(lua_State* L) {
+    if (decidesHere(L)) worldOf(L).wish = {World::Wish::Leave, {}, 0};
+    return 0;
+}
+
+int gameTrouble(lua_State* L) {
+    const std::string& why = worldOf(L).sessionTrouble;
+    if (why.empty()) lua_pushnil(L);
+    else lua_pushstring(L, why.c_str());
+    return 1;
+}
+
 int gameQuit(lua_State* L) {
-    worldOf(L).quitRequested = true;
+    if (decidesHere(L)) worldOf(L).quitRequested = true;
     return 0;
 }
 
@@ -1592,10 +1667,10 @@ void ScriptEngine::start(unsigned seed) {
     lua_setfield(L, -2, "__metatable");
     lua_pop(L, 1);
 
-    setFunctions(L, "Scene", {{"find", sceneFind}, {"create", sceneCreate}, {"instantiate", sceneInstantiate}, {"decal", sceneDecal}, {"load", sceneLoad}, {"with", sceneWith}});
+    setFunctions(L, "Scene", {{"find", sceneFind}, {"camera", sceneCamera}, {"players", scenePlayers}, {"create", sceneCreate}, {"instantiate", sceneInstantiate}, {"decal", sceneDecal}, {"load", sceneLoad}, {"with", sceneWith}});
     setFunctions(L, "Input", {{"key", inputKey}, {"pressed", inputPressed}, {"button", inputButton}, {"button_pressed", inputButtonPressed},
                               {"mouse", inputMouse}, {"wheel", inputWheel}, {"axis", inputAxis}, {"lock_mouse", inputLock}, {"action", inputAction}, {"action_pressed", inputActionPressed}, {"control_pressed", inputControlPressed},
-                              {"bind", inputBind}, {"last_pressed", inputLast}, {"pad_used", inputPadUsed}, {"cursor", inputCursor}});
+                              {"bind", inputBind}, {"last_pressed", inputLast}, {"pad_used", inputPadUsed}, {"cursor", inputCursor}, {"player", inputPlayer}});
     setFunctions(L, "Save", {{"get", saveGet}, {"set", saveSet}, {"clear", saveClear}});
     setFunctions(L, "Physics", {{"raycast", physicsRaycast}, {"overlap_sphere", physicsOverlap}});
     setFunctions(L, "Nav", {{"path", navPath}, {"nearest", navNearest}, {"random", navRandom}, {"clear", navClear}, {"rebuild", navRebuild}});
@@ -1608,12 +1683,12 @@ void ScriptEngine::start(unsigned seed) {
     setFunctions(L, "UI", {{"text", uiText}, {"rect", uiRect}, {"image", uiImage}, {"size", uiSize}});
     setFunctions(L, "Debug", {{"line", debugLine}});
     setFunctions(L, "Time", {{"scale", timeScale}, {"now", timeNow}});
-    setFunctions(L, "Game", {{"quit", gameQuit}, {"pause", gamePause}});
+    setFunctions(L, "Game", {{"quit", gameQuit}, {"pause", gamePause}, {"host", gameHost}, {"join", gameJoin}, {"leave", gameLeave}, {"trouble", gameTrouble}});
     lua_pushcfunction(L, luaPrint);
     lua_setglobal(L, "print");
     lua_pushcfunction(L, luaRequire);
     lua_setglobal(L, "require");
-    for (const auto& [name, fn] : std::initializer_list<std::pair<const char*, lua_CFunction>>{{"_arm", armThread}, {"_report", reportError}, {"_current", currentEntity}, {"debug_trace", threadTrace}}) {
+    for (const auto& [name, fn] : std::initializer_list<std::pair<const char*, lua_CFunction>>{{"_arm", armThread}, {"_report", reportError}, {"_current", currentEntity}, {"_as", runAs}, {"debug_trace", threadTrace}}) {
         lua_pushcfunction(L, fn);
         lua_setglobal(L, name);
     }

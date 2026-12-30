@@ -44,6 +44,38 @@ void begin(World& world, const Json& start) {
 
 }  // namespace
 
+void putRuns(std::vector<std::uint8_t>& out, const std::vector<std::uint8_t>& before, const std::vector<std::uint8_t>& now) {
+    std::size_t last = 0;
+    for (std::size_t i = 0; i < now.size();) {
+        if (now[i] == before[i]) {
+            ++i;
+            continue;
+        }
+        std::size_t end = i + 1;
+        while (end < now.size() && now[end] != before[end]) ++end;
+        putNumber(out, i - last);
+        putNumber(out, end - i);
+        out.insert(out.end(), now.begin() + static_cast<std::ptrdiff_t>(i), now.begin() + static_cast<std::ptrdiff_t>(end));
+        last = i = end;
+    }
+    putNumber(out, 0);
+    putNumber(out, 0);
+}
+
+bool applyRuns(const std::vector<std::uint8_t>& in, std::size_t& cursor, std::vector<std::uint8_t>& state) {
+    for (std::size_t at = 0;;) {
+        std::size_t skip = 0;
+        std::size_t count = 0;
+        if (!getNumber(in, cursor, skip) || !getNumber(in, cursor, count)) return false;
+        if (count == 0) return true;
+        if (skip > state.size() - at || count > state.size() - at - skip || count > in.size() - cursor) return false;
+        at += skip;
+        std::memcpy(state.data() + at, in.data() + cursor, count);
+        at += count;
+        cursor += count;
+    }
+}
+
 void Tape::record(World& world, unsigned seed) {
     closeFile();
     start_ = Json{{"scene", world.scene.save()}, {"seed", seed}, {"saves", world.saves.values}, {"actions", world.input.saveActions()}, {"volume", world.audio.masterVolume}, {"volumes", world.audio.groupVolume}};
@@ -90,17 +122,7 @@ bool Tape::readTick(std::vector<std::uint8_t>& state) {
     if (cursor_ >= data_.size()) return false;
     const std::uint8_t what = data_[cursor_++];
     if ((what & 1) != 0) {
-        for (std::size_t at = 0;;) {
-            std::size_t skip = 0;
-            std::size_t count = 0;
-            if (!getNumber(data_, cursor_, skip) || !getNumber(data_, cursor_, count)) return false;
-            if (count == 0) break;
-            at += skip;
-            if (at + count > state.size() || cursor_ + count > data_.size()) return false;
-            std::memcpy(state.data() + at, data_.data() + cursor_, count);
-            at += count;
-            cursor_ += count;
-        }
+        if (!applyRuns(data_, cursor_, state)) return false;
     }
     return true;
 }
@@ -126,23 +148,9 @@ void Tape::before(World& world) {
     }
     const std::size_t what = data_.size();
     data_.push_back(0);
-    std::size_t last = 0;
-    for (std::size_t i = 0; i < now.size();) {
-        if (now[i] == state_[i]) {
-            ++i;
-            continue;
-        }
-        std::size_t end = i + 1;
-        while (end < now.size() && now[end] != state_[end]) ++end;
-        putNumber(data_, i - last);
-        putNumber(data_, end - i);
-        data_.insert(data_.end(), now.begin() + static_cast<std::ptrdiff_t>(i), now.begin() + static_cast<std::ptrdiff_t>(end));
-        last = i = end;
+    if (now != state_) {
         data_[what] = 1;
-    }
-    if (data_[what] == 1) {
-        putNumber(data_, 0);
-        putNumber(data_, 0);
+        putRuns(data_, state_, now);
     }
     if ((position_ + 1) % kEvery == 0) data_[what] |= 2;
     state_ = std::move(now);

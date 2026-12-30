@@ -1,6 +1,7 @@
 #pragma once
 
 #include <nlohmann/json.hpp>
+#include <optional>
 #include <string>
 
 namespace orange {
@@ -17,10 +18,14 @@ public:
     bool flush();
     const std::string& path() const { return path_; }
     bool frozen = false;  // Nothing reaches the file, as when a recording is played.
+    // For a game on somebody else's progress: the own is put aside, untouched, until it is given back.
+    void setAside();
+    void giveBack();
 
 private:
     std::string path_;
     bool dirty_ = false;
+    std::optional<nlohmann::json> aside_;
 };
 
 }  // namespace orange

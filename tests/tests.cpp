@@ -1,4 +1,9 @@
 // Engine tests that need no GPU. Run one with "orange_tests <name>", all of them without arguments.
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <unistd.h>
+
 #include <SDL2/SDL.h>
 #include <stb_image_write.h>
 
@@ -23,6 +28,7 @@
 #include "engine/physics/BodyTree.h"
 #include "engine/runtime/Project.h"
 #include "engine/runtime/SceneAudit.h"
+#include "engine/net/Session.h"
 #include "engine/runtime/World.h"
 #include "engine/water/Water.h"
 
@@ -1373,6 +1379,306 @@ void testAcoustics() {
     w.stopPlay();
 }
 
+// Three machines, one of them late, that only tell each other what is pressed.
+void testTogether() {
+    const TempFolder folder("together");
+    fs::create_directories(folder.path / "scripts");
+    folder.write("scripts/walk.lua", R"(
+local W = {}
+function W:start()
+  self.camera = Scene.camera()
+  self.number = Input.player()
+  Task.run(function()
+    while true do
+      Task.wait(0.1)
+      if Input.key("e") then self.entity.position = self.entity.position + vec3(0, 0, 1) end
+    end
+  end)
+end
+function W:update()
+  local p = self.entity.position
+  self.entity.position = p + vec3(Input.key("d") and 0.1 or 0, 0, 0)
+  self.camera.position = self.entity.position + vec3(0, 5, 0)
+  if Input.pressed("space") then
+    local b = Scene.create("Ball" .. self.number)
+    b.position = self.entity.position + vec3(math.random(), 3, 0)
+    b:add("Collider")
+    b:add("RigidBody")
+  end
+  UI.text(10, 10, "Player " .. self.number)
+end
+return W)");
+    struct Machine {
+        World w;
+        Session s;
+    };
+    const auto build = [&](Machine& m) {
+        m.w.assets.setRoot(folder.path);
+        Scene& s = m.w.scene;
+        s.seedUuids(3);
+        s.add<Camera>(s.create("Eye"));
+        const Entity floor = s.create("Floor");
+        s.add<Collider>(floor).size = Vec3{200, 1, 200};
+        s.transform(floor).position = Vec3{0, -0.5f, 0};
+        const Entity hero = s.create("Hero");
+        s.add<PlayerEntity>(hero).spacing = 2;
+        s.add<Script>(hero).file = "scripts/walk.lua";
+        s.updateTransforms();
+    };
+    Machine host;
+    Machine first;
+    Machine late;
+    build(host);
+    CHECK(host.s.host(host.w, 0, 7, 3));
+    if (!host.s.active()) return;
+    std::vector<Machine*> running{&host};
+    std::map<std::uint32_t, std::uint64_t> worlds;  // By tick, whoever got there first.
+    int differ = 0;
+    int same = 0;
+    const auto step = [&](Machine& m) {
+        m.s.pump(m.w);
+        if (m.w.session == nullptr || !m.s.ready(m.w)) return false;
+        m.w.tick();
+        const auto [it, fresh] = worlds.try_emplace(m.s.tick(), m.w.fingerprint());
+        if (!fresh) ++(it->second == m.w.fingerprint() ? same : differ);
+        return true;
+    };
+    // Until the slowest has run that many ticks more.
+    const auto run = [&](std::uint32_t ticks) {
+        const std::uint32_t goal = host.s.tick() + ticks;
+        const auto started = std::chrono::steady_clock::now();
+        while (std::any_of(running.begin(), running.end(), [&](Machine* m) { return m->w.session != nullptr && m->s.tick() < goal; }) && std::chrono::steady_clock::now() - started < std::chrono::seconds(20)) {
+            bool any = false;
+            for (Machine* m : running) {
+                if (m != &host || m->s.tick() < goal) any |= step(*m);
+            }
+            if (!any) std::this_thread::yield();
+        }
+    };
+    const auto join = [&](Machine& m) {
+        std::atomic<int> result{-1};
+        std::thread t([&] { result = m.s.join(m.w, "127.0.0.1", host.s.port()) ? 1 : 0; });
+        while (result < 0) {
+            host.s.pump(host.w);
+            std::this_thread::yield();
+        }
+        t.join();
+        return result == 1;
+    };
+    // Nobody waits for a newcomer, who first has to run through all that happened.
+    const auto until = [&](std::size_t players) {
+        for (int i = 0; i < 2000 && std::any_of(running.begin(), running.end(), [&](Machine* m) { return m->w.players.size() != players; }); ++i) {
+            run(1);
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+    };
+    const auto at = [](Machine& m, std::size_t player) { return player < m.w.players.size() ? m.w.scene.transform(m.w.players[player].entity).position : Vec3{-1, -1, -1}; };
+    const int d = Input::scancode("D");
+    const int e = Input::scancode("E");
+
+    host.w.input.setKey(d, true);
+    run(60);
+    first.w.assets.setRoot(folder.path);
+    CHECK(join(first));
+    running.push_back(&first);
+    until(2);
+    CHECK(first.w.players.size() == 2 && first.w.localPlayer == 2 && host.w.players.size() == 2);
+    const Vec3 stood = at(host, 1);
+    first.w.input.setKey(e, true);
+    run(120);
+    host.w.input.setKey(d, false);
+    first.w.input.setKey(Input::scancode("Space"), true);
+    run(30);
+    // Everyone moved by their own keys and not by those of somebody else.
+    CHECK(at(host, 0).x > 15 && near(at(host, 0).z, 0, 0.001f));
+    CHECK(at(host, 1).z > stood.z + 10 && near(at(host, 1).x, 2, 0.001f));
+    CHECK(host.w.scene.find("Ball2") != kNoEntity && host.w.scene.find("Ball1") == kNoEntity);
+    // Each sees through a camera and has texts of its own.
+    CameraView a;
+    CameraView b;
+    CHECK(host.w.activeCamera(a) && first.w.activeCamera(b) && a.position.x > 15 && near(b.position.x, 2, 0.01f));
+    CHECK(host.w.ui.size() == 1 && first.w.ui.size() == 1 && host.w.ui[0].text == "Player 1" && first.w.ui[0].text == "Player 2");
+
+    late.w.assets.setRoot(folder.path);
+    CHECK(join(late));
+    running.push_back(&late);
+    until(3);
+    run(200);
+    CHECK(late.w.players.size() == 3 && late.w.localPlayer == 3 && late.w.scene.find("Ball2") != kNoEntity);
+    CHECK(host.s.compared() > 3);
+
+    // Somebody leaves without a word. The others go on.
+    running.erase(running.begin() + 1);
+    first.s.leave(first.w);
+    run(60);
+    CHECK(host.w.players.size() == 2 && late.w.players.size() == 2 && late.w.players[1].number == 3);
+    CHECK(near(at(late, 0).x, at(host, 0).x, 0) && differ == 0 && same > 500);
+    std::printf("  %d worlds compared, %d differ, the host sent %zu bytes in %u ticks\n", same + differ, differ, host.s.sent(), host.s.tick());
+
+    // With other files it would not be the same game.
+    Machine other;
+    folder.write("scripts/more.lua", "return {}");
+    other.w.assets.setRoot(folder.path);
+    CHECK(!join(other) && other.s.trouble().find("files") != std::string::npos && other.w.session == nullptr);
+    // A world that goes another way is noticed and has to leave.
+    late.w.scene.transform(late.w.players[0].entity).position.x += 1;
+    run(130);
+    CHECK(late.w.session == nullptr && late.w.quitRequested && host.w.session != nullptr && host.w.players.size() == 1);
+    CHECK(host.w.scripts.errors() == 0 && late.w.scripts.errors() == 0);
+    host.s.leave(host.w);
+}
+
+// The same from a menu: scripts ask, and whoever runs the world serves it.
+void testLobby() {
+    const TempFolder folder("lobby");
+    fs::create_directories(folder.path / "scripts");
+    fs::create_directories(folder.path / "scenes");
+    folder.write("scripts/menu.lua", R"(
+local M = {}
+function M:update()
+  if Input.pressed("h") then Game.host("scenes/level.scene", 27655) end
+  if Input.pressed("j") then Game.join("127.0.0.1", 27655) end
+  if Input.pressed("n") then Game.host("scenes/none.scene") end
+end
+return M)");
+    folder.write("scripts/hero.lua", "return { update = function(self) if Input.pressed('l') then Game.leave() end if Input.pressed('m') then Scene.load('scenes/next.scene') end end }");
+    {
+        Scene s;
+        s.add<Script>(s.create("Menu")).file = "scripts/menu.lua";
+        CHECK(s.saveFile(folder.path / "scenes/menu.scene"));
+        Scene l;
+        l.add<Camera>(l.create("Eye"));
+        const Entity hero = l.create("Hero");
+        l.add<PlayerEntity>(hero);
+        l.add<Script>(hero).file = "scripts/hero.lua";
+        CHECK(l.saveFile(folder.path / "scenes/level.scene"));
+        l.create("Next");
+        CHECK(l.saveFile(folder.path / "scenes/next.scene"));
+    }
+    struct Machine {
+        World w;
+        Session s;
+    };
+    Machine a;
+    Machine b;
+    for (Machine* m : {&a, &b}) {
+        m->w.assets.setRoot(folder.path);
+        m->s.returns = true;
+        m->w.scene.loadFile(folder.path / "scenes/menu.scene");
+        m->w.saves.values["coins"] = m == &a ? 100 : 5;
+        m->w.startPlay(1);
+    }
+    const auto step = [](Machine& m) {
+        m.s.pump(m.w);
+        if (m.w.session == nullptr || m.s.ready(m.w)) m.w.tick();
+    };
+    const auto press = [&](Machine& m, const char* key) {
+        m.w.input.setKey(Input::scancode(key), true);
+        for (int i = 0; i < 8 && m.w.wish.what == World::Wish::Nothing; ++i) step(m);
+        m.w.input.setKey(Input::scancode(key), false);
+        CHECK(m.w.wish.what != World::Wish::Nothing);
+    };
+    press(a, "N");
+    a.s.serve(a.w, "scenes/menu.scene", 1);
+    CHECK(!a.w.sessionTrouble.empty() && a.w.playing() && a.w.scene.find("Menu") != kNoEntity);
+    press(a, "H");
+    a.s.serve(a.w, "scenes/menu.scene", 1);
+    CHECK(a.w.session == &a.s && a.w.scene.find("Hero") != kNoEntity && a.w.players.size() == 1);
+    press(b, "J");
+    std::atomic<bool> done{false};
+    std::thread t([&] {
+        b.s.serve(b.w, "scenes/menu.scene", 1);
+        done = true;
+    });
+    while (!done) {
+        step(a);
+        std::this_thread::yield();
+    }
+    t.join();
+    CHECK(b.w.session == &b.s && b.w.saves.values["coins"] == 100);  // The progress of the host counts.
+    const auto together = [&](const auto& until) {
+        const auto started = std::chrono::steady_clock::now();
+        while (!until() && std::chrono::steady_clock::now() - started < std::chrono::seconds(10)) {
+            step(a);
+            for (int i = 0; i < 4 && b.w.wish.what == World::Wish::Nothing; ++i) step(b);  // It has something to catch up with.
+            std::this_thread::sleep_for(std::chrono::microseconds(200));
+        }
+        return until();
+    };
+    CHECK(together([&] { return a.w.players.size() == 2 && b.w.players.size() == 2; }));
+    // One of them opens the next scene, and both are in it with a body each.
+    b.w.input.setKey(Input::scancode("M"), true);
+    const auto next = [](Machine& m) { return m.w.scene.find("Next") != kNoEntity && m.w.players.size() == 2 && m.w.scene.valid(m.w.players[1].entity) && m.w.scene.pool<PlayerEntity>().size() == 2; };
+    CHECK(together([&] { return next(a) && next(b); }));
+    b.w.input.setKey(Input::scancode("M"), false);
+    const std::uint32_t before = a.s.compared();
+    CHECK(together([&] { return a.s.compared() > before + 1; }));
+    // The host goes: the guest is back in the menu, which can say why.
+    a.w.input.setKey(Input::scancode("L"), true);
+    CHECK(together([&] { return a.w.wish.what == World::Wish::Leave; }));
+    a.s.serve(a.w, "scenes/menu.scene", 1);
+    CHECK(a.w.session == nullptr && a.w.scene.find("Menu") != kNoEntity && a.w.players.empty() && a.w.sessionTrouble.empty());
+    CHECK(together([&] { return b.w.wish.what == World::Wish::Leave; }));
+    b.s.serve(b.w, "scenes/menu.scene", 1);
+    CHECK(b.w.session == nullptr && b.w.playing() && b.w.scene.find("Menu") != kNoEntity && !b.w.sessionTrouble.empty() && !b.w.saves.frozen && b.w.saves.values["coins"] == 5);
+    CHECK(a.w.scripts.errors() == 0 && b.w.scripts.errors() == 0);
+}
+
+// Whoever listens gets all kinds of things sent.
+void testStrangers() {
+    const TempFolder folder("strangers");
+    World w;
+    w.assets.setRoot(folder.path);
+    w.scene.add<Camera>(w.scene.create("Eye"));
+    w.scene.add<PlayerEntity>(w.scene.create("Hero"));
+    Session host;
+    CHECK(host.host(w, 0, 1));
+    std::mt19937 random(5);
+    const auto message = [](char type, const std::string& content) {
+        std::string m(5, type);
+        const std::uint32_t size = static_cast<std::uint32_t>(content.size());
+        std::memcpy(m.data(), &size, 4);
+        return m + content;
+    };
+    int refused = 0;
+    for (int i = 0; i < 120; ++i) {
+        const int s = socket(AF_INET, SOCK_STREAM, 0);
+        sockaddr_in at{};
+        at.sin_family = AF_INET;
+        at.sin_port = htons(static_cast<std::uint16_t>(host.port()));
+        at.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        CHECK(connect(s, reinterpret_cast<sockaddr*>(&at), sizeof at) == 0);
+        std::string bytes;
+        switch (i % 8) {
+            case 0: for (int k = 0; k < 300; ++k) bytes.push_back(static_cast<char>(random())); break;
+            case 1: bytes = message('H', "{\"protocol\":"); break;
+            case 2: bytes = message('H', "[1,2]") + message('R', ""); break;
+            case 3: bytes = message('I', std::string(3, 'x')); break;
+            case 4: bytes = std::string("\xff\xff\xff\xff", 4) + "H"; break;
+            case 5: bytes = message('H', "{\"protocol\":1,\"content\":7,\"actions\":3}"); break;
+            case 6: bytes = message('H', std::string(5000, '[')); break;
+            default: bytes = "GET / HTTP/1.1\r\n\r\n"; break;
+        }
+        CHECK(::send(s, bytes.data(), bytes.size(), MSG_NOSIGNAL) == static_cast<ssize_t>(bytes.size()));
+        shutdown(s, SHUT_WR);
+        const timeval patience{0, 1000};
+        setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &patience, sizeof patience);
+        for (int k = 0; k < 200; ++k) {
+            host.pump(w);
+            if (host.ready(w)) w.tick();
+            char part[4096];
+            const ssize_t n = recv(s, part, sizeof part, 0);
+            if (n == 0 || (n < 0 && errno == ECONNRESET)) {
+                ++refused;
+                break;
+            }
+        }
+        ::close(s);
+    }
+    CHECK(refused == 120 && host.active() && w.players.size() == 1);
+    host.leave(w);
+}
+
 // Particles have no state, so everything about them follows from when and where they were born.
 void testParticles() {
     World w;
@@ -2568,7 +2874,7 @@ void testNavigation() {
     }
 }
 
-const std::pair<const char*, void (*)()> kTests[] = {{"scene", testScene}, {"prefabs", testPrefabs}, {"serialization", testSerialization}, {"physics", testPhysics}, {"characters", testCharacters}, {"mesh_colliders", testMeshColliders}, {"animation", testAnimation}, {"animation_graph", testAnimationGraph}, {"terrain", testTerrain}, {"scatter", testScatter}, {"decals", testDecals}, {"water", testWater}, {"sequence", testSequence}, {"ragdoll", testRagdoll}, {"limbs", testLimbs}, {"crowd", testCrowd}, {"body_tree", testBodyTree}, {"body_changes", testBodyChanges}, {"zones", testZones}, {"stages", testStages}, {"particles", testParticles}, {"heap", testHeap}, {"tape", testTape}, {"lua_order", testLuaOrder}, {"island_game", testIslandGame}, {"navigation", testNavigation}, {"joints", testJoints}, {"audio", testAudio}, {"acoustics", testAcoustics}, {"scripts", testScripts}, {"script_kit", testScriptKit}, {"assets", testAssets}, {"textures", testTextures}, {"import", testImport}, {"import_hash", testHash}, {"jobs", testJobs},
+const std::pair<const char*, void (*)()> kTests[] = {{"scene", testScene}, {"prefabs", testPrefabs}, {"serialization", testSerialization}, {"physics", testPhysics}, {"characters", testCharacters}, {"mesh_colliders", testMeshColliders}, {"animation", testAnimation}, {"animation_graph", testAnimationGraph}, {"terrain", testTerrain}, {"scatter", testScatter}, {"decals", testDecals}, {"water", testWater}, {"sequence", testSequence}, {"ragdoll", testRagdoll}, {"limbs", testLimbs}, {"crowd", testCrowd}, {"body_tree", testBodyTree}, {"body_changes", testBodyChanges}, {"zones", testZones}, {"stages", testStages}, {"particles", testParticles}, {"together", testTogether}, {"lobby", testLobby}, {"strangers", testStrangers}, {"heap", testHeap}, {"tape", testTape}, {"lua_order", testLuaOrder}, {"island_game", testIslandGame}, {"navigation", testNavigation}, {"joints", testJoints}, {"audio", testAudio}, {"acoustics", testAcoustics}, {"scripts", testScripts}, {"script_kit", testScriptKit}, {"assets", testAssets}, {"textures", testTextures}, {"import", testImport}, {"import_hash", testHash}, {"jobs", testJobs},
                                                      {"render_graph", testRenderGraph}, {"audit", testAudit}, {"determinism", testDeterminism}, {"frame_rate", testFrameRate}};
 
 }  // namespace

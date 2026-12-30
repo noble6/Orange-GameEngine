@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 #include "engine/core/CpuProfiler.h"
 #include "engine/core/Log.h"
@@ -10,9 +11,11 @@
 namespace orange {
 namespace {
 
-float distanceTo(const Vec3& p, const Vec3& low, const Vec3& high) {
-    const Vec3 d = maxVec(maxVec(low - p, p - high), Vec3{});
-    return length(d);
+// Of the nearest one.
+float distanceTo(const std::vector<Vec3>& eyes, const Vec3& low, const Vec3& high) {
+    float nearest = std::numeric_limits<float>::max();
+    for (const Vec3& p : eyes) nearest = std::min(nearest, length(maxVec(maxVec(low - p, p - high), Vec3{})));
+    return nearest;
 }
 
 }  // namespace
@@ -21,8 +24,8 @@ void ZoneSystem::start(World& world) {
     zones_.clear();
     Scene& scene = world.scene;
     if (scene.pool<Zone>().size() == 0) return;
-    CameraView view;
-    const bool seen = world.activeCamera(view);
+    std::vector<Vec3> eyes;
+    world.viewers(eyes);
     for (const Entity e : scene.pool<Zone>().entities()) {
         bool inside = false;
         for (Entity p = scene.transform(e).parent; scene.valid(p); p = scene.transform(p).parent) inside |= scene.get<Zone>(p) != nullptr;
@@ -50,7 +53,7 @@ void ZoneSystem::start(World& world) {
     }
     // Before the first tick there is no hurry, and nothing has started that would have to be stopped.
     for (auto& [e, state] : zones_) {
-        state.near = !seen || distanceTo(view.position, state.low, state.high) <= scene.get<Zone>(e)->distance;
+        state.near = eyes.empty() || distanceTo(eyes, state.low, state.high) <= scene.get<Zone>(e)->distance;
         if (state.near) continue;
         const std::vector<Entity> children = scene.transform(e).children;
         for (const Entity c : children) pack(world, state, c);
@@ -89,15 +92,16 @@ std::size_t ZoneSystem::unpack(World& world, Entity zone, State& state) {
 void ZoneSystem::update(World& world) {
     if (zones_.empty()) return;
     world.scene.updateTransforms();
-    CameraView view;
-    if (!world.activeCamera(view)) return;
+    std::vector<Vec3> eyes;
+    world.viewers(eyes);
+    if (eyes.empty()) return;
     ORANGE_PROFILE("zones");
     Scene& scene = world.scene;
     std::erase_if(zones_, [&](const auto& z) { return !scene.valid(z.first) || scene.get<Zone>(z.first) == nullptr; });
     std::vector<std::pair<float, Entity>> order;
     for (auto& [e, state] : zones_) {
         const float reach = scene.get<Zone>(e)->distance;
-        const float d = distanceTo(view.position, state.low, state.high);
+        const float d = distanceTo(eyes, state.low, state.high);
         // Further out than in, so that walking along the border does not make it come and go.
         state.near = d <= (state.near ? reach * 1.15f + 2 : reach);
         order.emplace_back(d, e);

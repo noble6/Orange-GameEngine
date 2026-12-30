@@ -5,7 +5,7 @@ local Player = {
 }
 
 function Player:start()
-  self.camera = Scene.find("Main Camera")
+  self.camera = Scene.camera()
   self.yaw, self.pitch = self.entity.rotation.y, 0
   self.bob = 0
   self.entity.rotation = vec3(0, 0, 0)

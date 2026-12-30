@@ -239,7 +239,7 @@ struct FieldEditor {
 
 const char* componentIcon(const char* name) {
     const std::pair<const char*, const char*> icons[] = {{"MeshRenderer", ICON_FA_CUBE}, {"Light", ICON_FA_LIGHTBULB}, {"Camera", ICON_FA_VIDEO}, {"RigidBody", ICON_FA_WEIGHT_HANGING}, {"Collider", ICON_FA_VECTOR_SQUARE},
-                                                         {"CharacterController", ICON_FA_PERSON_RUNNING}, {"Script", ICON_FA_CODE}, {"AudioSource", ICON_FA_VOLUME_HIGH}, {"ParticleEmitter", ICON_FA_FIRE}, {"Animator", ICON_FA_PERSON_WALKING}, {"Zone", ICON_FA_LAYER_GROUP}, {"Limbs", ICON_FA_SHOE_PRINTS}, {"BoneAttachment", ICON_FA_BONE}, {"Joint", ICON_FA_LINK}, {"Terrain", ICON_FA_MOUNTAIN}, {"Scatter", ICON_FA_TREE}, {"Sequence", ICON_FA_FILM}, {"Water", ICON_FA_WATER}, {"Decal", ICON_FA_STAMP}, {"NavArea", ICON_FA_ROUTE}, {"NavAgent", ICON_FA_PERSON_WALKING_ARROW_RIGHT}};
+                                                         {"CharacterController", ICON_FA_PERSON_RUNNING}, {"Script", ICON_FA_CODE}, {"AudioSource", ICON_FA_VOLUME_HIGH}, {"ParticleEmitter", ICON_FA_FIRE}, {"Animator", ICON_FA_PERSON_WALKING}, {"Player", ICON_FA_GAMEPAD}, {"Zone", ICON_FA_LAYER_GROUP}, {"Limbs", ICON_FA_SHOE_PRINTS}, {"BoneAttachment", ICON_FA_BONE}, {"Joint", ICON_FA_LINK}, {"Terrain", ICON_FA_MOUNTAIN}, {"Scatter", ICON_FA_TREE}, {"Sequence", ICON_FA_FILM}, {"Water", ICON_FA_WATER}, {"Decal", ICON_FA_STAMP}, {"NavArea", ICON_FA_ROUTE}, {"NavAgent", ICON_FA_PERSON_WALKING_ARROW_RIGHT}};
     for (const auto& [n, icon] : icons) {
         if (std::strcmp(n, name) == 0) return icon;
     }

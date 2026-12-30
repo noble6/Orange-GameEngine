@@ -232,6 +232,19 @@ struct CharacterController {
     }
 };
 
+// Whoever plays along gets a copy of this entity. Scripts on it and below it read the input of that person.
+struct PlayerEntity {
+    static constexpr const char* kName = "Player";
+    float spacing = 1.5f;
+
+    int number = 0;  // From 1. 0 while nobody plays together.
+
+    template <class V>
+    void reflect(V& v) {
+        v.field("spacing", spacing, range(0.0f, 100.0f, 0.1f, "Between the places where players start, in meters"));
+    }
+};
+
 // What is below this entity is only there while the camera is near. See Zones.h in engine/runtime.
 struct Zone {
     static constexpr const char* kName = "Zone";
@@ -636,7 +649,7 @@ struct NavAgent {
 template <class... Ts>
 struct TypeList {};
 using OptionalComponents = TypeList<MeshRenderer, Light, Camera, RigidBody, Collider, CharacterController, Script,
-                                    AudioSource, ParticleEmitter, Animator, Limbs, BoneAttachment, Joint, Terrain, Scatter, Decal, Water, Sequence, NavArea, NavAgent, Zone>;
+                                    AudioSource, ParticleEmitter, Animator, Limbs, BoneAttachment, Joint, Terrain, Scatter, Decal, Water, Sequence, NavArea, NavAgent, Zone, PlayerEntity>;
 
 template <class Fn, class... Ts>
 void forEachType(TypeList<Ts...>, Fn&& fn) {

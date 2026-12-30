@@ -3,6 +3,8 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <thread>
+#include <chrono>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
@@ -11,6 +13,7 @@
 
 #include "engine/core/CpuProfiler.h"
 #include "engine/core/Log.h"
+#include "engine/net/Session.h"
 #include "engine/runtime/App.h"
 #include "engine/runtime/Project.h"
 #include "engine/runtime/SceneAudit.h"
@@ -51,6 +54,9 @@ struct Options {
     int view = 0;
     unsigned seed = 1234;
     std::vector<std::string> overrides;
+    int host = 0;
+    int delay = 2;
+    std::string join;
 };
 
 void usage() {
@@ -79,6 +85,9 @@ void usage() {
         "  --stress=N         ignore scenes and draw N objects\n"
         "  --size=WxH         window size\n"
         "  --record=FILE      keep every input of this session, to see it again\n"
+        "  --host[=PORT]      let others join, on port 27650 unless you name one\n"
+        "  --join=ADDRESS[:PORT]  play along with a host\n"
+        "  --delay=N          ticks between a key of the host and its effect, 2 if you do not say. Guests adapt\n"
         "  --replay=FILE      run a recorded session. Says whether everything went the same way\n"
         "  --view=N           debug view (0 lit .. 8 overdraw)\n"
         "  --set=ENTITY.PROPERTY=VALUE  change a script property before the scene starts\n"
@@ -159,6 +168,10 @@ int main(int argc, char** argv) {
         else if (const char* v5 = value("--view=")) o.view = std::clamp(std::atoi(v5), 0, static_cast<int>(DebugView::Count) - 1);
         else if (const char* v11 = value("--record=")) o.record = v11;
         else if (const char* v12 = value("--replay=")) o.replay = v12;
+        else if (a == "--host") o.host = Session::kPort;
+        else if (const char* v14 = value("--host=")) o.host = std::clamp(std::atoi(v14), 1, 65535);
+        else if (const char* v15 = value("--join=")) o.join = v15;
+        else if (const char* v16 = value("--delay=")) o.delay = std::atoi(v16);
         else if (const char* v7 = value("--set=")) o.overrides.push_back(v7);
         else if (const char* v6 = value("--size=")) {
             if (std::sscanf(v6, "%dx%d", &o.width, &o.height) != 2 || o.width < 64 || o.height < 64) {
@@ -216,7 +229,31 @@ int main(int argc, char** argv) {
         if (!o.scene.empty()) project.startScene = o.scene;
     }
     Tape tape;
+    Session session;
+    session.returns = o.join.empty();
+    // False if there is nobody to play with.
     const auto start = [&](World& world) {
+        if (o.host > 0) return session.host(world, o.host, o.seed, o.delay);
+        if (!o.join.empty()) {
+            // An IPv6 address with a port is written in brackets.
+            std::string address = o.join;
+            int port = Session::kPort;
+            const std::size_t bracket = address.find(']');
+            const std::size_t colon = address.rfind(':');
+            const bool numbered = bracket != std::string::npos ? colon == bracket + 1 : (colon != std::string::npos && address.find(':') == colon);
+            if (numbered) {
+                port = std::atoi(address.c_str() + colon + 1);
+                address.resize(colon);
+            }
+            if (address.size() > 2 && address.front() == '[' && address.back() == ']') address = address.substr(1, address.size() - 2);
+            // The host may still be starting.
+            for (int i = 0; i < 40; ++i) {
+                if (session.join(world, address, port)) return true;
+                if (session.trouble() != "nobody answers") return false;
+                std::this_thread::sleep_for(std::chrono::milliseconds(250));
+            }
+            return false;
+        }
         if (!o.replay.empty()) {
             tape.rewind(world);
         } else if (!o.record.empty()) {
@@ -225,6 +262,7 @@ int main(int argc, char** argv) {
         } else {
             world.startPlay(o.seed);
         }
+        return true;
     };
     // Code 4 when a replay went another way than the recording.
     const auto verdict = [&] {
@@ -283,12 +321,26 @@ int main(int argc, char** argv) {
         World world;
         if (!loadWorld(world)) return 1;
         world.input.setActions(project.input);
-        start(world);
+        if (!start(world)) return 1;
         long ticks = 0;
-        for (; (o.frames <= 0 || ticks < o.frames) && !world.quitRequested && !over(); ++ticks) {
+        int delay = 0;
+        for (auto next = std::chrono::steady_clock::now(); (o.frames <= 0 || ticks < o.frames) && !world.quitRequested && !over();) {
+            session.serve(world, project.startScene, o.seed);
+            if (session.active()) {
+                // In real time, as somebody else may be playing.
+                session.pump(world);
+                if (!session.ready(world) || (session.hosting() && std::chrono::steady_clock::now() < next)) {
+                    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                    continue;
+                }
+                next += std::chrono::microseconds(16667);
+            }
             world.tick();
             world.scene.consumeMoved();
+            ++ticks;
+            if (session.active()) delay = session.ahead();
         }
+        if (o.host > 0 || !o.join.empty()) std::printf("players=%zu me=%d tick=%u compared=%u sent=%zu waited=%.2f delay=%d\n", world.players.size(), world.localPlayer, session.tick(), session.compared(), session.sent(), session.waited(), delay);
         const int errors = world.scripts.errors();
         std::printf("ticks=%ld entities=%zu bodies=%d contacts=%d script_errors=%d state=%016llx\n", ticks, world.scene.entityCount(), world.physics.stats().bodies,
                     world.physics.stats().contacts, errors, static_cast<unsigned long long>(world.fingerprint()));
@@ -309,7 +361,7 @@ int main(int argc, char** argv) {
     }
     app.renderer.settings.load(project.render);
     app.world.input.setActions(project.input);
-    if (!o.offscreen && o.stress == 0 && o.replay.empty()) {  // Automated runs neither read nor change what the player saved.
+    if (!o.offscreen && o.stress == 0 && o.replay.empty() && o.join.empty()) {  // Automated runs neither read nor change what the player saved.
         char* home = SDL_GetPrefPath("Orange", "Games");
         if (home != nullptr) app.world.saves.open(std::string(home) + project.fileName() + ".json");
         SDL_free(home);
@@ -331,7 +383,10 @@ int main(int argc, char** argv) {
     if (o.scale > 0) app.renderer.settings.renderScale = std::clamp(o.scale, 0.25f, 2.0f);
     app.renderer.settings.view = static_cast<DebugView>(o.view);
     if (o.offscreen || !o.replay.empty()) app.fixedDelta = 1.0f / 60.0f;
-    start(app.world);
+    if (!start(app.world)) {
+        app.shutdown();
+        return 1;
+    }
 
     bool captured = true;
     long frame = 0;
@@ -355,6 +410,7 @@ int main(int argc, char** argv) {
     };
     bool running = true;
     while (running) {
+        session.serve(app.world, project.startScene, o.seed);
         running = app.runFrame(onEvent, [&](float dt) {
             const ImVec2 size = ImGui::GetIO().DisplaySize;
             app.world.aspect = size.x / size.y;

@@ -61,8 +61,8 @@ Properties: `name`, `active`, `position`, `rotation` (degrees), `scale`, `veloci
 
 | Table | Functions |
 | --- | --- |
-| `Scene` | `find(name)`, `create(name)`, `instantiate(prefab, position, rotation)`, `load(scene)`, `with(component)`, `decal(material, point, normal, {size, depth, angle, life, fade, opacity, order, on})` |
-| `Input` | `key(name)`, `pressed(name)`, `button(n)`, `button_pressed(n)`, `mouse()`, `wheel()`, `axis(name)`, `lock_mouse(on)`, `cursor()`, and actions, see below |
+| `Scene` | `find(name)`, `create(name)`, `instantiate(prefab, position, rotation)`, `load(scene)`, `with(component)`, `camera()`, `players()`, `decal(material, point, normal, {size, depth, angle, life, fade, opacity, order, on})` |
+| `Input` | `key(name)`, `pressed(name)`, `button(n)`, `button_pressed(n)`, `mouse()`, `wheel()`, `axis(name)`, `lock_mouse(on)`, `cursor()`, `player()`, and actions, see below |
 | `Physics` | `raycast(origin, direction, distance, ignore)` returns `{entity, point, normal, distance}` or nil, `overlap_sphere(center, radius)` |
 | `Nav` | Paths and places to stand, see [navigation](navigation.md) |
 | `Terrain` | `ground(x, z)` returns height, normal and layer (1 to 4), or nil |
@@ -76,7 +76,7 @@ Properties: `name`, `active`, `position`, `rotation` (degrees), `scale`, `veloci
 | `UI` | `text(x, y, text, size, color, align)`, `rect(x, y, w, h, color, rounding)`, `image(x, y, w, h, file, color, rounding)`, `size()`, and menus, see below |
 | `Debug` | `line(from, to, color)` |
 | `Time` | `scale(value)`, `now()` |
-| `Game` | `quit()`, `pause(on)` |
+| `Game` | `quit()`, `pause(on)`, `host(scene, port)`, `join(address, port)`, `leave()`, `trouble()`, see [playing together](multiplayer.md) |
 
 `vec3(x, y, z)` supports arithmetic, `:length()` and `:normalized()`. `math.clamp`, `math.lerp` and `math.angle_lerp` are added to the standard library.
 

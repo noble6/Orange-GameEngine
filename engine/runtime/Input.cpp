@@ -175,6 +175,9 @@ std::vector<std::uint8_t> Input::state() const {
 void Input::setState(const std::vector<std::uint8_t>& bytes) {
     InputBytes b{};
     std::memcpy(&b, bytes.data(), std::min(sizeof b, bytes.size()));
+    // It may come from a file or from another machine.
+    for (float* f : {&b.mouseX, &b.mouseY, &b.wheel, &b.cursorX, &b.cursorY}) *f = std::isfinite(*f) ? *f : 0.0f;
+    for (float& f : b.pad) f = std::isfinite(f) ? std::clamp(f, -1.0f, 1.0f) : 0.0f;
     copyEach(down_, b.down);
     copyEach(pressed_, b.pressed);
     copyEach(buttons_, b.buttons);
