@@ -1124,6 +1124,7 @@ void PhysicsWorld::moveCharacter(Scene& scene, Entity e, float dt) {
     const Vec3 motion = cc->velocity * dt;
     const int steps = std::clamp(static_cast<int>(std::ceil(length(motion) / (cc->radius * 0.4f))), 1, 32);
     cc->grounded = false;
+    const float rising = std::max(cc->velocity.y, 0.0f);
 
     std::vector<Manifold> hits;
     const auto resolve = [&]() {
@@ -1185,6 +1186,8 @@ void PhysicsWorld::moveCharacter(Scene& scene, Entity e, float dt) {
         probe.position += motion * (1.0f / static_cast<float>(steps));
         resolve();
     }
+    // Walking against something round or steep may push the character up it, but never throw it into the air.
+    cc->velocity.y = std::min(cc->velocity.y, rising);
     // Stay glued to the ground when walking down slopes and small steps.
     if (wasGrounded && !cc->grounded && cc->velocity.y <= 0.0f) {
         const Vec3 before = probe.position;
