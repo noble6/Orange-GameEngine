@@ -170,7 +170,7 @@ public:
 
     // Serialization. Entity JSON holds one entity; subtree JSON holds an entity and its descendants.
     Json saveEntity(Entity e);
-    Entity loadEntity(const Json& json, bool keepUuid);
+    Entity loadEntity(const Json& json, bool keepUuid, std::uint64_t otherwise = 0);
     void applyEntity(Entity e, const Json& json);
     Json saveSubtree(Entity e);
     // sameIds: it is the same thing that was saved, and not a copy of it.

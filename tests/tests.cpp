@@ -1373,6 +1373,84 @@ void testAcoustics() {
     w.stopPlay();
 }
 
+// Stages follow each other strictly, and every block of each is done once.
+void testStages() {
+    for (int round = 0; round < 200; ++round) {
+        const std::vector<std::uint32_t> blocks{1, 40, 0, 3, 17, 1, 64};
+        std::vector<std::atomic<int>> done(blocks.size());
+        std::vector<std::atomic<int>> times(256);
+        std::atomic<int> wrong{0};
+        Jobs::stages(blocks, [&](std::uint32_t stage, std::uint32_t block) {
+            for (std::uint32_t s = 0; s < stage; ++s) wrong += done[s] != static_cast<int>(blocks[s]);
+            for (std::uint32_t s = stage + 1; s < blocks.size(); ++s) wrong += done[s] != 0;
+            wrong += block >= blocks[stage];
+            if (stage == 6) ++times[block];
+            ++done[stage];
+        });
+        for (std::size_t s = 0; s < blocks.size(); ++s) CHECK(done[s] == static_cast<int>(blocks[s]));
+        for (std::size_t b = 0; b < 64; ++b) CHECK(times[b] == 1);
+        CHECK(wrong == 0);
+    }
+    Jobs::stages({}, [](std::uint32_t, std::uint32_t) { CHECK(false); });
+}
+
+// A heap in which everything touches everything else, which several threads solve together.
+void testHeap() {
+    const auto run = [](bool print) {
+        World w;
+        Scene& s = w.scene;
+        s.seedUuids(4);
+        const Entity floor = s.create("Floor");
+        s.add<Collider>(floor).size = Vec3{80, 1, 80};
+        s.transform(floor).position = Vec3{0, -0.5f, 0};
+        s.markDirty(floor);
+        std::vector<Entity> boxes;
+        std::vector<Vec3> built;
+        // A wall with a bond, which stands, and loose things that fall on it and beside it.
+        for (int y = 0; y < 10; ++y) {
+            for (int x = 0; x < 24 - y % 2; ++x) {
+                const Entity e = s.create("Brick");
+                s.add<Collider>(e).size = Vec3{1, 0.5f, 0.5f};
+                s.add<RigidBody>(e);
+                s.transform(e).position = Vec3{static_cast<float>(x) - 12 + (y % 2 == 0 ? 0 : 0.5f), 0.25f + static_cast<float>(y) * 0.5f, 0};
+                s.markDirty(e);
+                boxes.push_back(e);
+                built.push_back(s.transform(e).position);
+            }
+        }
+        w.startPlay(1);
+        for (int i = 0; i < 240; ++i) w.tick();
+        const int contacts = w.physics.stats().contacts;
+        float worst = 0;
+        float sag = 0;
+        for (std::size_t i = 0; i < boxes.size(); ++i) {
+            const Vec3 off = s.transform(boxes[i]).position - built[i];
+            sag = std::max(sag, std::fabs(off.y));
+            worst = std::max(worst, std::hypot(off.x, off.z));
+        }
+        CHECK(worst < 0.03f && sag < 0.08f && w.physics.stats().awake == 0);
+        std::vector<Entity> loose;
+        for (int i = 0; i < 300; ++i) {
+            const Entity e = s.create("Loose");
+            s.add<Collider>(e).shape = i % 3 == 0 ? Collider::Sphere : Collider::Box;
+            s.add<RigidBody>(e);
+            s.transform(e).position = Vec3{static_cast<float>(i % 10) - 5, 7 + static_cast<float>(i / 50) * 1.2f, static_cast<float>(i / 10 % 5) - 2};
+            s.markDirty(e);
+            loose.push_back(e);
+        }
+        for (int i = 0; i < 300; ++i) w.tick();
+        float lowest = 10;
+        for (const Entity e : loose) lowest = std::min(lowest, s.transform(e).position.y);
+        if (print) std::printf("  a wall of 235 with %d contacts is off by %.1f mm and sags by %.1f, the lowest of 300 on top is at %.3f m\n", contacts, static_cast<double>(worst) * 1000, static_cast<double>(sag) * 1000, static_cast<double>(lowest));
+        CHECK(contacts > 1000 && lowest > 0.45f);
+        const std::uint64_t result = w.fingerprint();
+        w.stopPlay();
+        return result;
+    };
+    const std::uint64_t first = run(true);
+    CHECK(first == run(false) && first == run(false));
+}
+
 // A walk along houses that are only there while the camera is near.
 void testZones() {
     const TempFolder folder("zones");
@@ -2399,7 +2477,7 @@ void testNavigation() {
     }
 }
 
-const std::pair<const char*, void (*)()> kTests[] = {{"scene", testScene}, {"prefabs", testPrefabs}, {"serialization", testSerialization}, {"physics", testPhysics}, {"characters", testCharacters}, {"mesh_colliders", testMeshColliders}, {"animation", testAnimation}, {"animation_graph", testAnimationGraph}, {"terrain", testTerrain}, {"scatter", testScatter}, {"decals", testDecals}, {"water", testWater}, {"sequence", testSequence}, {"ragdoll", testRagdoll}, {"limbs", testLimbs}, {"crowd", testCrowd}, {"body_tree", testBodyTree}, {"body_changes", testBodyChanges}, {"zones", testZones}, {"tape", testTape}, {"lua_order", testLuaOrder}, {"island_game", testIslandGame}, {"navigation", testNavigation}, {"joints", testJoints}, {"audio", testAudio}, {"acoustics", testAcoustics}, {"scripts", testScripts}, {"script_kit", testScriptKit}, {"assets", testAssets}, {"textures", testTextures}, {"import", testImport}, {"import_hash", testHash}, {"jobs", testJobs},
+const std::pair<const char*, void (*)()> kTests[] = {{"scene", testScene}, {"prefabs", testPrefabs}, {"serialization", testSerialization}, {"physics", testPhysics}, {"characters", testCharacters}, {"mesh_colliders", testMeshColliders}, {"animation", testAnimation}, {"animation_graph", testAnimationGraph}, {"terrain", testTerrain}, {"scatter", testScatter}, {"decals", testDecals}, {"water", testWater}, {"sequence", testSequence}, {"ragdoll", testRagdoll}, {"limbs", testLimbs}, {"crowd", testCrowd}, {"body_tree", testBodyTree}, {"body_changes", testBodyChanges}, {"zones", testZones}, {"stages", testStages}, {"heap", testHeap}, {"tape", testTape}, {"lua_order", testLuaOrder}, {"island_game", testIslandGame}, {"navigation", testNavigation}, {"joints", testJoints}, {"audio", testAudio}, {"acoustics", testAcoustics}, {"scripts", testScripts}, {"script_kit", testScriptKit}, {"assets", testAssets}, {"textures", testTextures}, {"import", testImport}, {"import_hash", testHash}, {"jobs", testJobs},
                                                      {"render_graph", testRenderGraph}, {"audit", testAudit}, {"determinism", testDeterminism}, {"frame_rate", testFrameRate}};
 
 }  // namespace

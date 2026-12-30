@@ -31,7 +31,7 @@ A game engine and editor for Linux, written in C++20 and Vulkan, that treats per
 * **Water:** waves that look and act the same, floating bodies, swimming characters
 * **For whole games:** input actions with gamepads, menus, pausing, waiting tasks, saved progress, export to a folder
 * **Navigation:** walkable ground found from the colliders in milliseconds, paths, and agents that make way for each other
-* **Physics:** terrain, boxes, spheres, capsules and triangle meshes, joints with motors, limits, springs and breaking force, triggers, character controller, ray casts
+* **Physics:** on all cores with the same result each time, terrain, boxes, spheres, capsules and triangle meshes, joints with motors, limits, springs and breaking force, triggers, character controller, ray casts
 * **Scripting:** Lua 5.4 with properties in the Inspector
 * **Large worlds:** zones that are packed up while the camera is far away and come back as they were, in portions, without separate level files
 * **Audio:** echo and muffling measured from the level itself, streamed Ogg Vorbis music, WAV files and synthesized effects, groups with ducking, Doppler shift, mixer panel

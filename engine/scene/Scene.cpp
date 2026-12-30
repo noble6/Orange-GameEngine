@@ -333,8 +333,9 @@ void Scene::applyEntity(Entity e, const Json& json) {
     hierarchy.add(e);
 }
 
-Entity Scene::loadEntity(const Json& json, bool keepUuid) {
-    const std::uint64_t uuid = keepUuid ? uuidFromString(textOr(json, "id", "")) : 0;
+Entity Scene::loadEntity(const Json& json, bool keepUuid, std::uint64_t otherwise) {
+    std::uint64_t uuid = keepUuid ? uuidFromString(textOr(json, "id", "")) : 0;
+    if (uuid == 0) uuid = otherwise;
     const Entity e = create("Entity", kNoEntity, uuid);
     applyEntity(e, json);
     return e;
@@ -427,8 +428,11 @@ bool Scene::load(const Json& json, std::string* error) {
     }
     // Two passes, so a parent may appear after its children in the file.
     std::vector<std::pair<Entity, std::uint64_t>> links;
+    std::uint64_t place = 0;
     for (const Json& item : *list) {
-        const Entity e = loadEntity(item, true);
+        ++place;
+        // Files made by hand or by a script may have no ids. Then the place in the file counts, so that it is the same each time.
+        const Entity e = loadEntity(item, true, place * 0x9E3779B97F4A7C15ull);
         const std::string parent = textOr(item, "parent", "");
         links.emplace_back(e, parent.empty() ? 0 : uuidFromString(parent));
     }

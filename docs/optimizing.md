@@ -41,6 +41,8 @@ The first two are made for continuous integration.
 * Light lists per cluster. Lamp shadows are cached and redrawn only when a light or a caster in range moves.
 * Animation runs at 60 Hz near the camera and less often far away.
 * Rays, characters and the search for touching pairs go through a tree of boxes. With 9,650 bodies and 150 walking characters a tick takes 3.5 ms, where looking at every body took 55.
+* Physics uses all cores and still gives the same result on every run and on any number of cores. Groups of bodies that touch are solved side by side. One large heap is sorted by color, so that contacts of one color share no body, and is solved by up to eight threads. 4,000 bodies that fall into one heap and stay awake, 16,000 contacts, take 5.4 ms per tick instead of 17.5 on one core of a Core i9-10900K.
+* Characters are posed and fitted to the ground on all cores too.
 * Whatever comes, goes or changes is followed piece by piece, in physics and on the GPU. How much it costs to make or remove an object hardly depends on how many others there are.
 * Static scenes upload nothing. Only moved objects are written.
 * Pictures are block compressed on import, and only the detail in view is in GPU memory, see [assets](assets.md).

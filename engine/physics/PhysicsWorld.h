@@ -107,12 +107,27 @@ private:
         Vec3 aabbMax{};
         int leaf = -1;         // In the tree.
         bool settled = false;  // Has not moved since the last search for pairs, and does not move by itself.
-        // Per step scratch.
+    };
+
+    // What the solver needs of a body, close together. Each island has its own, also of the ground it stands on, so that
+    // islands can be solved at the same time.
+    struct alignas(64) Mover {
+        Vec3 velocity{};
+        Vec3 angular{};
+        Vec3 inertia[3];  // The inverse, in world space.
+        float invMass = 0.0f;
+        Quat rotation{};
+        Quat startRotation{};
+        Vec3 position{};
         Vec3 deltaPosition{};
         Vec3 startPosition{};
-        Quat startRotation{};
-        int island = 0;
-        Vec3 inertia[3];  // The inverse, in world space. Kept up to date while solving.
+        Vec3 invInertia{};
+        float gravityScale = 0.0f;
+        float linearDamping = 0.0f;
+        float angularDamping = 0.0f;
+        int body = -1;
+        bool falls = false;  // Pushed by gravity and by others.
+        bool moves = false;
     };
 
     struct JointState {
@@ -175,20 +190,40 @@ private:
     void track(Body& body);
     // Bodies whose boxes may touch this one, in the order of bodies_, so that results do not depend on the tree.
     void near(const Vec3& low, const Vec3& high, std::vector<int>& out) const;
+    // Bodies that touch each other, directly or through others. Islands do not know of each other while they are solved.
+    struct Link {
+        int item = 0;  // In manifolds_ or joints_.
+        int a = 0;     // In movers_.
+        int b = 0;
+    };
+    struct Island {
+        int movers = 0, moversEnd = 0;
+        int contacts = 0, contactsEnd = 0;
+        int joints = 0, jointsEnd = 0;
+    };
+
+    void collidePairs(float dt);
+    const Manifold* findOld(std::uint64_t key) const;  // The first one of this pair in previous_.
     void solve(float dt, const Vec3& gravity);
+    void findIslands();
+    void solveIsland(const Island& island, float dt, const Vec3& gravity);
+    // Sorts them by color. Returns where those without one begin.
+    int colorContacts(const Island& island, std::vector<int>& ends);
+    static Mover moverOf(const Body& body, int index);
+    static void advance(Mover& mover, float h);
     void floatBodies(Scene& scene, float dt);
     void updateSleep(float dt);
     void syncJoints(Scene& scene);
     bool jointActive(const JointState& joint) const;
-    void warmStartJoints();
-    void solveJoints(float h, bool useBias, float biasRate, float massScale, float impulseScale);
+    static void warmStartJoint(JointState& joint, Mover& a, Mover& b);
+    static void solveJoint(JointState& joint, Mover& a, Mover& b, float h, bool useBias, float biasRate, float massScale, float impulseScale);
     void breakJoints(Scene& scene);
     Body* bodyOf(Entity e);
     const Body* bodyOf(Entity e) const;
     static bool rayBody(const Body& body, const Vec3& origin, const Vec3& direction, float maxDistance, RayHit& hit);
     static Vec3 applyInverseInertia(const Body& b, const Vec3& v);
-    static void cacheInertia(Body& b);
-    static Vec3 inverseInertia(const Body& b, const Vec3& v) { return b.inertia[0] * v.x + b.inertia[1] * v.y + b.inertia[2] * v.z; }
+    static void cacheInertia(Mover& b);
+    static Vec3 inverseInertia(const Mover& b, const Vec3& v) { return b.inertia[0] * v.x + b.inertia[1] * v.y + b.inertia[2] * v.z; }
     void wake(Body& b) const;
 
     std::vector<Body> bodies_;
@@ -206,6 +241,23 @@ private:
     std::vector<std::uint64_t> unlinked_;  // Pairs that a joint keeps from colliding, sorted.
     Body ground_;
     std::vector<Manifold> found_;
+    std::vector<std::pair<std::uint64_t, int>> oldKeys_;  // Sorted, to find a pair in previous_.
+    // The search for contacts, a few pairs at a time.
+    struct Found {
+        int count = 0;
+        bool resting = false;
+        bool touching = false;
+    };
+    struct Piece {
+        std::vector<Manifold> manifolds;
+        std::vector<std::pair<int, int>> pairs;
+    };
+    std::vector<Piece> pieces_;
+    std::vector<Found> foundPairs_;
+    std::vector<Mover> movers_;
+    std::vector<Link> contactLinks_;
+    std::vector<Link> jointLinks_;
+    std::vector<Island> islands_;
     AssetLibrary* assets_ = nullptr;
     bool hasMeshes_ = false;
     std::array<std::uint64_t, 7> versions_{};  // Of the changes that sync has seen. All 0: none yet.

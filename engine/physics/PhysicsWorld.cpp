@@ -1,16 +1,20 @@
 #include "engine/physics/PhysicsWorld.h"
 
 #include <algorithm>
+#include <bit>
 #include <limits>
 #include <numeric>
 
 #include "engine/assets/AssetLibrary.h"
+#include "engine/core/CpuProfiler.h"
+#include "engine/core/Jobs.h"
 #include "engine/water/Water.h"
 
 namespace orange {
 namespace {
 
 constexpr int kSubsteps = 4;
+constexpr int kBigIsland = 256;  // Contacts, from which on an island is worth several threads.
 constexpr float kMargin = 0.02f;
 constexpr float kSlop = 0.004f;
 constexpr float kMaxPushSpeed = 4.0f;
@@ -91,7 +95,7 @@ Vec3 PhysicsWorld::applyInverseInertia(const Body& b, const Vec3& v) {
     return rotate(b.rotation, rotate(conjugate(b.rotation), v) * b.invInertia);
 }
 
-void PhysicsWorld::cacheInertia(Body& b) {
+void PhysicsWorld::cacheInertia(Mover& b) {
     if (b.invMass == 0) return;  // Stays zero.
     const Vec3 x = rotate(b.rotation, Vec3{1, 0, 0});
     const Vec3 y = rotate(b.rotation, Vec3{0, 1, 0});
@@ -490,28 +494,37 @@ void PhysicsWorld::near(const Vec3& low, const Vec3& high, std::vector<int>& out
 
 // What rests keeps its pairs. Only what moves asks the tree.
 void PhysicsWorld::broadphase() {
+    ORANGE_PROFILE("pairs");
     keptPairs_.clear();
     for (const auto& p : pairs_) {
         if (bodies_[static_cast<std::size_t>(p.first)].settled && bodies_[static_cast<std::size_t>(p.second)].settled) keptPairs_.push_back(p);
     }
     pairs_.swap(keptPairs_);
     const std::size_t kept = pairs_.size();
-    for (std::size_t n = 0; n < bodies_.size(); ++n) {
-        const Body& b = bodies_[n];
-        if (b.settled) continue;
-        const int i = static_cast<int>(n);
-        tree_.query(b.aabbMin, b.aabbMax, [&](int j) {
-            const Body& o = bodies_[static_cast<std::size_t>(j)];
-            if (j == i || (!o.settled && j < i)) return;  // The other one asks as well.
-            if (b.type == RigidBody::Static && o.type == RigidBody::Static) return;
-            if (o.aabbMin.x > b.aabbMax.x || o.aabbMax.x < b.aabbMin.x || o.aabbMin.y > b.aabbMax.y || o.aabbMax.y < b.aabbMin.y || o.aabbMin.z > b.aabbMax.z || o.aabbMax.z < b.aabbMin.z) return;
-            const bool dynamic = b.type == RigidBody::Dynamic || o.type == RigidBody::Dynamic;
-            if (!dynamic && !b.trigger && !o.trigger) return;
-            if (b.group != 0 && b.group == o.group) return;
-            if (!unlinked_.empty() && std::binary_search(unlinked_.begin(), unlinked_.end(), pairKey(b.entity, o.entity))) return;
-            pairs_.emplace_back(std::min(i, j), std::max(i, j));
-        });
-    }
+    constexpr std::size_t kPiece = 64;
+    const std::size_t count = (bodies_.size() + kPiece - 1) / kPiece;
+    if (pieces_.size() < count) pieces_.resize(count);
+    Jobs::inPieces(count, 1, [&](std::size_t piece) {
+        std::vector<std::pair<int, int>>& out = pieces_[piece].pairs;
+        out.clear();
+        for (std::size_t n = piece * kPiece; n < std::min(bodies_.size(), (piece + 1) * kPiece); ++n) {
+            const Body& b = bodies_[n];
+            if (b.settled) continue;
+            const int i = static_cast<int>(n);
+            tree_.query(b.aabbMin, b.aabbMax, [&](int j) {
+                const Body& o = bodies_[static_cast<std::size_t>(j)];
+                if (j == i || (!o.settled && j < i)) return;  // The other one asks as well.
+                if (b.type == RigidBody::Static && o.type == RigidBody::Static) return;
+                if (o.aabbMin.x > b.aabbMax.x || o.aabbMax.x < b.aabbMin.x || o.aabbMin.y > b.aabbMax.y || o.aabbMax.y < b.aabbMin.y || o.aabbMin.z > b.aabbMax.z || o.aabbMax.z < b.aabbMin.z) return;
+                const bool dynamic = b.type == RigidBody::Dynamic || o.type == RigidBody::Dynamic;
+                if (!dynamic && !b.trigger && !o.trigger) return;
+                if (b.group != 0 && b.group == o.group) return;
+                if (!unlinked_.empty() && std::binary_search(unlinked_.begin(), unlinked_.end(), pairKey(b.entity, o.entity))) return;
+                out.emplace_back(std::min(i, j), std::max(i, j));
+            });
+        }
+    });
+    for (std::size_t i = 0; i < count; ++i) pairs_.insert(pairs_.end(), pieces_[i].pairs.begin(), pieces_[i].pairs.end());
     std::sort(pairs_.begin() + static_cast<std::ptrdiff_t>(kept), pairs_.end());
     std::inplace_merge(pairs_.begin(), pairs_.begin() + static_cast<std::ptrdiff_t>(kept), pairs_.end());
     for (Body& b : bodies_) b.settled = b.type == RigidBody::Static ? !b.trigger : (b.type == RigidBody::Dynamic && b.asleep);
@@ -840,7 +853,184 @@ void PhysicsWorld::floatBodies(Scene& scene, float dt) {
     }
 }
 
+PhysicsWorld::Mover PhysicsWorld::moverOf(const Body& b, int index) {
+    Mover m;
+    m.velocity = b.velocity;
+    m.angular = b.angular;
+    m.invMass = b.invMass;
+    m.rotation = m.startRotation = b.rotation;
+    m.position = m.startPosition = b.position;
+    m.invInertia = b.invInertia;
+    m.gravityScale = b.gravityScale;
+    m.linearDamping = b.linearDamping;
+    m.angularDamping = b.angularDamping;
+    m.body = index;
+    m.falls = b.type == RigidBody::Dynamic && !b.asleep;
+    m.moves = b.type != RigidBody::Static && !b.character && !b.asleep;
+    cacheInertia(m);
+    return m;
+}
+
+void PhysicsWorld::advance(Mover& b, float h) {
+    b.deltaPosition += b.velocity * h;
+    const Quat w{b.angular.x * h * 0.5f, b.angular.y * h * 0.5f, b.angular.z * h * 0.5f, 0};
+    const Quat dq = w * b.rotation;
+    b.rotation = normalized(Quat{b.rotation.x + dq.x, b.rotation.y + dq.y, b.rotation.z + dq.z, b.rotation.w + dq.w});
+    b.position = b.startPosition + b.deltaPosition;
+    cacheInertia(b);
+}
+
+void PhysicsWorld::findIslands() {
+    const std::size_t n = bodies_.size();
+    const auto dynamic = [&](int i) { return i >= 0 && bodies_[static_cast<std::size_t>(i)].type == RigidBody::Dynamic; };
+    std::vector<int> parent(n);
+    std::iota(parent.begin(), parent.end(), 0);
+    const auto find = [&](int i) {
+        while (parent[static_cast<std::size_t>(i)] != i) i = parent[static_cast<std::size_t>(i)] = parent[static_cast<std::size_t>(parent[static_cast<std::size_t>(i)])];
+        return i;
+    };
+    std::vector<int> contacts;
+    std::vector<int> joints;
+    std::vector<char> used(n, 0);
+    for (std::size_t i = 0; i < n; ++i) used[i] = bodies_[i].type == RigidBody::Dynamic && !bodies_[i].asleep;
+    const auto connect = [&](int a, int b) {
+        for (const int i : {a, b}) {
+            if (dynamic(i)) used[static_cast<std::size_t>(i)] = 1;
+        }
+        if (dynamic(a) && dynamic(b)) parent[static_cast<std::size_t>(find(a))] = find(b);
+    };
+    for (std::size_t i = 0; i < manifolds_.size(); ++i) {
+        const Manifold& m = manifolds_[i];
+        const Body& a = bodies_[static_cast<std::size_t>(m.a)];
+        const Body& b = bodies_[static_cast<std::size_t>(m.b)];
+        if (!(a.type == RigidBody::Dynamic && !a.asleep) && !(b.type == RigidBody::Dynamic && !b.asleep)) continue;
+        contacts.push_back(static_cast<int>(i));
+        connect(m.a, m.b);
+    }
+    for (std::size_t i = 0; i < joints_.size(); ++i) {
+        if (!jointActive(joints_[i])) continue;
+        joints.push_back(static_cast<int>(i));
+        connect(joints_[i].a, joints_[i].b);
+    }
+
+    // Numbered by their first body. Within an island everything keeps its order, so the result is that of one long list.
+    islands_.clear();
+    std::vector<int> number(n, -1);
+    const auto islandOf = [&](int a, int b) { return static_cast<std::size_t>(number[static_cast<std::size_t>(find(dynamic(a) ? a : b))]); };
+    std::vector<int> place(n, -1);
+    for (std::size_t i = 0; i < n; ++i) {
+        if (used[i] == 0) continue;
+        int& k = number[static_cast<std::size_t>(find(static_cast<int>(i)))];
+        if (k < 0) {
+            k = static_cast<int>(islands_.size());
+            islands_.emplace_back();
+        }
+        ++islands_[static_cast<std::size_t>(k)].moversEnd;
+    }
+    for (const int i : contacts) ++islands_[islandOf(manifolds_[static_cast<std::size_t>(i)].a, manifolds_[static_cast<std::size_t>(i)].b)].contactsEnd;
+    for (const int i : joints) ++islands_[islandOf(joints_[static_cast<std::size_t>(i)].a, joints_[static_cast<std::size_t>(i)].b)].jointsEnd;
+    int c = 0;
+    int j = 0;
+    for (Island& island : islands_) {
+        island.contacts = c;
+        c += std::exchange(island.contactsEnd, c);
+        island.joints = j;
+        j += std::exchange(island.jointsEnd, j);
+    }
+    contactLinks_.resize(contacts.size());
+    jointLinks_.resize(joints.size());
+    for (const int i : contacts) {
+        const Manifold& m = manifolds_[static_cast<std::size_t>(i)];
+        contactLinks_[static_cast<std::size_t>(islands_[islandOf(m.a, m.b)].contactsEnd++)] = {i, m.a, m.b};
+    }
+    for (const int i : joints) {
+        const JointState& s = joints_[static_cast<std::size_t>(i)];
+        jointLinks_[static_cast<std::size_t>(islands_[islandOf(s.a, s.b)].jointsEnd++)] = {i, s.a, s.b};
+    }
+
+    // Bodies next, and behind those of an island its own copies of whatever it touches that nothing can push.
+    std::vector<int> order(n);
+    std::vector<int> start(islands_.size() + 1, 0);
+    for (std::size_t i = 0; i < islands_.size(); ++i) start[i + 1] = start[i] + islands_[i].moversEnd;
+    for (std::size_t i = 0; i < n; ++i) {
+        if (used[i] != 0) order[static_cast<std::size_t>(start[static_cast<std::size_t>(number[static_cast<std::size_t>(find(static_cast<int>(i)))])]++)] = static_cast<int>(i);
+    }
+    movers_.clear();
+    int first = 0;
+    for (Island& island : islands_) {
+        const int bodies = island.moversEnd;
+        island.movers = static_cast<int>(movers_.size());
+        const auto add = [&](int body) {
+            place[static_cast<std::size_t>(body)] = static_cast<int>(movers_.size());
+            movers_.emplace_back().body = body;
+        };
+        for (int i = first; i < first + bodies; ++i) add(order[static_cast<std::size_t>(i)]);
+        first += bodies;
+        int ground = -1;
+        const auto placeOf = [&](int body) {
+            if (body < 0) {
+                if (ground < 0) {
+                    ground = static_cast<int>(movers_.size());
+                    movers_.emplace_back();
+                }
+                return ground;
+            }
+            if (place[static_cast<std::size_t>(body)] < island.movers) add(body);
+            return place[static_cast<std::size_t>(body)];
+        };
+        for (int i = island.contacts; i < island.contactsEnd; ++i) {
+            Link& l = contactLinks_[static_cast<std::size_t>(i)];
+            l.a = placeOf(l.a);
+            l.b = placeOf(l.b);
+        }
+        for (int i = island.joints; i < island.jointsEnd; ++i) {
+            Link& l = jointLinks_[static_cast<std::size_t>(i)];
+            l.a = placeOf(l.a);
+            l.b = placeOf(l.b);
+        }
+        island.moversEnd = static_cast<int>(movers_.size());
+    }
+}
+
 void PhysicsWorld::solve(float dt, const Vec3& gravity) {
+    {
+        ORANGE_PROFILE("islands");
+        findIslands();
+    }
+    ORANGE_PROFILE("solver");
+    // Small islands go together, and the largest pieces of work first. Who does what makes no difference.
+    struct Batch {
+        std::size_t first, last;
+        int work;
+    };
+    std::vector<Batch> batches;
+    for (std::size_t i = 0; i < islands_.size(); ++i) {
+        const Island& s = islands_[i];
+        if (s.contactsEnd - s.contacts >= kBigIsland) {
+            solveIsland(s, dt, gravity);
+            continue;
+        }
+        const int work = (s.contactsEnd - s.contacts) * 4 + (s.jointsEnd - s.joints) * 4 + s.moversEnd - s.movers;
+        if (batches.empty() || batches.back().last != i || batches.back().work + work > 256) batches.push_back({i, i, 0});
+        batches.back().last = i + 1;
+        batches.back().work += work;
+    }
+    std::stable_sort(batches.begin(), batches.end(), [](const Batch& a, const Batch& b) { return a.work > b.work; });
+    Jobs::inPieces(batches.size(), 1, [&](std::size_t n) {
+        for (std::size_t i = batches[n].first; i < batches[n].last; ++i) solveIsland(islands_[i], dt, gravity);
+    });
+    // What moves by itself and is not pushed: the islands only had copies of these.
+    for (std::size_t i = 0; i < bodies_.size(); ++i) {
+        Body& b = bodies_[i];
+        if (b.type != RigidBody::Kinematic || b.character || b.asleep) continue;
+        Mover m = moverOf(b, static_cast<int>(i));
+        for (int k = 0; k < kSubsteps; ++k) advance(m, dt / static_cast<float>(kSubsteps));
+        b.position = m.position;
+        b.rotation = m.rotation;
+    }
+}
+
+void PhysicsWorld::solveIsland(const Island& island, float dt, const Vec3& gravity) {
     const float h = dt / static_cast<float>(kSubsteps);
     const float invH = 1.0f / h;
 
@@ -854,63 +1044,65 @@ void PhysicsWorld::solve(float dt, const Vec3& gravity) {
     const float massScale = a2 * a3;
     const float impulseScale = a3;
 
-    for (Body& b : bodies_) {
-        b.startPosition = b.position;
-        b.startRotation = b.rotation;
-        b.deltaPosition = Vec3{};
-        cacheInertia(b);
-    }
-
-    const auto active = [&](const Manifold& m) {
-        const Body& a = bodies_[static_cast<std::size_t>(m.a)];
-        const Body& b = bodies_[static_cast<std::size_t>(m.b)];
-        return (a.type == RigidBody::Dynamic && !a.asleep) || (b.type == RigidBody::Dynamic && !b.asleep);
+    Mover* const movers = movers_.data();
+    const auto load = [&](int first, int last) {
+        for (int i = first; i < last; ++i) {
+            if (movers[i].body >= 0) movers[i] = moverOf(bodies_[static_cast<std::size_t>(movers[i].body)], movers[i].body);
+        }
     };
-    const auto velocityAt = [](const Body& a, const Body& b, const ContactPoint& p) {
+    const Link* const links = contactLinks_.data();
+    const Link* const firstJoint = jointLinks_.data() + island.joints;
+    const Link* const lastJoint = jointLinks_.data() + island.jointsEnd;
+    const auto velocityAt = [](const Mover& a, const Mover& b, const ContactPoint& p) {
         return b.velocity + cross(b.angular, p.rB) - a.velocity - cross(a.angular, p.rA);
     };
-    const auto applyAt = [](Body& a, Body& b, const ContactPoint& p, const Vec3& impulse) {
-        a.velocity -= impulse * a.invMass;
-        a.angular -= inverseInertia(a, cross(p.rA, impulse));
-        b.velocity += impulse * b.invMass;
-        b.angular += inverseInertia(b, cross(p.rB, impulse));
+    const auto applyAt = [](Mover& a, Mover& b, const ContactPoint& p, const Vec3& impulse) {
+        // What cannot be pushed is not written to: other threads may be reading it.
+        if (a.invMass > 0) {
+            a.velocity -= impulse * a.invMass;
+            a.angular -= inverseInertia(a, cross(p.rA, impulse));
+        }
+        if (b.invMass > 0) {
+            b.velocity += impulse * b.invMass;
+            b.angular += inverseInertia(b, cross(p.rB, impulse));
+        }
     };
 
-    std::vector<int> live;
-    for (std::size_t mi = 0; mi < manifolds_.size(); ++mi) {
-        Manifold& m = manifolds_[mi];
-        if (!active(m)) continue;
-        live.push_back(static_cast<int>(mi));
-        Body& a = bodies_[static_cast<std::size_t>(m.a)];
-        Body& b = bodies_[static_cast<std::size_t>(m.b)];
-        m.friction = std::sqrt(a.friction * b.friction);
-        m.restitution = std::max(a.restitution, b.restitution);
-        m.tangent[0] = normalizedOrZero(std::fabs(m.normal.x) > 0.7f ? cross(m.normal, Vec3{0, 1, 0}) : cross(m.normal, Vec3{1, 0, 0}));
-        m.tangent[1] = cross(m.normal, m.tangent[0]);
-        for (int i = 0; i < m.count; ++i) {
-            ContactPoint& p = m.points[i];
-            p.rA = p.position - a.position;
-            p.rB = p.position - b.position;
-            p.adjusted = p.separation - dot(p.rB - p.rA, m.normal);
-            p.maxImpulse = 0;
-            const auto effective = [&](const Vec3& n) {
-                const Vec3 ra = cross(p.rA, n);
-                const Vec3 rb = cross(p.rB, n);
-                const float k = a.invMass + b.invMass + dot(ra, inverseInertia(a, ra)) + dot(rb, inverseInertia(b, rb));
-                return k > 0 ? 1.0f / k : 0.0f;
-            };
-            p.normalMass = effective(m.normal);
-            p.tangentMass[0] = effective(m.tangent[0]);
-            p.tangentMass[1] = effective(m.tangent[1]);
-            p.approach = dot(velocityAt(a, b, p), m.normal);
+    const auto prepare = [&](int first, int last) {
+        for (const Link* l = links + first; l != links + last; ++l) {
+            Manifold& m = manifolds_[static_cast<std::size_t>(l->item)];
+            const Mover& a = movers[l->a];
+            const Mover& b = movers[l->b];
+            const Body& bodyA = bodies_[static_cast<std::size_t>(m.a)];
+            const Body& bodyB = bodies_[static_cast<std::size_t>(m.b)];
+            m.friction = std::sqrt(bodyA.friction * bodyB.friction);
+            m.restitution = std::max(bodyA.restitution, bodyB.restitution);
+            m.tangent[0] = normalizedOrZero(std::fabs(m.normal.x) > 0.7f ? cross(m.normal, Vec3{0, 1, 0}) : cross(m.normal, Vec3{1, 0, 0}));
+            m.tangent[1] = cross(m.normal, m.tangent[0]);
+            for (int i = 0; i < m.count; ++i) {
+                ContactPoint& p = m.points[i];
+                p.rA = p.position - a.position;
+                p.rB = p.position - b.position;
+                p.adjusted = p.separation - dot(p.rB - p.rA, m.normal);
+                p.maxImpulse = 0;
+                const auto effective = [&](const Vec3& n) {
+                    const Vec3 ra = cross(p.rA, n);
+                    const Vec3 rb = cross(p.rB, n);
+                    const float k = a.invMass + b.invMass + dot(ra, inverseInertia(a, ra)) + dot(rb, inverseInertia(b, rb));
+                    return k > 0 ? 1.0f / k : 0.0f;
+                };
+                p.normalMass = effective(m.normal);
+                p.tangentMass[0] = effective(m.tangent[0]);
+                p.tangentMass[1] = effective(m.tangent[1]);
+                p.approach = dot(velocityAt(a, b, p), m.normal);
+            }
         }
-    }
-
-    const auto solveContacts = [&](bool useBias) {
-        for (const int mi : live) {
-            Manifold& m = manifolds_[static_cast<std::size_t>(mi)];
-            Body& a = bodies_[static_cast<std::size_t>(m.a)];
-            Body& b = bodies_[static_cast<std::size_t>(m.b)];
+    };
+    const auto contacts = [&](int first, int last, bool useBias) {
+        for (const Link* l = links + first; l != links + last; ++l) {
+            Manifold& m = manifolds_[static_cast<std::size_t>(l->item)];
+            Mover& a = movers[l->a];
+            Mover& b = movers[l->b];
             const Quat dqA = a.rotation * conjugate(a.startRotation);
             const Quat dqB = b.rotation * conjugate(b.startRotation);
             for (int i = 0; i < m.count; ++i) {
@@ -954,56 +1146,178 @@ void PhysicsWorld::solve(float dt, const Vec3& gravity) {
         }
     };
 
-    for (int step = 0; step < kSubsteps; ++step) {
-        for (Body& b : bodies_) {
-            if (b.type != RigidBody::Dynamic || b.asleep) continue;
+    const auto fall = [&](int first, int last) {
+        for (int i = first; i < last; ++i) {
+            Mover& b = movers[i];
+            if (!b.falls) continue;
             b.velocity = (b.velocity + gravity * (b.gravityScale * h)) * (1.0f / (1.0f + h * b.linearDamping));
             b.angular = b.angular * (1.0f / (1.0f + h * b.angularDamping));
         }
-        warmStartJoints();
-        for (const int mi : live) {
-            Manifold& m = manifolds_[static_cast<std::size_t>(mi)];
-            Body& a = bodies_[static_cast<std::size_t>(m.a)];
-            Body& b = bodies_[static_cast<std::size_t>(m.b)];
+    };
+    const auto warmStart = [&](int first, int last) {
+        for (const Link* l = links + first; l != links + last; ++l) {
+            const Manifold& m = manifolds_[static_cast<std::size_t>(l->item)];
             for (int i = 0; i < m.count; ++i) {
                 const ContactPoint& p = m.points[i];
-                applyAt(a, b, p, m.normal * p.normalImpulse + m.tangent[0] * p.tangentImpulse[0] + m.tangent[1] * p.tangentImpulse[1]);
+                applyAt(movers[l->a], movers[l->b], p, m.normal * p.normalImpulse + m.tangent[0] * p.tangentImpulse[0] + m.tangent[1] * p.tangentImpulse[1]);
             }
         }
-        solveJoints(h, true, biasRate, massScale, impulseScale);
-        solveContacts(true);
-        for (Body& b : bodies_) {
-            if (b.type == RigidBody::Static || b.character || b.asleep) continue;
-            b.deltaPosition += b.velocity * h;
-            const Quat w{b.angular.x * h * 0.5f, b.angular.y * h * 0.5f, b.angular.z * h * 0.5f, 0};
-            const Quat dq = w * b.rotation;
-            b.rotation = normalized(Quat{b.rotation.x + dq.x, b.rotation.y + dq.y, b.rotation.z + dq.z, b.rotation.w + dq.w});
-            b.position = b.startPosition + b.deltaPosition;
-            cacheInertia(b);
+    };
+    const auto warmStartJoints = [&] {
+        for (const Link* l = firstJoint; l != lastJoint; ++l) warmStartJoint(joints_[static_cast<std::size_t>(l->item)], movers[l->a], movers[l->b]);
+    };
+    const auto joints = [&](bool useBias) {
+        for (const Link* l = firstJoint; l != lastJoint; ++l) {
+            solveJoint(joints_[static_cast<std::size_t>(l->item)], movers[l->a], movers[l->b], h, useBias, useBias ? biasRate : 0, useBias ? massScale : 1, useBias ? impulseScale : 0);
         }
-        solveJoints(h, false, 0, 1, 0);
-        solveContacts(false);
+    };
+    const auto move = [&](int first, int last) {
+        for (int i = first; i < last; ++i) {
+            if (movers[i].moves) advance(movers[i], h);
+        }
+    };
+    const auto bounce = [&](int first, int last) {
+        for (const Link* l = links + first; l != links + last; ++l) {
+            Manifold& m = manifolds_[static_cast<std::size_t>(l->item)];
+            if (m.restitution <= 0) continue;
+            Mover& a = movers[l->a];
+            Mover& b = movers[l->b];
+            for (int i = 0; i < m.count; ++i) {
+                ContactPoint& p = m.points[i];
+                if (p.approach > -1.0f || p.maxImpulse <= 0) continue;
+                const float vn = dot(velocityAt(a, b, p), m.normal);
+                const float raw = -p.normalMass * (vn + m.restitution * p.approach);
+                const float total = std::max(p.normalImpulse + raw, 0.0f);
+                applyAt(a, b, p, m.normal * (total - p.normalImpulse));
+                p.normalImpulse = total;
+            }
+        }
+    };
+    const auto store = [&](int first, int last) {
+        for (int i = first; i < last; ++i) {
+            const Mover& m = movers[i];
+            if (m.body < 0) continue;
+            Body& b = bodies_[static_cast<std::size_t>(m.body)];
+            if (b.type != RigidBody::Dynamic) continue;
+            b.velocity = m.velocity;
+            b.angular = m.angular;
+            b.position = m.position;
+            b.rotation = m.rotation;
+        }
+    };
+
+    const int m0 = island.movers;
+    const int m1 = island.moversEnd;
+    const int c0 = island.contacts;
+    const int c1 = island.contactsEnd;
+    if (c1 - c0 < kBigIsland) {
+        load(m0, m1);
+        prepare(c0, c1);
+        for (int step = 0; step < kSubsteps; ++step) {
+            fall(m0, m1);
+            warmStartJoints();
+            warmStart(c0, c1);
+            joints(true);
+            contacts(c0, c1, true);
+            move(m0, m1);
+            joints(false);
+            contacts(c0, c1, false);
+        }
+        bounce(c0, c1);
+        store(m0, m1);
+        return;
     }
 
-    for (const int mi : live) {
-        Manifold& m = manifolds_[static_cast<std::size_t>(mi)];
-        if (m.restitution <= 0) continue;
-        Body& a = bodies_[static_cast<std::size_t>(m.a)];
-        Body& b = bodies_[static_cast<std::size_t>(m.b)];
-        for (int i = 0; i < m.count; ++i) {
-            ContactPoint& p = m.points[i];
-            if (p.approach > -1.0f || p.maxImpulse <= 0) continue;
-            const float vn = dot(velocityAt(a, b, p), m.normal);
-            const float raw = -p.normalMass * (vn + m.restitution * p.approach);
-            const float total = std::max(p.normalImpulse + raw, 0.0f);
-            applyAt(a, b, p, m.normal * (total - p.normalImpulse));
-            p.normalImpulse = total;
-        }
+    // One large heap. Contacts of one color have no body in common that can be pushed, so they can be solved at the same
+    // time. The colors only depend on the order of the contacts, never on the threads.
+    std::vector<int> colors{c0};
+    const int single = colorContacts(island, colors);
+    struct Stage {
+        std::size_t work;
+        int first, last, piece;
+    };
+    std::vector<Stage> stages;
+    std::vector<std::uint32_t> blocks;
+    const auto add = [&](std::size_t what, int first, int last, int piece) {
+        if (first == last) return;
+        stages.push_back({what, first, last, piece});
+        blocks.push_back(static_cast<std::uint32_t>((last - first + piece - 1) / piece));
+    };
+    const auto addColors = [&](std::size_t what) {
+        for (std::size_t c = 0; c + 1 < colors.size(); ++c) add(what, colors[c], colors[c + 1], 24);
+        add(what, single, c1, c1 - c0);  // Those that found no color, one after the other.
+    };
+    enum : std::size_t { Load, Prepare, Fall, WarmJoints, Warm, SoftJoints, Soft, Move, HardJoints, Hard, Bounce, Store };
+    const int hasJoints = firstJoint != lastJoint ? 1 : 0;
+    add(Load, m0, m1, 128);
+    add(Prepare, c0, c1, 24);
+    for (int step = 0; step < kSubsteps; ++step) {
+        add(Fall, m0, m1, 256);
+        add(WarmJoints, 0, hasJoints, 1);
+        addColors(Warm);
+        add(SoftJoints, 0, hasJoints, 1);
+        addColors(Soft);
+        add(Move, m0, m1, 128);
+        add(HardJoints, 0, hasJoints, 1);
+        addColors(Hard);
     }
+    addColors(Bounce);
+    add(Store, m0, m1, 256);
+    Jobs::stages(blocks, [&](std::uint32_t s, std::uint32_t block) {
+        const Stage& stage = stages[s];
+        const int first = stage.first + static_cast<int>(block) * stage.piece;
+        const int last = std::min(first + stage.piece, stage.last);
+        switch (stage.work) {
+            case Load: return load(first, last);
+            case Prepare: return prepare(first, last);
+            case Fall: return fall(first, last);
+            case WarmJoints: return warmStartJoints();
+            case Warm: return warmStart(first, last);
+            case SoftJoints: return joints(true);
+            case Soft: return contacts(first, last, true);
+            case Move: return move(first, last);
+            case HardJoints: return joints(false);
+            case Hard: return contacts(first, last, false);
+            case Bounce: return bounce(first, last);
+            default: return store(first, last);
+        }
+    });
+}
+
+int PhysicsWorld::colorContacts(const Island& island, std::vector<int>& ends) {
+    constexpr int kColors = 24;
+    const std::size_t count = static_cast<std::size_t>(island.contactsEnd - island.contacts);
+    Link* const links = contactLinks_.data() + island.contacts;
+    std::vector<std::uint32_t> taken(static_cast<std::size_t>(island.moversEnd - island.movers), 0);
+    std::vector<std::uint8_t> color(count);
+    int size[kColors + 1] = {};
+    const auto pushed = [&](int mover) { return bodies_[static_cast<std::size_t>(movers_[static_cast<std::size_t>(mover)].body)].invMass > 0; };
+    for (std::size_t i = 0; i < count; ++i) {
+        std::uint32_t none = 0;
+        std::uint32_t& a = pushed(links[i].a) ? taken[static_cast<std::size_t>(links[i].a - island.movers)] : none;
+        std::uint32_t& b = pushed(links[i].b) ? taken[static_cast<std::size_t>(links[i].b - island.movers)] : none;
+        const int c = std::min(std::countr_one(a | b), kColors);
+        color[i] = static_cast<std::uint8_t>(c);
+        ++size[c];
+        if (c == kColors) continue;
+        a |= 1u << c;
+        b |= 1u << c;
+    }
+    int at[kColors + 1];
+    int sum = 0;
+    for (int c = 0; c <= kColors; ++c) {
+        at[c] = sum;
+        sum += size[c];
+        if (c < kColors && size[c] > 0) ends.push_back(island.contacts + sum);
+    }
+    const std::vector<Link> old(links, links + count);
+    for (std::size_t i = 0; i < count; ++i) links[at[color[i]]++] = old[i];
+    return ends.back();
 }
 
 // Bodies sleep in whole contact islands, so a stack never has a frozen block under a moving one.
 void PhysicsWorld::updateSleep(float dt) {
+    ORANGE_PROFILE("sleep");
     std::vector<int> parent(bodies_.size());
     std::iota(parent.begin(), parent.end(), 0);
     const auto find = [&](int i) {
@@ -1062,6 +1376,116 @@ void PhysicsWorld::updateSleep(float dt) {
     }
 }
 
+const PhysicsWorld::Manifold* PhysicsWorld::findOld(std::uint64_t key) const {
+    const auto it = std::lower_bound(oldKeys_.begin(), oldKeys_.end(), key, [](const auto& entry, std::uint64_t k) { return entry.first < k; });
+    return it != oldKeys_.end() && it->first == key ? &previous_[static_cast<std::size_t>(it->second)] : nullptr;
+}
+
+void PhysicsWorld::collidePairs(float dt) {
+    ORANGE_PROFILE("contacts");
+    previous_.swap(manifolds_);
+    manifolds_.clear();
+    previousTriggers_.swap(triggers_);
+    triggers_.clear();
+    oldKeys_.clear();
+    for (std::size_t i = 0; i < previous_.size(); ++i) {
+        // Manifolds of one pair are neighbours.
+        if (i == 0 || previous_[i].key != previous_[i - 1].key) oldKeys_.emplace_back(previous_[i].key, static_cast<int>(i));
+    }
+    std::sort(oldKeys_.begin(), oldKeys_.end());
+
+    const Manifold* const end = previous_.data() + previous_.size();
+    const auto test = [&](std::size_t n, std::vector<Manifold>& out) {
+        const auto [ia, ib] = pairs_[n];
+        const Body& a = bodies_[static_cast<std::size_t>(ia)];
+        const Body& b = bodies_[static_cast<std::size_t>(ib)];
+        const std::size_t first = out.size();
+        Found result;
+        if (a.trigger || b.trigger) {
+            result.touching = collideAll(a, b, out, 0.0f);
+            out.resize(first);
+            return result;
+        }
+        const std::uint64_t key = pairKey(a.entity, b.entity);
+        const Manifold* const old = findOld(key);
+        const bool restA = a.type != RigidBody::Dynamic || a.asleep;
+        const bool restB = b.type != RigidBody::Dynamic || b.asleep;
+        const bool pushed = (a.type == RigidBody::Kinematic && lengthSquared(a.velocity) > 1e-6f) ||
+                            (b.type == RigidBody::Kinematic && lengthSquared(b.velocity) > 1e-6f);
+        if (restA && restB && !pushed) {
+            result.resting = true;
+            for (const Manifold* o = old; o != nullptr && o != end && o->key == key; ++o) out.push_back(*o);
+            result.count = static_cast<int>(out.size() - first);
+            return result;
+        }
+        // Speculative margin: contacts are created early enough that a fast body cannot tunnel.
+        const float approach = length(b.velocity - a.velocity) * dt;
+        if (!collideAll(a, b, out, kMargin + approach)) {
+            out.resize(first);
+            return result;
+        }
+        result.count = static_cast<int>(out.size() - first);
+        for (int part = 0; part < result.count; ++part) {
+            Manifold& m = out[first + static_cast<std::size_t>(part)];
+            m.a = ia;
+            m.b = ib;
+            m.key = key;
+            m.part = part;
+            for (int i = 0; i < m.count; ++i) result.touching |= m.points[i].separation < kMargin;
+            for (const Manifold* o = old; o != nullptr && o != end && o->key == key; ++o) {
+                if (dot(o->normal, m.normal) < 0.9f && result.count > 1) continue;
+                for (int i = 0; i < m.count; ++i) {
+                    for (int j = 0; j < o->count; ++j) {
+                        if (distanceSquared(m.points[i].position, o->points[j].position) < 0.03f * 0.03f) {
+                            m.points[i].normalImpulse = o->points[j].normalImpulse;
+                            m.points[i].tangentImpulse[0] = o->points[j].tangentImpulse[0];
+                            m.points[i].tangentImpulse[1] = o->points[j].tangentImpulse[1];
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        return result;
+    };
+
+    constexpr std::size_t kPiece = 64;
+    const std::size_t count = (pairs_.size() + kPiece - 1) / kPiece;
+    if (pieces_.size() < count) pieces_.resize(count);
+    foundPairs_.resize(pairs_.size());
+    Jobs::inPieces(count, 1, [&](std::size_t piece) {
+        std::vector<Manifold>& out = pieces_[piece].manifolds;
+        out.clear();
+        for (std::size_t n = piece * kPiece; n < std::min(pairs_.size(), (piece + 1) * kPiece); ++n) foundPairs_[n] = test(n, out);
+    });
+
+    // In the order of the pairs, whoever found them.
+    for (std::size_t piece = 0; piece < count; ++piece) {
+        const Manifold* next = pieces_[piece].manifolds.data();
+        for (std::size_t n = piece * kPiece; n < std::min(pairs_.size(), (piece + 1) * kPiece); ++n) {
+            Found f = foundPairs_[n];
+            Body& a = bodies_[static_cast<std::size_t>(pairs_[n].first)];
+            Body& b = bodies_[static_cast<std::size_t>(pairs_[n].second)];
+            const Manifold* from = std::exchange(next, next + f.count);
+            if (a.trigger || b.trigger) {
+                if (f.touching) triggers_.push_back(pairKey(a.entity, b.entity));
+                continue;
+            }
+            if (f.resting && ((a.type == RigidBody::Dynamic && !a.asleep) || (b.type == RigidBody::Dynamic && !b.asleep))) {
+                // An earlier pair woke one of them.
+                found_.clear();
+                f = test(n, found_);
+                from = found_.data();
+            }
+            manifolds_.insert(manifolds_.end(), from, from + f.count);
+            if (f.touching) {
+                // Only sleepers: waking an awake body restarts its rest timer, and nothing would ever settle.
+                if (a.asleep) wake(a);
+                if (b.asleep) wake(b);
+            }
+        }
+    }
+}
 void PhysicsWorld::step(Scene& scene, float dt) {
     scene.updateTransforms();
     sync(scene);
@@ -1102,69 +1526,7 @@ void PhysicsWorld::step(Scene& scene, float dt) {
     }
     broadphase();
 
-    previous_.swap(manifolds_);
-    manifolds_.clear();
-    previousTriggers_.swap(triggers_);
-    triggers_.clear();
-    std::sort(previous_.begin(), previous_.end(), [](const Manifold& x, const Manifold& y) { return x.key != y.key ? x.key < y.key : x.part < y.part; });
-    const auto findOld = [&](std::uint64_t key) -> const Manifold* {
-        const auto it = std::lower_bound(previous_.begin(), previous_.end(), key,
-                                         [](const Manifold& m, std::uint64_t k) { return m.key < k; });
-        return it != previous_.end() && it->key == key ? &*it : nullptr;
-    };
-
-    for (const auto& [ia, ib] : pairs_) {
-        Body& a = bodies_[static_cast<std::size_t>(ia)];
-        Body& b = bodies_[static_cast<std::size_t>(ib)];
-        const std::uint64_t key = pairKey(a.entity, b.entity);
-        if (a.trigger || b.trigger) {
-            found_.clear();
-            if (collideAll(a, b, found_, 0.0f)) triggers_.push_back(key);
-            continue;
-        }
-        const Manifold* old = findOld(key);
-        const bool restA = a.type != RigidBody::Dynamic || a.asleep;
-        const bool restB = b.type != RigidBody::Dynamic || b.asleep;
-        const bool pushed = (a.type == RigidBody::Kinematic && lengthSquared(a.velocity) > 1e-6f) ||
-                            (b.type == RigidBody::Kinematic && lengthSquared(b.velocity) > 1e-6f);
-        if (restA && restB && !pushed) {
-            for (; old != nullptr && old != previous_.data() + previous_.size() && old->key == key; ++old) manifolds_.push_back(*old);
-            continue;
-        }
-        // Speculative margin: contacts are created early enough that a fast body cannot tunnel.
-        const float approach = length(b.velocity - a.velocity) * dt;
-        found_.clear();
-        if (!collideAll(a, b, found_, kMargin + approach)) continue;
-        bool touching = false;
-        int part = 0;
-        for (Manifold& m : found_) {
-            m.a = ia;
-            m.b = ib;
-            m.key = key;
-            m.part = part++;
-            for (int i = 0; i < m.count; ++i) touching |= m.points[i].separation < kMargin;
-            for (const Manifold* o = old; o != nullptr && o != previous_.data() + previous_.size() && o->key == key; ++o) {
-                if (dot(o->normal, m.normal) < 0.9f && found_.size() > 1) continue;
-                for (int i = 0; i < m.count; ++i) {
-                    for (int j = 0; j < o->count; ++j) {
-                        if (distanceSquared(m.points[i].position, o->points[j].position) < 0.03f * 0.03f) {
-                            m.points[i].normalImpulse = o->points[j].normalImpulse;
-                            m.points[i].tangentImpulse[0] = o->points[j].tangentImpulse[0];
-                            m.points[i].tangentImpulse[1] = o->points[j].tangentImpulse[1];
-                            break;
-                        }
-                    }
-                }
-            }
-            manifolds_.push_back(m);
-        }
-        if (touching) {
-            // Only sleepers: waking an awake body restarts its rest timer, and nothing would ever settle.
-            if (a.asleep) wake(a);
-            if (b.asleep) wake(b);
-        }
-    }
-
+    collidePairs(dt);
     floatBodies(scene, dt);
     solve(dt, scene.environment.gravity);
     breakJoints(scene);

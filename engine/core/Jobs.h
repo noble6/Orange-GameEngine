@@ -1,7 +1,9 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <functional>
+#include <vector>
 
 namespace orange {
 
@@ -24,6 +26,10 @@ public:
             parallel(pieces, part);
         }
     }
+    // Work in stages: a stage begins when every block of the one before is done. blocks[s] is how many stage s has.
+    // Threads stay awake in between, so this is for many short stages, a few milliseconds in all.
+    // Nobody waits for a thread that is late: whoever is there does the work.
+    static void stages(const std::vector<std::uint32_t>& blocks, const std::function<void(std::uint32_t stage, std::uint32_t block)>& body);
     static int workers();
 };
 

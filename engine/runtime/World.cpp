@@ -237,7 +237,8 @@ std::uint64_t World::fingerprint() {
         std::uint64_t h = infos.data()[i].uuid * 0x9E3779B97F4A7C15ull;
         for (const float f : {t.position.x, t.position.y, t.position.z, t.rotation.x, t.rotation.y, t.rotation.z, t.rotation.w}) {
             std::uint32_t bits;
-            std::memcpy(&bits, &f, 4);
+            const float positive = f + 0.0f;  // -0 is the same place as 0.
+            std::memcpy(&bits, &positive, 4);
             h = (h ^ bits) * 0x100000001B3ull;
         }
         total += h;
