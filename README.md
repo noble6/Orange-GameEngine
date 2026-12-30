@@ -28,6 +28,7 @@ A game engine and editor for Linux, written in C++20 and Vulkan, that treats per
 * **Animation:** skinned glTF models, a graph editor with states, mixes, layers and events, cross fades, feet that stand on slopes and steps, heads that look and hands that reach, objects attached to bones, ragdolls, reduced update rate in the distance
 * **Sequencer:** cutscenes with camera shots and blends, keys on any property, animation, sound and events
 * **Terrain:** landscapes generated with erosion, sculpting and painting brushes, four blended materials, detail levels, grass and scattered plants placed by rules
+* **Paths:** roads, fences, rails and routes along smooth lines that follow the ground and keep grass and plants off
 * **Water:** waves that look and act the same, floating bodies, swimming characters
 * **For whole games:** input actions with gamepads, menus, pausing, waiting tasks, saved progress, export to a folder
 * **Navigation:** walkable ground found from the colliders in milliseconds, paths, and agents that make way for each other
@@ -114,6 +115,7 @@ These numbers describe one synthetic scene on one computer. Run the command on y
 * [Animation](docs/animation.md)
 * [Sequencer](docs/sequences.md)
 * [Terrain](docs/terrain.md)
+* [Paths](docs/paths.md)
 * [Navigation](docs/navigation.md)
 * [Light, camera, water and decals](docs/rendering.md)
 * [Finding and fixing slow frames](docs/optimizing.md)

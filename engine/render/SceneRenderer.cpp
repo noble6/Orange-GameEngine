@@ -1,5 +1,7 @@
 #include "engine/render/SceneRenderer.h"
 
+#include <meshoptimizer.h>
+
 #include <algorithm>
 #include <bit>
 #include <chrono>
@@ -1682,6 +1684,9 @@ void SceneRenderer::planGrass(World& world, const RenderView& view, Frame& frame
     const float reach = settings.grassDistance;
     std::vector<std::array<std::uint32_t, 4>>& jobs = grassPlan_;
     jobs.clear();
+    std::vector<std::array<std::uint32_t, 4>> roads;
+    static_assert(kTile == PathSystem::kTile);
+    const auto halves = [](float a, float b) { return static_cast<std::uint32_t>(meshopt_quantizeHalf(a)) | static_cast<std::uint32_t>(meshopt_quantizeHalf(b)) << 16; };
     const TerrainAsset* ground = nullptr;
     Pool<Terrain>& terrains = scene.pool<Terrain>();
     for (std::size_t i = 0; settings.grass && i < terrains.size() && ground == nullptr; ++i) {
@@ -1727,12 +1732,25 @@ void SceneRenderer::planGrass(World& world, const RenderView& view, Frame& frame
                 // The same thinning as in the shader, for the nearest place of the tile.
                 const float keep = std::clamp(std::pow(8.0f / std::max(away, 8.0f), 1.3f), 0.03f, 1.0f);
                 const std::uint32_t blocks = std::min(kBlocks, static_cast<std::uint32_t>(std::ceil(static_cast<float>(kBlocks) * densest * keep)));
-                for (std::uint32_t b = 0; b < blocks; ++b) jobs.push_back({static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(z), b, 0});
+                std::uint32_t crossing = 0;
+                if (const auto* pieces = world.paths.roadsIn(x, z)) {
+                    const std::size_t count = std::min<std::size_t>(pieces->size(), 255);
+                    crossing = static_cast<std::uint32_t>(count) << 24 | static_cast<std::uint32_t>(roads.size());
+                    const float left = static_cast<float>(x) * kTile;
+                    const float top = static_cast<float>(z) * kTile;
+                    for (std::size_t k = 0; k < count; ++k) {
+                        const PathSystem::RoadPiece& r = (*pieces)[k];
+                        // Some blades lean over the edge.
+                        roads.push_back({halves(r.from.x - left, r.from.y - top), halves(r.to.x - left, r.to.y - top), std::bit_cast<std::uint32_t>(r.half - 0.05f), 0});
+                    }
+                }
+                for (std::uint32_t b = 0; b < blocks; ++b) jobs.push_back({static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(z), b, crossing});
             }
         }
     }
     if (jobs.size() > 65535) jobs.resize(65535);
     grassJobs_ = static_cast<std::uint32_t>(jobs.size());
+    if (grassJobs_ > 0) jobs.insert(jobs.end(), roads.begin(), roads.end());
 
     if (grassJobs_ > 0) {
         const float turn = radians(scene.environment.windDirection);

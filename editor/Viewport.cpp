@@ -190,8 +190,8 @@ Entity Editor::pick(const Vec3& origin, const Vec3& direction, float* distance, 
     for (std::size_t i = 0; i < pool.size(); ++i) {
         const Entity e = pool.entities()[i];
         const MeshRenderer& r = pool.data()[i];
-        const bool planted = s.info(e).transient;  // A tree of a Scatter selects the Scatter.
-        if (!r.visible || (planted && s.get<Scatter>(s.transform(e).parent) == nullptr)) continue;
+        const bool planted = s.info(e).transient;  // A tree of a Scatter selects the Scatter, a road its Path.
+        if (!r.visible || (planted && s.get<Scatter>(s.transform(e).parent) == nullptr && s.get<Path>(s.transform(e).parent) == nullptr)) continue;
         const Mat4& world = s.transform(e).display;
         const MeshAsset& mesh = world_.assets.meshes()[static_cast<std::size_t>(world_.assets.mesh(r.mesh))];
         const float scale = std::max({length(transformDirection(world, Vec3{1, 0, 0})), length(transformDirection(world, Vec3{0, 1, 0})), length(transformDirection(world, Vec3{0, 0, 1}))});
@@ -534,6 +534,30 @@ void Editor::buildLines() {
             const ImU32 teal = IM_COL32(90, 230, 190, 230);
             lines_.box(s.transform(e).display, Vec3{-0.5f, -0.5f, -0.5f}, Vec3{0.5f, 0.5f, 0.5f}, teal);
             lines_.line(p, p + transformDirection(s.transform(e).display, Vec3{0, 1, 0}), teal);
+        }
+        const Entity way = s.get<Path>(e) != nullptr ? e : s.transform(e).parent;
+        if (const PathCurve* curve = s.valid(way) ? world_.paths.curve(way) : nullptr) {
+            const ImU32 orange = IM_COL32(255, 150, 60, 240);
+            const int steps = std::clamp(static_cast<int>(curve->length() * 2), 16, 4000);
+            Vec3 last = curve->at(0);
+            for (int i = 1; i <= steps; ++i) {
+                const float d = curve->length() * static_cast<float>(i) / static_cast<float>(steps);
+                const Vec3 at = i == steps && !curve->closed() ? curve->at(curve->length()) : curve->at(d);
+                lines_.line(last, at, orange);
+                last = at;
+            }
+            for (const Vec3& point : curve->points()) {
+                lines_.circle(point, Vec3{1, 0, 0}, Vec3{0, 0, 1}, 0.25f, orange);
+                lines_.circle(point, Vec3{1, 0, 0}, Vec3{0, 1, 0}, 0.25f, orange);
+            }
+            // Which way it goes.
+            for (float d = 2; d < curve->length(); d += 8) {
+                const Vec3 tip = curve->at(d);
+                const Vec3 dir = curve->direction(d);
+                const Vec3 beside = normalizedOrZero(cross(dir, Vec3{0, 1, 0})) * 0.2f;
+                lines_.line(tip, tip - dir * 0.4f + beside, orange);
+                lines_.line(tip, tip - dir * 0.4f - beside, orange);
+            }
         }
         if (const Scatter* c = s.get<Scatter>(e)) {
             // The edge of the area, laid over the ground.

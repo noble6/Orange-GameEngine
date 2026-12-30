@@ -89,6 +89,86 @@ Entity Editor::createTerrain(int cells, float cell, const TerrainRecipe* recipe)
 }
 
 // Plants are ordinary prefabs and materials of the project, made on first use and free to be changed.
+Entity Editor::pathOf(Entity e) {
+    Scene& s = world_.scene;
+    if (!s.valid(e)) return kNoEntity;
+    if (s.get<Path>(e) != nullptr) return e;
+    const Entity parent = s.transform(e).parent;
+    return s.valid(parent) && s.get<Path>(parent) != nullptr ? parent : kNoEntity;
+}
+
+Entity Editor::createPath(const std::string& name, const Path& recipe) {
+    return createEntity(name, [&](Entity e) {
+        Scene& s = world_.scene;
+        s.add<Path>(e) = recipe;
+        const Vec3 at = s.transform(e).position;
+        int number = 0;
+        for (const Vec3& offset : {Vec3{-9, 0, 0}, Vec3{-3, 0, -3}, Vec3{3, 0, 3}, Vec3{9, 0, 0}}) {
+            const Entity point = s.create("Point " + std::to_string(++number), e);
+            Vec3 ground;
+            Vec3 normal;
+            s.transform(point).position = offset;
+            if (TerrainSystem::ground(s, world_.assets, at.x + offset.x, at.z + offset.z, ground, normal)) s.transform(point).position.y = ground.y - at.y;
+        }
+    });
+}
+
+// Two rails and a post from the parts that every project has.
+Entity Editor::createFence() {
+    std::error_code ec;
+    fs::create_directories(project_.root / "prefabs", ec);
+    fs::create_directories(project_.root / "materials", ec);
+    const std::string wood = "materials/wood.mat";
+    if (!fs::exists(project_.root / wood, ec)) {
+        std::ofstream(project_.root / wood) << Json{{"baseColor", {0.42f, 0.3f, 0.2f, 1}}, {"roughness", 0.85f}, {"albedoMap", "builtin:noise"}, {"worldUv", true}}.dump(1) << '\n';
+    }
+    const std::string file = "prefabs/fence.prefab";
+    if (!fs::exists(project_.root / file, ec)) {
+        const std::string top = uuidToString(world_.scene.newUuid());
+        Json entities = Json::array();
+        entities.push_back({{"id", top}, {"name", "Fence"}, {"components", {{"Transform", Json::object()}, {"Collider", {{"size", {0.12f, 1.1f, 2}}, {"offset", {0, 0.55f, 0}}}}}}});
+        const auto part = [&](const char* name, const Vec3& at, const Vec3& size) {
+            entities.push_back({{"id", uuidToString(world_.scene.newUuid())}, {"parent", top}, {"name", name},
+                                {"components", {{"Transform", {{"position", {at.x, at.y, at.z}}, {"scale", {size.x, size.y, size.z}}}}, {"MeshRenderer", {{"mesh", "builtin:cube"}, {"material", wood}}}}}});
+        };
+        part("Post", {0, 0.45f, 1}, {0.12f, 1.3f, 0.12f});
+        part("Upper rail", {0, 0.9f, 0}, {0.05f, 0.12f, 2});
+        part("Lower rail", {0, 0.45f, 0}, {0.05f, 0.12f, 2});
+        std::ofstream(project_.root / file) << Json{{"version", 1}, {"entities", entities}}.dump(1) << '\n';
+    }
+    Path fence;
+    fence.thing = file;
+    fence.spacing = 2;
+    fence.join = true;
+    return createPath("Fence", fence);
+}
+
+// Behind the selected point: halfway to the next one, or going on from the last one.
+void Editor::addPathPoint() {
+    Scene& s = world_.scene;
+    const Entity path = pathOf(primary());
+    if (path == kNoEntity) return;
+    updateEdit();
+    s.updateTransforms();
+    const std::vector<Entity> points = PathSystem::points(s, path);
+    std::size_t after = points.empty() ? 0 : points.size() - 1;
+    for (std::size_t i = 0; i < points.size(); ++i) {
+        if (points[i] == primary()) after = i;
+    }
+    const auto place = [&](std::size_t i) { return s.transform(points[i]).position; };
+    Vec3 at{};
+    if (after + 1 < points.size()) at = (place(after) + place(after + 1)) * 0.5f;
+    else if (points.size() > 2 && s.get<Path>(path)->closed) at = (place(after) + place(0)) * 0.5f;
+    else if (points.size() > 1) at = place(after) * 2.0f - place(after - 1);
+    else if (points.size() == 1) at = place(0) + Vec3{4, 0, 0};
+    const Entity e = s.create("Point " + std::to_string(points.size() + 1), path);
+    s.transform(e).position = at;
+    if (!points.empty()) s.setParent(e, path, false, siblingIndex(points[after]) + 1);
+    s.markDirty(e);
+    record("Add path point", {}, {e});
+    select(e);
+}
+
 Entity Editor::createScatter(const std::string& what) {
     std::error_code ec;
     fs::create_directories(project_.root / "prefabs", ec);

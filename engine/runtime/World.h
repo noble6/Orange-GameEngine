@@ -17,6 +17,7 @@
 #include "engine/runtime/SaveData.h"
 #include "engine/runtime/Tape.h"
 #include "engine/nav/Navigation.h"
+#include "engine/terrain/PathSystem.h"
 #include "engine/terrain/ScatterSystem.h"
 #include "engine/terrain/TerrainSystem.h"
 #include "engine/runtime/Zones.h"
@@ -107,6 +108,7 @@ public:
         sources_.clear();
         sourceTimes_.clear();
         scatters.replant();
+        paths.renew();
     }
 
     Scene scene;
@@ -121,6 +123,7 @@ public:
     AnimationSystem animation;
     TerrainSystem terrains;
     ScatterSystem scatters;
+    PathSystem paths;
     NavSystem navigation;
     SequenceSystem sequences;
     RagdollSystem ragdolls;

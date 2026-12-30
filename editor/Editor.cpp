@@ -806,6 +806,7 @@ void Editor::buildActions() {
         renameText_ = world_.scene.info(renaming_).name;
         showPanel("Hierarchy");
     }, any);
+    add("Edit", "Add path point", ICON_FA_CIRCLE_PLUS, ImGuiMod_Shift | ImGuiKey_P, [this] { addPathPoint(); }, [this] { return pathOf(primary()) != kNoEntity; });
     add("Edit", "Group", ICON_FA_LAYER_GROUP, ctrl | ImGuiKey_G, [this] { groupSelection(); }, any);
     add("Edit", "Select all", "", ctrl | ImGuiKey_A, [this] { selection_ = world_.scene.pool<Info>().entities(); }, {}, true);
     add("Edit", "Deselect", "", 0, [this] { selection_.clear(); }, any);
@@ -874,6 +875,13 @@ void Editor::buildActions() {
     add("Create", "Scattered pines", ICON_FA_TREE, 0, [this] { createScatter("Pines"); });
     add("Create", "Scattered bushes", ICON_FA_LEAF, 0, [this] { createScatter("Bushes"); });
     add("Create", "Scattered rocks", ICON_FA_CUBES, 0, [this] { createScatter("Rocks"); });
+    add("Create", "Path", ICON_FA_ROUTE, 0, [this] { createPath("Path", {}); });
+    add("Create", "Road", ICON_FA_ROAD, 0, [this] {
+        Path road;
+        road.width = 4;
+        createPath("Road", road);
+    });
+    add("Create", "Fence", ICON_FA_GRIP_LINES, 0, [this] { createFence(); });
     add("Create", "Decal", ICON_FA_STAMP, 0, [this] { createDecal(); });
     add("Create", "Navigation area", ICON_FA_ROUTE, 0, [this] {
         createEntity("Navigation", [&](Entity e) { world_.scene.add<NavArea>(e); });

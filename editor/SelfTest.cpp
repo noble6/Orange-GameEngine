@@ -507,6 +507,26 @@ int Editor::selfTest() {
     s.updateTransforms();
     frames(1);
     check(pick(Vec3{0, 50, 0}, Vec3{0, -1, 0}) == primary(), "picking finds the closest object");
+    {
+        const Entity fence = createFence();
+        frames(3);
+        const std::size_t pieces = world_.paths.placed(fence);
+        check(pieces >= 9 && pathOf(PathSystem::points(s, fence)[0]) == fence, "a fence stands along its path");
+        select(PathSystem::points(s, fence).back());
+        addPathPoint();
+        frames(16);
+        check(PathSystem::points(s, fence).size() == 5 && PathSystem::points(s, fence).back() == primary() && world_.paths.placed(fence) > pieces, "a path goes on");
+        select(PathSystem::points(s, fence)[0]);
+        addPathPoint();
+        check(PathSystem::points(s, fence)[1] == primary(), "a point between two others");
+        undo();
+        undo();
+        frames(16);
+        check(PathSystem::points(s, fence).size() == 4 && world_.paths.placed(fence) == pieces, "undo takes the points away");
+        select(fence);
+        deleteSelection();
+        frames(2);
+    }
     std::string message;
     saveScene("scenes/main.scene");
     check(exportGame(message), "export");

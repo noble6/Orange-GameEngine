@@ -136,6 +136,10 @@ private:
     int siblingIndex(Entity e);
 
     // Entity operations
+    Entity createPath(const std::string& name, const Path& recipe);
+    Entity createFence();
+    void addPathPoint();
+    Entity pathOf(Entity e);  // The path that this is, or is a point of.
     Entity createEntity(const std::string& name, const std::function<void(Entity)>& setup, bool underSelection = false);
     void deleteSelection();
     void duplicateSelection();

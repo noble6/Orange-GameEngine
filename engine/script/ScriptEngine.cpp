@@ -785,6 +785,41 @@ int waterDepth(lua_State* L) {
     return 1;
 }
 
+// The curve of an entity with a Path. A script may ask before the first tick has looked at it.
+const PathCurve& pathOf(lua_State* L) {
+    World& world = worldOf(L);
+    const Entity e = toEntity(L, 1);
+    const PathCurve* curve = world.paths.curve(e);
+    if (curve == nullptr && world.scene.get<Path>(e) != nullptr) {
+        world.scene.updateTransforms();
+        world.paths.sync(world.scene, world.assets);
+        curve = world.paths.curve(e);
+    }
+    if (curve == nullptr) luaL_error(L, "this entity has no Path with at least two points");
+    return *curve;
+}
+
+int pathLength(lua_State* L) {
+    lua_pushnumber(L, static_cast<double>(pathOf(L).length()));
+    return 1;
+}
+
+int pathAt(lua_State* L) {
+    const PathCurve& path = pathOf(L);
+    const float distance = static_cast<float>(luaL_checknumber(L, 2));
+    pushVec3(L, path.at(distance));
+    pushVec3(L, path.direction(distance));
+    return 2;
+}
+
+int pathNearest(lua_State* L) {
+    const PathCurve& path = pathOf(L);
+    const float distance = path.nearest(toVec3(L, 2));
+    lua_pushnumber(L, static_cast<double>(distance));
+    pushVec3(L, path.at(distance));
+    return 2;
+}
+
 // Height, normal and layer (1 to 4) of the ground at x, z, or nil.
 int terrainGround(lua_State* L) {
     World& world = worldOf(L);
@@ -1689,6 +1724,7 @@ void ScriptEngine::start(unsigned seed) {
     setFunctions(L, "Ragdoll", {{"start", ragdollStart}, {"stop", ragdollStop}, {"active", ragdollActive}, {"part", ragdollPart}, {"owner", ragdollOwner}});
     setFunctions(L, "Limbs", {{"look", limbsLook}, {"reach", limbsReach}});
     setFunctions(L, "Sequence", {{"play", sequencePlay}, {"stop", sequenceStop}, {"skip", sequenceSkip}, {"time", sequenceTime}});
+    setFunctions(L, "Path", {{"length", pathLength}, {"at", pathAt}, {"nearest", pathNearest}});
     setFunctions(L, "Water", {{"height", waterHeight}, {"depth", waterDepth}});
     setFunctions(L, "Audio", {{"play", audioPlay}, {"stop", audioStop}, {"change", audioChange}, {"music", audioMusic}, {"volume", audioVolume}});
     setFunctions(L, "UI", {{"text", uiText}, {"rect", uiRect}, {"image", uiImage}, {"size", uiSize}});

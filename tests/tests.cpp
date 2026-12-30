@@ -1732,6 +1732,146 @@ void testStrangers() {
     host.leave(w);
 }
 
+// A game that has just been started finds the same ground to walk on as one that ran in the editor before.
+void testNavigationStart() {
+    std::size_t spans[3] = {};
+    for (int k = 0; k < 3; ++k) {
+        World w;
+        Scene& s = w.scene;
+        const Entity floor = s.create("Floor");
+        s.add<Collider>(floor).size = Vec3{40, 1, 40};
+        s.transform(floor).position = Vec3{0, -0.5f, 0};
+        s.add<NavArea>(s.create("Area")).size = Vec3{40, 10, 40};
+        if (k > 0) {
+            Scatter& rocks = s.add<Scatter>(s.create("Rocks"));
+            rocks.thing = "builtin:rock";
+            rocks.radius = 18;
+            rocks.minScale = rocks.maxScale = 2;
+        }
+        s.updateTransforms();
+        if (k == 2) w.frame(0.016f);
+        w.startPlay();
+        spans[k] = w.navigation.map.spanCount();
+    }
+    CHECK(spans[0] > 0 && spans[1] == spans[2] && spans[1] != spans[0]);
+}
+
+void testPaths() {
+    PathCurve c;
+    c.build({{0, 0, 0}, {10, 0, 0}, {20, 0, 0}}, false);
+    CHECK(near(c.length(), 20, 0.001f) && near(c.at(5).x, 5, 0.001f) && near(c.at(-3).x, 0) && near(c.at(99).x, 20) && near(c.direction(20).x, 1));
+    CHECK(near(c.nearest({7, 3, 1}), 7, 0.001f));
+    // Through every point, in even steps, without a corner, also where points lie close together.
+    const std::vector<Vec3> points{{0, 0, 0}, {10, 2, 0}, {10.5f, 2, 1}, {4, 0, 12}, {-8, 1, 6}};
+    for (const bool closed : {false, true}) {
+        c.build(points, closed);
+        for (const Vec3& p : points) CHECK(length(c.at(c.nearest(p)) - p) < 0.01f);
+        Vec3 last = c.at(0);
+        Vec3 way = c.direction(0);
+        for (float d = 0.1f; d < c.length(); d += 0.1f) {
+            CHECK(near(length(c.at(d) - last), 0.1f, 0.01f) && dot(way, c.direction(d)) > 0.8f);
+            last = c.at(d);
+            way = c.direction(d);
+        }
+        CHECK(closed ? length(c.at(c.length() + 1) - c.at(1)) < 0.001f && length(c.at(-1) - c.at(c.length() - 1)) < 0.001f : length(c.at(c.length()) - points.back()) < 0.001f);
+    }
+    c.build({{1, 2, 3}}, true);
+    CHECK(c.empty() && c.length() == 0 && c.at(4).y == 2 && c.nearest({}) == 0);
+    c.build({{1, 2, 3}, {1, 2, 3}}, false);
+    CHECK(c.empty());
+
+    const TempFolder folder("paths");
+    folder.write("ride.lua", R"(
+local R = {}
+function R:start() self.path = Scene.find("Track") self.long = Path.length(self.path) end
+function R:update()
+  self.d = (self.d or 0) + 0.1
+  local at, way = Path.at(self.path, self.d)
+  self.entity.position = at
+  local d, place = Path.nearest(self.path, at)
+  if (place - at):length() > 0.01 or d < 0 or d > self.long then error("nearest") end
+end
+return R)");
+    World w;
+    w.assets.setRoot(folder.path);
+    Scene& s = w.scene;
+    const Entity track = s.create("Track");
+    s.transform(track).position = Vec3{5, 0, 0};
+    s.transform(track).scale = Vec3{2, 2, 2};
+    Path& p = s.add<Path>(track);
+    p.closed = true;
+    p.thing = "builtin:cube";
+    p.spacing = 2;
+    p.join = true;
+    p.width = 3;
+    p.onGround = false;
+    for (const Vec3& at : {Vec3{0, 0, 0}, Vec3{10, 0, 0}, Vec3{10, 1, 10}, Vec3{0, 0, 10}}) s.transform(s.create("P", track)).position = at;
+    const Entity rider = s.create("Rider");
+    s.add<Script>(rider).file = "ride.lua";
+    w.startPlay();
+    const PathCurve* curve = w.paths.curve(track);
+    CHECK(curve != nullptr && curve->length() > 80);
+    if (curve == nullptr) return;
+    const int count = static_cast<int>(w.paths.placed(track));
+    CHECK(count == static_cast<int>(std::lround(curve->length() / 2)));
+    CHECK(PathSystem::points(s, track).size() == 4 && s.saveSubtree(track)["entities"].size() == 5);  // Nothing that was made is saved.
+    // Every piece reaches from one place to the next, in meters, whatever the scale of the path.
+    int pieces = 0;
+    int roads = 0;
+    const float step = curve->length() / static_cast<float>(count);
+    for (const Entity e : s.transform(track).children) {
+        if (!s.info(e).transient) continue;
+        if (s.info(e).name == "Road") {
+            ++roads;
+            const Mat4& m = s.transform(e).world;
+            CHECK(near(length(transformDirection(m, Vec3{1, 0, 0})), 1, 0.001f) && s.get<Collider>(e) != nullptr);
+            continue;
+        }
+        const Mat4& m = s.transform(e).world;
+        const float d = static_cast<float>(pieces++) * step;
+        CHECK(length(transformPoint(m, Vec3{0, 0, 0.5f * step / step}) - transformPoint(m, Vec3{0, 0, -0.5f})) > 0.4f * step);
+        CHECK(length(translationOf(m) - (curve->at(d) + curve->at(d + step)) * 0.5f) < 0.01f);
+    }
+    CHECK(pieces == count && roads == static_cast<int>(std::ceil(std::ceil(curve->length()) / 48)));
+    for (int i = 0; i < 1000; ++i) w.tick();
+    CHECK(w.scripts.errors() == 0);
+    // A ball rolls on the road.
+    RayHit hit;
+    const Vec3 middle = curve->at(30);
+    CHECK(w.physics.raycast(middle + Vec3{0, 5, 0}, Vec3{0, -1, 0}, 10, hit) && std::fabs(hit.point.y - middle.y) < 1.1f);
+    // Nothing grows on the road.
+    CHECK(!w.paths.onRoad(middle.x, middle.z, 0));  // It does not lie on the ground yet.
+    s.get<Path>(track)->onGround = true;
+    const Entity bushes = s.create("Bushes");
+    Scatter& scatter = s.add<Scatter>(bushes);
+    scatter.thing = "builtin:rock";
+    scatter.spacing = 1;
+    scatter.coverage = 1;
+    scatter.clumps = 0;
+    scatter.solid = false;
+    s.transform(bushes).position = middle;
+    s.markDirty(bushes);
+    for (int i = 0; i < 40; ++i) w.tick();
+    CHECK(w.paths.onRoad(middle.x, middle.z, 0) && w.scatters.planted(bushes) > 1000);
+    float closest = 100;
+    for (const Entity e : s.transform(bushes).children) {
+        const Vec3 at = translationOf(s.transform(e).world);
+        const Vec3 on = w.paths.curve(track)->at(w.paths.curve(track)->nearest(at));
+        closest = std::min(closest, std::hypot(at.x - on.x, at.z - on.z));
+    }
+    CHECK(closest > 1.5f && closest < 2.6f);
+    s.destroy(bushes);
+    // A moved point takes everything along, and without the component all of it is gone.
+    const float before = curve->length();
+    s.transform(PathSystem::points(s, track)[1]).position.x += 5;
+    s.markDirty(PathSystem::points(s, track)[1]);
+    for (int i = 0; i < 20; ++i) w.tick();
+    CHECK(w.paths.curve(track)->length() > before + 5 && static_cast<int>(w.paths.placed(track)) > count);
+    s.remove<Path>(track);
+    w.tick();
+    CHECK(s.transform(track).children.size() == 4 && w.paths.curve(track) == nullptr);
+}
+
 // Particles have no state, so everything about them follows from when and where they were born.
 void testParticles() {
     World w;
@@ -2927,7 +3067,7 @@ void testNavigation() {
     }
 }
 
-const std::pair<const char*, void (*)()> kTests[] = {{"scene", testScene}, {"prefabs", testPrefabs}, {"serialization", testSerialization}, {"physics", testPhysics}, {"characters", testCharacters}, {"mesh_colliders", testMeshColliders}, {"animation", testAnimation}, {"animation_graph", testAnimationGraph}, {"terrain", testTerrain}, {"scatter", testScatter}, {"decals", testDecals}, {"water", testWater}, {"sequence", testSequence}, {"ragdoll", testRagdoll}, {"limbs", testLimbs}, {"crowd", testCrowd}, {"body_tree", testBodyTree}, {"body_changes", testBodyChanges}, {"zones", testZones}, {"stages", testStages}, {"particles", testParticles}, {"together", testTogether}, {"lobby", testLobby}, {"strangers", testStrangers}, {"heap", testHeap}, {"tape", testTape}, {"lua_order", testLuaOrder}, {"island_game", testIslandGame}, {"navigation", testNavigation}, {"joints", testJoints}, {"audio", testAudio}, {"acoustics", testAcoustics}, {"scripts", testScripts}, {"script_budget", testScriptBudget}, {"script_kit", testScriptKit}, {"assets", testAssets}, {"textures", testTextures}, {"import", testImport}, {"import_hash", testHash}, {"jobs", testJobs},
+const std::pair<const char*, void (*)()> kTests[] = {{"scene", testScene}, {"prefabs", testPrefabs}, {"serialization", testSerialization}, {"physics", testPhysics}, {"characters", testCharacters}, {"mesh_colliders", testMeshColliders}, {"animation", testAnimation}, {"animation_graph", testAnimationGraph}, {"terrain", testTerrain}, {"scatter", testScatter}, {"decals", testDecals}, {"water", testWater}, {"sequence", testSequence}, {"ragdoll", testRagdoll}, {"limbs", testLimbs}, {"crowd", testCrowd}, {"body_tree", testBodyTree}, {"body_changes", testBodyChanges}, {"zones", testZones}, {"stages", testStages}, {"particles", testParticles}, {"paths", testPaths}, {"navigation_start", testNavigationStart}, {"together", testTogether}, {"lobby", testLobby}, {"strangers", testStrangers}, {"heap", testHeap}, {"tape", testTape}, {"lua_order", testLuaOrder}, {"island_game", testIslandGame}, {"navigation", testNavigation}, {"joints", testJoints}, {"audio", testAudio}, {"acoustics", testAcoustics}, {"scripts", testScripts}, {"script_budget", testScriptBudget}, {"script_kit", testScriptKit}, {"assets", testAssets}, {"textures", testTextures}, {"import", testImport}, {"import_hash", testHash}, {"jobs", testJobs},
                                                      {"render_graph", testRenderGraph}, {"audit", testAudit}, {"determinism", testDeterminism}, {"frame_rate", testFrameRate}};
 
 }  // namespace

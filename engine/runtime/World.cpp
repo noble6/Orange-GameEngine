@@ -28,6 +28,10 @@ void World::startPlay(unsigned seed) {
     scene.seedUuids(seed);
     scene.updateTransforms();
     particles.clear();
+    // Before physics and navigation look at what is there. In the editor all of it has long been made.
+    terrains.sync(scene, assets);
+    paths.sync(scene, assets);
+    scatters.sync(scene, assets, &paths);
     physics.start(scene, &assets);
     navigation.start(scene, assets);  // Knows the ground of zones that are packed right after.
     zones.start(*this);
@@ -267,7 +271,8 @@ void World::simulate() {
     }
     interpolated_.clear();
     terrains.sync(scene, assets);
-    scatters.sync(scene, assets);
+    paths.sync(scene, assets);
+    scatters.sync(scene, assets, &paths);
     const std::size_t firstMoved = scene.moved().size();
 
     ui.clear();
@@ -427,7 +432,8 @@ void World::viewers(std::vector<Vec3>& out) {
 void World::frame(float dt) {
     if (!playing_) {
         terrains.sync(scene, assets);
-        scatters.sync(scene, assets);
+        paths.sync(scene, assets);
+        scatters.sync(scene, assets, &paths);
         animation.advance(scene, assets, std::min(dt, 0.05f));
         scene.updateTransforms();
         particles.update(scene, std::min(dt, 0.05f));

@@ -65,6 +65,12 @@ void main() {
         if (root.y < x.y && all(lessThan(abs(vec2(dot(x.xz, world) + x.w, dot(z.xz, world) + z.w)), vec2(1)))) return;
     }
 
+    for (uint i = 0; i < job.w >> 24; ++i) {
+        uvec4 road = jobs[grassCounts.y + (job.w & 0xffffffu) + i];
+        vec2 from = unpackHalf2x16(road.x), way = unpackHalf2x16(road.y) - from, to = inTile * GRASS_TILE - from;
+        if (length(to - way * clamp(dot(to, way) / max(dot(way, way), 1e-6), 0, 1)) < uintBitsToFloat(road.z)) return;
+    }
+
     uint seed = hash(uvec3(job.xy * 1024u + index, 3));
     float r0 = unit(seed), r1 = unit(hash(uvec3(seed, 1, 5))), r2 = unit(hash(uvec3(seed, 2, 5))), r3 = unit(hash(uvec3(seed, 3, 5)));
     // One of the layers at this place, by how much of each there is.

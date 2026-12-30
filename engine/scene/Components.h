@@ -505,6 +505,41 @@ struct Scatter {
     }
 };
 
+// A smooth line through its children, for roads, fences, rails, cameras and patrols. See Path in the scripts.
+struct Path {
+    static constexpr const char* kName = "Path";
+    bool closed = false;
+    bool onGround = true;
+    std::string thing;
+    std::string material;
+    float spacing = 3.0f;
+    bool join = false;
+    float side = 0.0f;
+    float turn = 0.0f;
+    float width = 0.0f;
+    std::string surface;
+    float lift = 0.04f;
+    bool solid = true;
+
+    bool operator==(const Path&) const = default;
+
+    template <class V>
+    void reflect(V& v) {
+        v.field("closed", closed, range(0, 0, 0, "The end leads back to the start"));
+        v.field("onGround", onGround, range(0, 0, 0, "What lies along it stands on the terrain, whatever the height of the points"));
+        v.field("thing", thing, kind(FieldKind::Thing, "What to put along it: a prefab, a model or a mesh. Its -Z side looks along the path"));
+        v.field("material", material, kind(FieldKind::Material, "Leave empty to keep the materials of the thing"));
+        v.field("spacing", spacing, range(0.1f, 500.0f, 0.05f, "Meters from one to the next"));
+        v.field("join", join, range(0, 0, 0, "Each one reaches to the next, as for fences and rails. The thing should be as long as the spacing, along Z"));
+        v.field("side", side, range(-100.0f, 100.0f, 0.05f, "Meters to the right of the line"));
+        v.field("turn", turn, range(-180.0f, 180.0f, 1.0f, "Degrees"));
+        v.field("width", width, range(0.0f, 100.0f, 0.05f, "Of a road along the path. 0 for none"));
+        v.field("surface", surface, kind(FieldKind::Material, "Of the road"));
+        v.field("lift", lift, range(-1.0f, 5.0f, 0.005f, "How far the road lies above the ground"));
+        v.field("solid", solid, range(0, 0, 0, "The road and the things have colliders"));
+    }
+};
+
 // Lays a material over whatever is inside a box: dirt, signs, bullet holes. The box has the size of the scale, and the
 // picture faces up along its Y axis.
 struct Decal {
@@ -649,7 +684,7 @@ struct NavAgent {
 template <class... Ts>
 struct TypeList {};
 using OptionalComponents = TypeList<MeshRenderer, Light, Camera, RigidBody, Collider, CharacterController, Script,
-                                    AudioSource, ParticleEmitter, Animator, Limbs, BoneAttachment, Joint, Terrain, Scatter, Decal, Water, Sequence, NavArea, NavAgent, Zone, PlayerEntity>;
+                                    AudioSource, ParticleEmitter, Animator, Limbs, BoneAttachment, Joint, Terrain, Scatter, Path, Decal, Water, Sequence, NavArea, NavAgent, Zone, PlayerEntity>;
 
 template <class Fn, class... Ts>
 void forEachType(TypeList<Ts...>, Fn&& fn) {

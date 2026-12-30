@@ -183,6 +183,8 @@ public:
     bool pollChanges();
 
     static bool generateFoliage(const std::string& name, MeshAsset& mesh);
+    // A mesh that the engine made, unless there is one of that name.
+    void keepMesh(const std::string& name, std::vector<SourceVertex> vertices, std::vector<std::uint32_t> indices);
     static const std::vector<const char*>& builtinMeshes();
     static const std::vector<const char*>& builtinTextures();
 

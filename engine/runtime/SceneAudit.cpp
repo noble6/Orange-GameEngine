@@ -1,4 +1,5 @@
 #include "engine/runtime/SceneAudit.h"
+#include "engine/terrain/PathSystem.h"
 
 #include <algorithm>
 #include <cmath>
@@ -14,7 +15,7 @@ std::string number(double v, const char* format = "%.0f") {
 }
 
 bool missing(AssetLibrary& assets, const std::string& name) {
-    if (name.empty() || name.rfind("builtin:", 0) == 0 || name.rfind("terrain:", 0) == 0) return false;
+    if (name.empty() || name.rfind("builtin:", 0) == 0 || name.rfind("terrain:", 0) == 0 || name.rfind("path:", 0) == 0) return false;
     std::error_code ec;
     return !std::filesystem::exists(assets.resolve(name.substr(0, name.find('#'))), ec);
 }
@@ -77,6 +78,15 @@ SceneAudit auditScene(Scene& scene, AssetLibrary& assets, bool wait) {
         if (s.thing.empty()) add(Finding::Warning, "empty-scatter", scene.info(e).name + " plants nothing", "Pick a prefab, a model or a mesh as its Thing.").entities = {e};
         else require("thing to plant", s.thing, e);
         if (!s.material.empty()) require("material", s.material, e);
+    }
+    for (std::size_t i = 0; i < scene.pool<Path>().size(); ++i) {
+        const Path& p = scene.pool<Path>().data()[i];
+        const Entity e = scene.pool<Path>().entities()[i];
+        if (PathSystem::points(scene, e).size() < 2) add(Finding::Warning, "short-path", scene.info(e).name + " leads nowhere", "A Path goes through its children. Give it at least two.").entities = {e};
+        if (!p.thing.empty()) require("thing along a path", p.thing, e);
+        for (const std::string* m : {&p.material, &p.surface}) {
+            if (!m->empty()) require("material", *m, e);
+        }
     }
     for (auto& [key, users] : lost) {
         Finding& f = add(Finding::Error, "missing-file", "Missing " + key.first + ": " + key.second, "Used by " + number(static_cast<double>(users.size())) + " entities. Restore the file or pick another one.");

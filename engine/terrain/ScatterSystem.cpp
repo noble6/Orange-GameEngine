@@ -9,6 +9,7 @@
 #include "engine/core/CpuProfiler.h"
 #include "engine/core/Log.h"
 #include "engine/scene/Prefab.h"
+#include "engine/terrain/PathSystem.h"
 #include "engine/terrain/TerrainSystem.h"
 #include "engine/water/Water.h"
 
@@ -38,7 +39,7 @@ float patches(float x, float z, std::uint32_t seed) {
 
 }  // namespace
 
-void ScatterSystem::sync(Scene& scene, AssetLibrary& assets) {
+void ScatterSystem::sync(Scene& scene, AssetLibrary& assets, const PathSystem* paths) {
     Pool<Scatter>& pool = scene.pool<Scatter>();
     if (pool.size() == 0 && spawned_.empty()) return;
     std::erase_if(spawned_, [&](const auto& item) {
@@ -62,6 +63,7 @@ void ScatterSystem::sync(Scene& scene, AssetLibrary& assets) {
         std::memcpy(now.world.data(), scene.transform(e).world.m, sizeof now.world);
         now.ground = ground;
         now.water = now.recipe.underwater ? 0 : water;
+        now.roads = paths != nullptr ? paths->roadVersion() : 0;
         Spawned& s = spawned_[e];
         const bool lost = !s.things.empty() && !scene.valid(s.things.front());
         if (s.waited >= 0 && !lost) {
@@ -75,7 +77,7 @@ void ScatterSystem::sync(Scene& scene, AssetLibrary& assets) {
         }
         s.planted = s.seen = now;
         s.waited = 0;
-        plant(scene, assets, e, s);
+        plant(scene, assets, e, s, paths);
     }
 }
 
@@ -130,7 +132,7 @@ std::vector<ScatterSystem::Part> ScatterSystem::parts(Scene& scene, AssetLibrary
     return out;
 }
 
-void ScatterSystem::plant(Scene& scene, AssetLibrary& assets, Entity e, Spawned& s) {
+void ScatterSystem::plant(Scene& scene, AssetLibrary& assets, Entity e, Spawned& s, const PathSystem* paths) {
     ORANGE_PROFILE("scatter");
     for (const Entity c : s.things) {
         if (scene.valid(c)) scene.destroy(c);
@@ -168,6 +170,7 @@ void ScatterSystem::plant(Scene& scene, AssetLibrary& assets, Entity e, Spawned&
                 chance *= mathLerp(1.0f, std::clamp((n - 0.4f) * 5, 0.0f, 1.6f), std::min(r.clumps, 1.0f));
             }
             if (random(3) >= chance) continue;
+            if (paths != nullptr && paths->onRoad(at.x, at.z, 0.6f)) continue;
             Vec3 normal{0, 1, 0};
             if (onTerrain) {
                 int layer = 0;

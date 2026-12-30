@@ -72,6 +72,8 @@ add_library(orange_engine STATIC
     engine/nav/NavMap.cpp
     engine/nav/NavSystem.cpp
     engine/terrain/Terrain.cpp
+    engine/scene/PathCurve.cpp
+    engine/terrain/PathSystem.cpp
     engine/terrain/ScatterSystem.cpp
     engine/water/Water.cpp
     engine/terrain/TerrainSystem.cpp

@@ -353,6 +353,10 @@ float measureUv(const MeshAsset& m) {
     return 0;
 }
 
+void AssetLibrary::keepMesh(const std::string& name, std::vector<SourceVertex> vertices, std::vector<std::uint32_t> indices) {
+    if (meshIds_.count(name) == 0) addMesh(buildMesh(name, std::move(vertices), std::move(indices)));
+}
+
 int AssetLibrary::addMesh(MeshAsset&& m) {
     if (m.uvDensity == 0) m.uvDensity = measureUv(m);
     const int id = static_cast<int>(meshes_.size());

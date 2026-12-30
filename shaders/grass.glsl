@@ -24,5 +24,7 @@ layout(set = 0, binding = 18, std430) readonly buffer GrassPlan {
     GrassLayer layers[4];
     vec4 lakes[8];      // Two each: from the world into -1 to 1 along X and along Z. y of the first is the surface.
     uvec4 grassCounts;  // benders, jobs, lakes
-    uvec4 jobs[];  // Tile x and z, block, unused.
+    // Tile x and z, block, and the pieces of road in it: how many in the upper 8 bits, and the first of them. Behind the
+    // jobs come the pieces: both ends from the corner of the tile as halves, half the width.
+    uvec4 jobs[];
 };
