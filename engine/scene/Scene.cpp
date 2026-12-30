@@ -262,6 +262,9 @@ Json Scene::saveEntity(Entity e) {
     if (!i.active) {
         json["active"] = false;
     }
+    if (!i.prefab.empty()) json["prefab"] = i.prefab;
+    if (i.source != 0) json["source"] = uuidToString(i.source);
+    if (i.packed) json["packed"] = *i.packed;
     Transform& t = transform(e);
     if (valid(t.parent)) {
         json["parent"] = uuidToString(info(t.parent).uuid);
@@ -287,6 +290,10 @@ void Scene::applyEntity(Entity e, const Json& json) {
     Info& i = info(e);
     i.name = textOr(json, "name", "Entity");
     i.active = activeOr(json);
+    i.prefab = textOr(json, "prefab", "");
+    i.source = uuidFromString(textOr(json, "source", ""));
+    const auto packed = json.find("packed");
+    i.packed = packed != json.end() ? std::make_shared<const Json>(*packed) : nullptr;
     const auto it = json.find("components");
     if (it == json.end() || !it->is_object()) {
         return;
@@ -344,9 +351,14 @@ Entity Scene::loadSubtree(const Json& json, Entity parent) {
     std::unordered_map<std::string, Entity> remap;
     Entity root = kNoEntity;
     for (const Json& item : *list) {
-        const Entity e = loadEntity(item, false);
-        remap[textOr(item, "id", "")] = e;
         const auto p = remap.find(item.value("parent", std::string("-")));
+        // Copies of an instance stay linked. A part copied on its own does not.
+        const std::uint64_t source = uuidFromString(textOr(item, "source", ""));
+        const Entity top = source != 0 && p != remap.end() ? instanceOf(p->second) : kNoEntity;
+        const Entity e = create("Entity", kNoEntity, top != kNoEntity ? prefabId(info(top).uuid, source) : 0);
+        applyEntity(e, item);
+        if (top == kNoEntity) info(e).source = 0;
+        remap[textOr(item, "id", "")] = e;
         if (root == kNoEntity) {
             root = e;
             if (valid(parent)) {
@@ -357,6 +369,13 @@ Entity Scene::loadSubtree(const Json& json, Entity parent) {
         }
     }
     return root;
+}
+
+Entity Scene::instanceOf(Entity e) {
+    for (; valid(e); e = transform(e).parent) {
+        if (!info(e).prefab.empty() && info(e).source == 0) return e;
+    }
+    return kNoEntity;
 }
 
 Entity Scene::duplicate(Entity e) {
@@ -425,7 +444,16 @@ bool Scene::saveFile(const std::string& path) {
             ORANGE_ERROR("Cannot write %s", path.c_str());
             return false;
         }
-        out << save().dump(1) << '\n';
+        Json json = save();
+        if (std::filesystem::path(path).extension() == ".prefab" && !json["entities"].empty()) {
+            // A prefab has one top entity and no environment.
+            json.erase("environment");
+            const Json top = json["entities"][0]["id"];
+            for (std::size_t i = 1; i < json["entities"].size(); ++i) {
+                if (!json["entities"][i].contains("parent")) json["entities"][i]["parent"] = top;
+            }
+        }
+        out << packPrefabs(json, prefabs).dump(1) << '\n';
         if (!out.flush()) {
             ORANGE_ERROR("Cannot write %s", path.c_str());
             return false;
@@ -448,7 +476,7 @@ bool Scene::loadFile(const std::string& path) {
     }
     std::string error;
     try {
-        if (load(Json::parse(in), &error)) {
+        if (load(unpackPrefabs(Json::parse(in), prefabs), &error)) {
             return true;
         }
     } catch (const std::exception& e) {

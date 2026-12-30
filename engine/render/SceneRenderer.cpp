@@ -1360,7 +1360,7 @@ void SceneRenderer::fillGlobals(World& world, const RenderView& view, Frame& fra
     g.cascadeScale[kCascades] = bounce_.scale;
     g.bounceInverse = bounce_.inverse;
     g.bounceGrid = Vec4{bounce_.corner.x, bounce_.corner.y, bounce_.corner.z, bounce_.cell};
-    g.bounceParams = Vec4{env.bounce, bounce_.enabled && bounce_.valid ? 1.0f : 0.0f, bounce_.sampleArea, 0};
+    g.bounceParams = Vec4{env.bounce, bounce_.enabled && bounce_.valid ? 1.0f : 0.0f, bounce_.sampleArea, settings.reflections && historyValid_ && temporal_ ? 1.0f : 0.0f};
     g.skyTop = color4(env.skyTop, env.skyIntensity);
     g.skyHorizon = color4(env.skyHorizon, env.ambient);
     g.ground = color4(env.ground, 0);
@@ -1635,8 +1635,8 @@ void SceneRenderer::buildGraph(bool selection, bool hasTransparent) {
     n.push_back({"light_clusters", true, {"cull_late"}, {write("clusters", S::UnorderedAccess), modify("gpu_stats", S::UnorderedAccess)}});
     n.push_back({"ambient_occlusion", ao, {"depth_late"}, {read("depth", S::ShaderResource), write("ao_raw", S::UnorderedAccess)}});
     n.push_back({"occlusion_blur", ao, {"ambient_occlusion"}, {read("depth", S::ShaderResource), read("ao_raw", S::ShaderResource), write("ao", S::UnorderedAccess)}});
-    n.push_back({"lighting", true, {"shadows", "local_shadows", "light_clusters", "occlusion_blur", "bounce_light"}, {read("bounce_light", S::ShaderResource), read("draw_args", S::IndirectArgument), read("visible_list", S::ShaderResource), read("depth", S::DepthStencilRead), read("shadow_map", S::ShaderResource), read("shadow_atlas", S::ShaderResource), read("ao", S::ShaderResource), read("clusters", S::ShaderResource), write("hdr_color", S::RenderTarget)}});
-    n.push_back({"transparent", hasTransparent, {"lighting"}, {read("bounce_light", S::ShaderResource), read("depth", S::DepthStencilRead), read("shadow_map", S::ShaderResource), read("shadow_atlas", S::ShaderResource), read("clusters", S::ShaderResource), modify("hdr_color", S::RenderTarget)}});
+    n.push_back({"lighting", true, {"shadows", "local_shadows", "light_clusters", "occlusion_blur", "bounce_light"}, {read("history", S::ShaderResource), read("bounce_light", S::ShaderResource), read("draw_args", S::IndirectArgument), read("visible_list", S::ShaderResource), read("depth", S::DepthStencilRead), read("shadow_map", S::ShaderResource), read("shadow_atlas", S::ShaderResource), read("ao", S::ShaderResource), read("clusters", S::ShaderResource), write("hdr_color", S::RenderTarget)}});
+    n.push_back({"transparent", hasTransparent, {"lighting"}, {read("history", S::ShaderResource), read("bounce_light", S::ShaderResource), read("depth", S::DepthStencilRead), read("shadow_map", S::ShaderResource), read("shadow_atlas", S::ShaderResource), read("clusters", S::ShaderResource), modify("hdr_color", S::RenderTarget)}});
     const char* const picture = temporal_ ? "resolved" : "hdr_color";
     n.push_back({"velocity", temporal_ && !movers_.empty(), {"lighting"}, {read("draw_args", S::IndirectArgument), read("visible_list", S::ShaderResource), read("depth", S::DepthStencilRead), write("velocity", S::RenderTarget)}});
     n.push_back({"temporal", temporal_, {"transparent", "velocity"}, {read("hdr_color", S::ShaderResource), read("depth", S::ShaderResource), read("velocity", S::ShaderResource), read("history", S::ShaderResource), write("resolved", S::UnorderedAccess)}});
@@ -1857,7 +1857,7 @@ void SceneRenderer::render(VkCommandBuffer cmd, World& world, const RenderView& 
     executors_["ambient_occlusion"] = [&](VkCommandBuffer) { occlusionPass(0, AoRaw); };
     executors_["occlusion_blur"] = [&](VkCommandBuffer) { occlusionPass(1, Ao); };
     const auto bindLightingInputs = [&] {
-        pushImages(cmd, false, {{0, images_[Shadow].view, depthRead, shadowSampler_}, {1, images_[Ao].view, readOnly, linearClamp_}, {2, images_[Depth].view, depthRead, nearestClamp_}, {3, images_[ShadowAtlas].view, depthRead, shadowSampler_}, {5, images_[BounceVolume].view, readOnly, linearClamp_}});
+        pushImages(cmd, false, {{0, images_[Shadow].view, depthRead, shadowSampler_}, {1, images_[Ao].view, readOnly, linearClamp_}, {2, images_[Depth].view, depthRead, nearestClamp_}, {3, images_[ShadowAtlas].view, depthRead, shadowSampler_}, {5, images_[BounceVolume].view, readOnly, linearClamp_}, {6, images_[History].view, readOnly, linearClamp_}});
     };
     executors_["lighting"] = [&](VkCommandBuffer) {
         if (vk_->pipelineStatistics) vkCmdBeginQuery(cmd, frame.pixelQuery, 0, 0);

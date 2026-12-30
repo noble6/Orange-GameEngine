@@ -83,7 +83,7 @@ layout(set = 0, binding = 0, std140) uniform Globals {
     vec4 target;                   // output size, 1 / size
     mat4 bounceInverse;            // From the sun view back to the world.
     vec4 bounceGrid;               // corner, cell size
-    vec4 bounceParams;             // strength, 1 if ready, area of one sample
+    vec4 bounceParams;             // strength, 1 if ready, area of one sample, 1 with screen reflections
     uvec4 counts;                  // instances, lights, meshes, debug mode
 } g;
 

@@ -225,6 +225,7 @@ void Editor::drawAssets() {
             }
             if (ImGui::BeginPopupContextItem("context")) {
                 selectedAsset_ = name;
+                if (type == AssetType::Prefab && ImGui::MenuItem("Edit prefab")) guarded([this, name = path.lexically_relative(project_.root).generic_string()] { openScene(name); });
                 if (ImGui::MenuItem(folder ? "Open" : (type == AssetType::Prefab || type == AssetType::Model ? "Add to scene" : "Open"))) openAsset(path);
                 if (ImGui::MenuItem("Rename")) {
                     dialog_ = Dialog::Rename;

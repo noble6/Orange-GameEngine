@@ -7,6 +7,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <random>
 
 #include "engine/core/Log.h"
@@ -55,6 +56,96 @@ Entity box(Scene& s, const Vec3& position, const Vec3& scale, bool dynamic) {
     if (dynamic) s.add<RigidBody>(e);
     s.markDirty(e);
     return e;
+}
+
+void testPrefabs() {
+    TempFolder folder("prefabs");
+    folder.write("wheel.prefab", R"({"entities":[{"id":"a1","name":"Wheel","components":{"Collider":{"shape":"Sphere"}}},{"id":"a2","name":"Hub","parent":"a1","components":{}}]})");
+    folder.write("cart.prefab", R"({"entities":[{"id":"b1","name":"Cart","components":{"RigidBody":{"mass":5}}},{"id":"b2","name":"Bed","parent":"b1","components":{"Light":{"intensity":3,"range":4}}},
+        {"id":"b3","name":"Lamp","parent":"b2","components":{}},{"id":"b4","prefab":"wheel.prefab","parent":"b1","changes":{"a1":{"name":"Front wheel","components":{"Transform":{"position":[1,0,0],"rotation":[0,0,0,1]}}}}}]})");
+    World w;
+    w.assets.setRoot(folder.path);
+    Scene& s = w.scene;
+    const Vec3 at{7, 0, 0};
+    const Entity cart = w.instantiate("cart.prefab", &at, nullptr, true);
+    const Entity other = w.instantiate("cart.prefab", nullptr, nullptr, true);
+    CHECK(s.valid(cart) && s.valid(other) && s.entityCount() == 10);
+    const auto child = [&](Entity top, const char* name) {
+        std::vector<Entity> stack{top};
+        while (!stack.empty()) {
+            const Entity e = stack.back();
+            stack.pop_back();
+            if (s.info(e).name == name) return e;
+            for (const Entity c : s.transform(e).children) stack.push_back(c);
+        }
+        return kNoEntity;
+    };
+    CHECK(s.valid(child(cart, "Front wheel")) && s.valid(child(cart, "Hub")));
+    // Change a field, remove a part, add a part and move one.
+    s.get<Light>(child(cart, "Bed"))->intensity = 9;
+    s.destroy(child(cart, "Hub"));
+    const Entity flag = s.create("Flag", child(cart, "Bed"));
+    s.setParent(child(cart, "Lamp"), cart, false);
+    s.updateTransforms();
+    const Json before = s.save();
+    const fs::path file = folder.path / "test.scene";
+    CHECK(s.saveFile(file.string()));
+    std::ifstream in(file);
+    const Json packed = Json::parse(in);
+    CHECK(packed["entities"].size() == 3);  // Two instances and the flag.
+    CHECK(packed["entities"][0].dump().size() < 700);
+    CHECK(packed["entities"][2].contains("changes") || packed["entities"][1].contains("changes"));
+    CHECK(s.valid(flag) && s.loadFile(file.string()));
+    const auto byId = [](const Json& scene) {
+        std::map<std::string, Json> out;
+        for (const Json& e : scene["entities"]) out[e["id"].get<std::string>()] = e;
+        return out;
+    };
+    CHECK(byId(s.save()) == byId(before));
+
+    // An edit of the prefab reaches both, except where an instance has its own value.
+    folder.write("cart.prefab", R"({"entities":[{"id":"b1","name":"Cart","components":{"RigidBody":{"mass":8}}},{"id":"b2","name":"Bed","parent":"b1","components":{"Light":{"intensity":4,"range":6}}},
+        {"id":"b3","name":"Lamp","parent":"b2","components":{}},{"id":"b4","prefab":"wheel.prefab","parent":"b1","changes":{"a1":{"name":"Front wheel"}}},{"id":"b5","name":"Horn","parent":"b1","components":{}}]})");
+    w.clearPrefabCache();
+    CHECK(s.loadFile(file.string()));
+    int carts = 0;
+    for (const Entity e : std::vector<Entity>(s.roots())) {
+        if (s.info(e).prefab.empty()) continue;
+        ++carts;
+        const bool edited = s.transform(e).position.x == 7;
+        CHECK(s.get<RigidBody>(e)->mass == 8);
+        CHECK(s.get<Light>(child(e, "Bed"))->intensity == (edited ? 9.0f : 4.0f));
+        CHECK(s.get<Light>(child(e, "Bed"))->range == 6);
+        CHECK(s.valid(child(e, "Horn")));
+        CHECK(s.valid(child(e, "Hub")) != edited);
+        CHECK(s.transform(child(e, "Lamp")).parent == (edited ? e : child(e, "Bed")));
+        CHECK(s.valid(child(e, "Flag")) == edited);
+        // A copy is linked too, and has the ids that loading gives it.
+        const Entity copy = s.duplicate(e);
+        CHECK(s.info(copy).prefab == "cart.prefab" && s.info(child(copy, "Horn")).uuid == prefabId(s.info(copy).uuid, 0xb5));
+        s.destroy(copy);
+        // A part copied on its own is not.
+        const Entity part = s.duplicate(child(e, "Horn"));
+        CHECK(s.info(part).source == 0);
+        s.destroy(part);
+    }
+    CHECK(carts == 2);
+
+    // Without its prefab an instance is empty, but saving keeps all of it.
+    CHECK(s.saveFile(file.string()));
+    std::ifstream full(file);
+    const Json kept = Json::parse(full);
+    fs::rename(folder.path / "cart.prefab", folder.path / "away.prefab");
+    w.clearPrefabCache();
+    CHECK(s.loadFile(file.string()) && s.saveFile(file.string()));
+    std::ifstream again(file);
+    CHECK(byId(Json::parse(again)) == byId(kept));
+    fs::rename(folder.path / "away.prefab", folder.path / "cart.prefab");
+
+    // A prefab inside itself is an error, not an endless loop.
+    folder.write("wheel.prefab", R"({"entities":[{"id":"a1","name":"Wheel","components":{}},{"id":"a2","prefab":"cart.prefab","parent":"a1"}]})");
+    w.clearPrefabCache();
+    CHECK(s.loadFile(file.string()));
 }
 
 void testScene() {
@@ -544,7 +635,7 @@ void testFrameRate() {
     CHECK(a.first == b.first && std::memcmp(&a.second, &b.second, sizeof(Vec3)) == 0);
 }
 
-const std::pair<const char*, void (*)()> kTests[] = {{"scene", testScene}, {"serialization", testSerialization}, {"physics", testPhysics}, {"characters", testCharacters}, {"mesh_colliders", testMeshColliders}, {"animation", testAnimation}, {"joints", testJoints}, {"scripts", testScripts}, {"assets", testAssets}, {"textures", testTextures},
+const std::pair<const char*, void (*)()> kTests[] = {{"scene", testScene}, {"prefabs", testPrefabs}, {"serialization", testSerialization}, {"physics", testPhysics}, {"characters", testCharacters}, {"mesh_colliders", testMeshColliders}, {"animation", testAnimation}, {"joints", testJoints}, {"scripts", testScripts}, {"assets", testAssets}, {"textures", testTextures},
                                                      {"render_graph", testRenderGraph}, {"audit", testAudit}, {"determinism", testDeterminism}, {"frame_rate", testFrameRate}};
 
 }  // namespace

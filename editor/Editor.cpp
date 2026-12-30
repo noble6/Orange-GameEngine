@@ -210,6 +210,7 @@ void Editor::newScene() {
 
 bool Editor::openScene(const std::string& name) {
     if (playing()) stop();
+    if (world_.prefabsChanged()) world_.clearPrefabCache();
     if (!world_.scene.loadFile(world_.assets.resolve(name).string())) return false;
     scenePath_ = name;
     audited_ = false;
@@ -245,7 +246,9 @@ bool Editor::saveScene(const std::string& name) {
     scenePath_ = name;
     savedAt_ = undo_.size();
     ORANGE_INFO("Saved %s", name.c_str());
-    if (project_.startScene.empty()) {
+    if (assetType(name) == AssetType::Prefab) {
+        world_.clearPrefabCache();
+    } else if (project_.startScene.empty()) {
         project_.startScene = name;
         project_.save();
     }
@@ -396,6 +399,9 @@ void Editor::apply(const Change& change, bool forward) {
         if (e == kNoEntity) continue;
         // Destroying takes children along, so move out the ones that stay.
         for (const Entity c : std::vector<Entity>(s.transform(e).children)) {
+            // Members that a newer version of the prefab brought go along with their instance.
+            const Entity top = s.info(c).source != 0 ? s.instanceOf(c) : kNoEntity;
+            if (top != kNoEntity && doomed.count(s.info(top).uuid) != 0) continue;
             if (doomed.count(s.info(c).uuid) == 0) s.setParent(c, kNoEntity, false);
         }
         s.destroy(e);
@@ -609,8 +615,8 @@ void Editor::instantiateAsset(const std::string& path, const Vec3* position, Ent
     const AssetType type = assetType(path);
     Entity e = kNoEntity;
     if (type == AssetType::Prefab) {
-        world_.clearPrefabCache();
-        e = world_.instantiate(path, position);
+        refreshPrefabs();
+        e = world_.instantiate(path, position, nullptr, true);
     } else if (type == AssetType::Model) {
         const Json prefab = world_.assets.importModel(path);
         if (!prefab.is_null()) e = s.loadSubtree(prefab);
@@ -632,19 +638,6 @@ void Editor::instantiateAsset(const std::string& path, const Vec3* position, Ent
     if (s.valid(parent)) s.setParent(e, parent, false);
     record("Add " + s.info(e).name, {}, {e});
     select(e);
-}
-
-void Editor::savePrefab(Entity e) {
-    if (!world_.scene.valid(e)) return;
-    std::string stem = world_.scene.info(e).name;
-    for (char& c : stem) c = std::isalnum(static_cast<unsigned char>(c)) != 0 ? static_cast<char>(std::tolower(c)) : '_';
-    std::error_code ec;
-    fs::create_directories(project_.root / "prefabs", ec);
-    const std::string file = uniqueName(project_.root / "prefabs", stem, ".prefab");
-    std::ofstream out(project_.root / "prefabs" / file);
-    out << world_.scene.saveSubtree(e).dump(1) << '\n';
-    if (out.flush()) ORANGE_INFO("Saved prefabs/%s", file.c_str());
-    else ORANGE_ERROR("Cannot write prefabs/%s", file.c_str());
 }
 
 // ---- Actions, menus, dialogs --------------------------------------------------------------------------
@@ -731,6 +724,14 @@ void Editor::buildActions() {
     add("Edit", "Select all", "", ctrl | ImGuiKey_A, [this] { selection_ = world_.scene.pool<Info>().entities(); }, {}, true);
     add("Edit", "Deselect", "", 0, [this] { selection_.clear(); }, any);
     add("Edit", "Save selection as prefab", ICON_FA_CUBES, 0, [this] { savePrefab(primary()); }, any, true);
+    const auto linked = [this] { return !playing() && world_.scene.instanceOf(primary()) != kNoEntity; };
+    add("Edit", "Open prefab", ICON_FA_PEN_TO_SQUARE, 0, [this] {
+        const std::string file = world_.scene.info(world_.scene.instanceOf(primary())).prefab;
+        guarded([this, file] { openScene(file); });
+    }, linked);
+    add("Edit", "Apply to prefab", ICON_FA_FLOPPY_DISK, 0, [this] { applyInstance(primary()); }, linked);
+    add("Edit", "Revert to prefab", ICON_FA_ROTATE_LEFT, 0, [this] { revertInstance(primary()); }, linked);
+    add("Edit", "Unlink from prefab", ICON_FA_LINK_SLASH, 0, [this] { unlinkInstance(primary()); }, linked);
 
     add("Create", "Empty entity", ICON_FA_CIRCLE_DOT, ctrl | shift | ImGuiKey_N, [this] { createEntity("Entity", {}); });
     add("Create", "Empty child", "", 0, [this] { createEntity("Entity", {}, true); }, any);
@@ -1423,6 +1424,7 @@ RenderView Editor::frame(float dt) {
         pollTimer_ = 0;
         world_.assets.pollChanges();
         if (playing()) world_.scripts.reloadChanged();
+        else if (world_.prefabsChanged()) refreshPrefabs();
         pollShaders();
     }
     recordHistory();

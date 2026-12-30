@@ -36,6 +36,7 @@ target_compile_options(orange_thirdparty PRIVATE -w)
 add_library(orange_engine STATIC
     engine/core/Log.cpp
     engine/scene/Scene.cpp
+    engine/scene/Prefab.cpp
     engine/assets/AssetLibrary.cpp
     engine/assets/Primitives.cpp
     engine/anim/Animation.cpp

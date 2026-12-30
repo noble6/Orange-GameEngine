@@ -55,6 +55,11 @@ SceneAudit auditScene(Scene& scene, AssetLibrary& assets) {
     for (std::size_t i = 0; i < scene.pool<Script>().size(); ++i) require("script", scene.pool<Script>().data()[i].file, scene.pool<Script>().entities()[i]);
     for (std::size_t i = 0; i < scene.pool<AudioSource>().size(); ++i) require("sound", scene.pool<AudioSource>().data()[i].clip, scene.pool<AudioSource>().entities()[i]);
     for (std::size_t i = 0; i < scene.pool<Animator>().size(); ++i) require("rig", scene.pool<Animator>().data()[i].rig, scene.pool<Animator>().entities()[i]);
+    for (std::size_t i = 0; i < scene.pool<Info>().size(); ++i) {
+        const Info& info = scene.pool<Info>().data()[i];
+        const std::string file = info.packed && info.packed->contains("prefab") ? (*info.packed)["prefab"].get<std::string>() : info.prefab;
+        if (!file.empty()) require("prefab", file, scene.pool<Info>().entities()[i]);
+    }
     for (auto& [key, users] : lost) {
         Finding& f = add(Finding::Error, "missing-file", "Missing " + key.first + ": " + key.second, "Used by " + number(static_cast<double>(users.size())) + " entities. Restore the file or pick another one.");
         f.entities = std::move(users);

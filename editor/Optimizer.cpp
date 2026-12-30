@@ -56,6 +56,7 @@ void Editor::buildExperiments() {
         {"Detail error 2 px", "Simplified meshes a little earlier", 1, [](R& r) { r.lodPixelError = 2; }, [](const R& r) { return r.lodPixelError < 2; }},
         {"Shadow map 1024", "Softer sun shadow edges", 2, [](R& r) { r.shadowResolution = 1024; }, [](const R& r) { return r.shadows && r.shadowResolution > 1024; }},
         {"Bloom", "Glow around bright things", 3, [](R& r) { r.bloom = false; }, [](const R& r) { return r.bloom; }},
+        {"Screen reflections", "Smooth surfaces mirror what is on screen", 3, [](R& r) { r.reflections = false; }, [](const R& r) { return r.antialiasing && r.temporal && r.reflections; }},
         {"Local light shadows", "Shadows of point and spot lights", 4, [](R& r) { r.localShadows = false; }, [](const R& r) { return r.shadows && r.localShadows; }},
         {"Ambient occlusion", "Soft shading in corners", 5, [](R& r) { r.ambientOcclusion = false; }, [](const R& r) { return r.ambientOcclusion; }},
         {"Bounce light", "Light that surfaces pass on, and darker interiors", 6, [](R& r) { r.bounceLight = false; }, [](const R& r) { return r.bounceLight; }},

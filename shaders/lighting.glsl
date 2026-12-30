@@ -135,6 +135,62 @@ Surface evaluateSurface(Material m, vec3 world, vec3 normal, vec2 uv) {
 #include "bounce.glsl"
 layout(set = 1, binding = 5) uniform sampler3D bounceVolume;
 
+layout(set = 1, binding = 6) uniform sampler2D lastPicture;
+#ifndef SCENE_DEPTH
+layout(set = 1, binding = 2) uniform sampler2D sceneDepth;
+#endif
+
+// Follows a mirrored ray through the depth of this frame and takes the color from the last one. That needs no
+// extra targets, and only surfaces smooth enough to show it pay. The last value tells how far to trust the hit.
+vec4 screenReflection(vec3 world, vec3 n, vec3 r, vec2 frag, float rough) {
+    float near = g.lod.z;
+    float away = distance(world, g.eye.xyz);
+    vec3 from = world + n * (0.01 + away * 0.002);
+    vec4 a = g.viewProj * vec4(from, 1), b = g.viewProj * vec4(r, 0);
+    // Stop before the ray passes the camera, and where it leaves the screen.
+    float reach = 60;
+    if (b.w < 0) reach = min(reach, (a.w - near) / -b.w * 0.95);
+    if (reach <= 0) return vec4(0);
+    vec3 p0 = a.xyz / a.w, p1 = (a + b * reach).xyz / (a.w + b.w * reach);
+    vec3 along = p1 - p0;
+    vec2 room = (sign(along.xy) - p0.xy) / (abs(along.xy) + 1e-6) * sign(along.xy);
+    float end = min(1, min(room.x, room.y));
+    const int STEPS = 16;
+    vec2 seed = frag + g.jitter.xy * g.viewport.xy * 61;
+    float t = 0, last = 0, noise = fract(52.9829189 * fract(dot(seed, vec2(0.06711056, 0.00583715))));
+    for (int i = 0; i < STEPS; ++i) {
+        t = end * pow((float(i) + 0.3 + 0.7 * noise) / STEPS, 1.4);
+        vec3 p = p0 + along * t;
+        float d = textureLod(sceneDepth, vec2(p.x, -p.y) * 0.5 + 0.5, 0).r;
+        if (d > p.z) {
+            for (int k = 0; k < 4; ++k) {
+                float mid = (last + t) * 0.5;
+                p = p0 + along * mid;
+                if (textureLod(sceneDepth, vec2(p.x, -p.y) * 0.5 + 0.5, 0).r > p.z) t = mid;
+                else last = mid;
+            }
+            p = p0 + along * t;
+            vec2 uv = vec2(p.x, -p.y) * 0.5 + 0.5;
+            d = textureLod(sceneDepth, uv, 0).r;
+            float behind = near / p.z - near / d;  // Meters between the ray and what is seen there.
+            if (behind > 0.25 + near / d * 0.03) {
+                last = t;  // Went behind something. It may come out again.
+                continue;
+            }
+            vec4 hit = g.invViewProj * vec4(p.xy, d, 1);
+            vec4 before = g.previousViewProj * vec4(hit.xyz / hit.w, 1);
+            vec2 old = vec2(before.x, -before.y) / before.w * 0.5 + 0.5;
+            vec2 edge = min(min(uv, old), 1 - max(uv, old));
+            float trust = clamp(min(edge.x, edge.y) * 12, 0, 1) * (1 - smoothstep(0.25, 0.4, rough));
+            if (trust <= 0) return vec4(0);
+            vec3 c = textureLod(lastPicture, old, 0).rgb;
+            return vec4(c / max(1 - max(c.r, max(c.g, c.b)), 0.02), trust);
+        }
+        last = t;
+    }
+    return vec4(0);
+}
+
 // How much the probes count here. Fades to 0 where the grid ends.
 float probeWeight(vec3 world) {
     if (g.bounceParams.y == 0) return 0;
@@ -191,11 +247,18 @@ vec3 shade(Surface s, vec3 geometric, vec3 world, vec2 frag, float ao, out uint 
         mirror *= mix(1, clamp(dot(along, weight) / max(dot(rough, weight), 1e-4), 0, 1), near);
         rough = mix(rough, along, near);
     }
-    mirror = mix(mirror, rough, s.roughness * (2 - s.roughness));
     float nv = max(dot(n, v), 0);
     vec4 k = s.roughness * vec4(-1, -0.0275, -0.572, 0.022) + vec4(1, 0.0425, 1.04, -0.04);
     float a004 = min(k.x * k.x, exp2(-9.28 * nv)) * k.x + k.y;
     vec2 ab = vec2(-1.04, 1.04) * a004 + k.zw;
+    mirror = mix(mirror, rough, s.roughness * (2 - s.roughness));
+    if (g.bounceParams.w > 0 && s.roughness < 0.38) {
+        vec3 part = f0 * ab.x + ab.y;
+        if (max(part.r, max(part.g, part.b)) > 0.05) {
+            vec4 hit = screenReflection(world, normalize(geometric), r, frag, s.roughness);
+            mirror = mix(mirror, hit.rgb, hit.a);
+        }
+    }
     float specOcclusion = clamp(pow(nv + occlusion, exp2(-16 * s.roughness - 1)) - 1 + occlusion, 0, 1);
     color += diffuse * irradiance * occlusion + mirror * (f0 * ab.x + ab.y) * specOcclusion;
     return color;

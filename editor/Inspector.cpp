@@ -130,6 +130,8 @@ struct FieldEditor {
     AssetLibrary& assets;
     std::string rig;  // Whose clips or bones to offer.
     bool changed = false;
+    const Json* overridden = nullptr;  // Fields that differ from the prefab.
+    std::string revert;                // Picked from the menu of such a field.
     static bool nameField(const char* id, std::string& value, const std::vector<std::string>& names) {
         bool picked = false;
         if (ImGui::BeginCombo(id, value.empty() ? "None" : value.c_str(), ImGuiComboFlags_HeightLarge)) {
@@ -143,7 +145,25 @@ struct FieldEditor {
         }
         return picked;
     }
-    void begin(const char* n, const FieldInfo& f) { row(pretty(n).c_str(), f.tip); }
+    void begin(const char* n, const FieldInfo& f) {
+        const bool own = overridden != nullptr && overridden->is_object() && overridden->contains(n);
+        if (!own) {
+            row(pretty(n).c_str(), f.tip);
+            return;
+        }
+        const ImVec2 at = ImGui::GetCursorScreenPos();
+        ImGui::GetWindowDrawList()->AddRectFilled(ImVec2(at.x - 6, at.y + 2), ImVec2(at.x - 3, at.y + ImGui::GetFrameHeight() - 2), kAccent);
+        const float width = ImGui::GetContentRegionAvail().x;
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted(pretty(n).c_str());
+        ImGui::SetItemTooltip("%s%sDiffers from the prefab. Right click to revert.", f.tip != nullptr ? f.tip : "", f.tip != nullptr ? "\n" : "");
+        if (ImGui::BeginPopupContextItem(n)) {
+            if (ImGui::MenuItem("Revert to prefab")) revert = n;
+            ImGui::EndPopup();
+        }
+        ImGui::SameLine(std::max(width * 0.37f, 96.0f));
+        ImGui::SetNextItemWidth(-1);
+    }
     static std::string id(const char* n) { return std::string("##") + n; }
 
     void field(const char* n, bool& v, const FieldInfo& f = {}) {
@@ -227,18 +247,21 @@ void Editor::drawHierarchyNode(Entity e) {
     if (selected(e)) flags |= ImGuiTreeNodeFlags_Selected;
     if (scrollTo_ != kNoEntity && scrollTo_ != e && s.valid(scrollTo_) && s.isAncestor(e, scrollTo_)) ImGui::SetNextItemOpen(true);
     const bool active = s.activeInHierarchy(e);
-    if (!active) ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetColorU32(ImGuiCol_TextDisabled));
+    const bool top = !info.prefab.empty() && info.source == 0;
+    const bool colored = !active || top || info.source != 0;
+    if (colored) ImGui::PushStyleColor(ImGuiCol_Text, !active ? ImGui::GetColorU32(ImGuiCol_TextDisabled) : (info.packed ? IM_COL32(255, 104, 88, 255) : IM_COL32(130, 190, 255, 255)));
     const char* icon = ICON_FA_CIRCLE_DOT;
     int kinds = 0;
     forEachType(OptionalComponents{}, [&]<class T>() {
         if (s.get<T>(e) != nullptr && (kinds++ == 0 || std::is_same_v<T, Camera> || std::is_same_v<T, CharacterController>)) icon = componentIcon(T::kName);
     });
     if (kinds == 0 && !children.empty()) icon = ICON_FA_FOLDER;
+    if (top) icon = ICON_FA_CUBES;
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(4, 2));
     const bool rename = renaming_ == e;
     const bool open = ImGui::TreeNodeEx("##node", flags, "%s  %s", icon, rename ? "" : info.name.c_str());
     ImGui::PopStyleVar();
-    if (!active) ImGui::PopStyleColor();
+    if (colored) ImGui::PopStyleColor();
     const ImVec2 rowMin = ImGui::GetItemRectMin();
     const ImVec2 rowMax = ImGui::GetItemRectMax();
     if (scrollTo_ == e) {
@@ -267,6 +290,12 @@ void Editor::drawHierarchyNode(Entity e) {
         if (!selected(e)) select(e);
         for (const char* name : {"Rename", "Duplicate", "Copy", "Delete", "Group", "Empty child", "Frame selection", "Save selection as prefab"}) {
             if (ImGui::MenuItem(name)) deferred_.push_back([this, name] { runAction(name); });
+        }
+        if (s.instanceOf(e) != kNoEntity) {
+            ImGui::Separator();
+            for (const char* name : {"Open prefab", "Apply to prefab", "Revert to prefab", "Unlink from prefab"}) {
+                if (ImGui::MenuItem(name)) deferred_.push_back([this, name] { runAction(name); });
+            }
         }
         ImGui::EndPopup();
     }
@@ -487,12 +516,61 @@ void Editor::drawInspector() {
     ImGui::SameLine();
     ImGui::SetNextItemWidth(-1);
     if (ImGui::InputText("##name", &s.info(e).name)) beginEdit("Rename");
+    // Everything below knows what the prefab says, to mark what this instance changed.
+    const Entity instance = s.instanceOf(e);
+    const Json* original = prefabVersion(e);
+    const Json changes = original != nullptr ? entityChanges(s.saveEntity(e), *original, e == instance) : Json::object();
+    const auto changesOf = [&](const char* component) -> const Json* {
+        const auto parts = changes.find("components");
+        if (parts == changes.end()) return nullptr;
+        const auto it = parts->find(component);
+        return it != parts->end() ? &*it : nullptr;
+    };
+    const auto revertField = [&](const char* component, const std::string& field) {
+        if (field.empty() || original == nullptr) return;
+        const Json& parts = (*original)["components"];
+        const Json value = parts.contains(component) && parts[component].contains(field) ? parts[component][field] : Json();
+        if (value.is_null()) return;
+        deferred_.push_back([this, e, name = std::string(component), field, value] {
+            if (!world_.scene.valid(e)) return;
+            updateEdit();
+            const Snapshot before = capture({e});
+            Json j = world_.scene.saveEntity(e);
+            j["components"][name][field] = value;
+            world_.scene.applyEntity(e, j);
+            record("Revert field", before, {});
+        });
+    };
+    if (instance != kNoEntity) {
+        ImGui::PushStyleColor(ImGuiCol_ChildBg, IM_COL32(94, 170, 255, 26));
+        if (ImGui::BeginChild("prefab", ImVec2(0, 0), ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_AlwaysUseWindowPadding)) {
+            ImGui::Text(ICON_FA_CUBES "  %s", s.info(instance).prefab.c_str());
+            if (original == nullptr) ImGui::TextDisabled("%s", e == instance ? "The file is missing" : "Added to this instance");
+            const float width = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x * 3) / 4;
+            const std::pair<const char*, const char*> buttons[] = {{"Open", "Open prefab"}, {"Apply", "Apply to prefab"}, {"Revert", "Revert to prefab"}, {"Unlink", "Unlink from prefab"}};
+            const char* tips[] = {"Edit the prefab itself", "Write the changes of this instance to the prefab, all other instances follow", "Drop the changes of this instance", "Make these normal entities"};
+            for (int i = 0; i < 4; ++i) {
+                if (i > 0) ImGui::SameLine();
+                if (ImGui::Button(buttons[i].first, ImVec2(width, 0))) deferred_.push_back([this, action = buttons[i].second] { runAction(action); });
+                ImGui::SetItemTooltip("%s", tips[i]);
+            }
+        }
+        ImGui::EndChild();
+        ImGui::PopStyleColor();
+    }
     if (selection_.size() > 1) ImGui::TextDisabled("%zu selected, editing the last one", selection_.size());
     ImGui::Spacing();
 
     if (ImGui::CollapsingHeader(ICON_FA_UP_DOWN_LEFT_RIGHT "  Transform", ImGuiTreeNodeFlags_DefaultOpen)) {
         FieldEditor f{world_.assets};
+        Json moved = changesOf("Transform") != nullptr ? *changesOf("Transform") : Json::object();
+        if (e == instance) {
+            moved.erase("position");  // Always its own.
+            moved.erase("rotation");
+        }
+        f.overridden = &moved;
         s.transform(e).reflect(f);
+        revertField("Transform", f.revert);
         if (f.changed) {
             beginEdit("Transform");
             s.markDirty(e);
@@ -543,7 +621,9 @@ void Editor::drawInspector() {
                 if (const Animator* a = s.valid(parent) ? s.get<Animator>(parent) : nullptr) f.rig = a->rig;
                 else ImGui::TextColored(ImVec4(1, 0.77f, 0.3f, 1), "Needs a parent with an Animator");
             }
+            f.overridden = changesOf(T::kName);
             c->reflect(f);
+            revertField(T::kName, f.revert);
             if constexpr (std::is_same_v<T, Animator>) {
                 const Rig* rig = world_.assets.rig(c->rig);
                 if (rig != nullptr && c->current >= 0 && c->current < static_cast<int>(rig->clips.size())) {

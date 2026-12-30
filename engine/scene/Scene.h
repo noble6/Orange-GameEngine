@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "engine/scene/Components.h"
+#include "engine/scene/Prefab.h"
 
 namespace orange {
 
@@ -146,6 +147,9 @@ public:
     Entity duplicate(Entity e);
 
     Environment environment;
+    PrefabSource prefabs;  // Where saveFile and loadFile look prefabs up.
+    // The top of the prefab instance that an entity is part of, or no entity.
+    Entity instanceOf(Entity e);
     std::uint64_t structureVersion = 1;
 
 private:

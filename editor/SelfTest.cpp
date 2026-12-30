@@ -140,6 +140,78 @@ int Editor::selfTest() {
     const Vec3 at{0, 3, 0};
     instantiateAsset("prefabs/floor.prefab", &at);
     check(s.entityCount() == count + 1, "instantiate a prefab");
+
+    // Linked prefabs: a lamp post with a lamp, placed twice.
+    {
+        const Json start = s.save();
+        const std::size_t steps = undo_.size();
+        select(kNoEntity);
+        runAction("Cube");
+        const Entity post = primary();
+        s.info(post).name = "Post";
+        const Entity lamp = s.create("Lamp", post);
+        s.add<Light>(lamp).intensity = 5;
+        s.updateTransforms();
+        idleSnapshot_ = capture({post});
+        savePrefab(post);
+        const std::string file = s.info(post).prefab;
+        const std::uint64_t postId = s.info(post).uuid;
+        check(!file.empty() && s.info(lamp).source != 0 && s.instanceOf(lamp) == post, "saving a prefab links the selection");
+        check(prefabVersion(lamp) != nullptr && entityChanges(s.saveEntity(lamp), *prefabVersion(lamp), false).empty(), "a new instance has no changes");
+        const Vec3 there{5, 0, 0};
+        instantiateAsset(file, &there);
+        const std::uint64_t secondId = s.info(primary()).uuid;
+        const auto light = [&](std::uint64_t id) { return s.get<Light>(s.transform(s.findUuid(id)).children.at(0)); };
+        light(secondId)->range = 33;
+
+        // Changing the first one and applying it changes the second one, which keeps its own range.
+        light(postId)->intensity = 8;
+        const Entity bulb = s.create("Bulb", s.findUuid(postId));
+        const std::uint64_t bulbId = s.info(bulb).uuid;
+        check(applyInstance(s.findUuid(postId)), "apply to the prefab");
+        frames(2);
+        check(light(secondId)->intensity == 8 && light(secondId)->range == 33 && light(postId)->range != 33, "other instances follow");
+        check(s.transform(s.findUuid(secondId)).children.size() == 2 && s.findUuid(bulbId) != kNoEntity, "and get added parts");
+        check(s.transform(s.findUuid(secondId)).position.x == 5, "but stay where they are");
+
+        // An edit of the file from outside does the same.
+        Json changed;
+        std::ifstream(root / file) >> changed;
+        for (Json& e : changed["entities"]) {
+            if (e["name"] == "Lamp") e["components"]["Light"]["intensity"] = 12;
+        }
+        std::ofstream(root / file) << changed;
+        fs::last_write_time(root / file, fs::last_write_time(root / file) + std::chrono::seconds(2));
+        for (int i = 0; i < 200 && light(postId)->intensity != 12; ++i) {
+            pollTimer_ = 1;
+            frames(1);
+        }
+        check(light(postId)->intensity == 12 && light(secondId)->intensity == 12, "editing the file updates the scene");
+
+        const Json linked = s.save();
+        select(s.findUuid(secondId));
+        frames(2);
+        runAction("Revert to prefab");
+        check(light(secondId)->range != 33 && s.transform(s.findUuid(secondId)).position.x == 5, "revert drops the changes");
+        runAction("Undo");
+        check(s.save() == linked, "undo revert");
+        saveScene("scenes/linked.scene");
+        openScene("scenes/linked.scene");
+        check(s.save() == linked, "a scene with instances loads as it was saved");
+        select(s.findUuid(secondId));
+        runAction("Unlink from prefab");
+        check(s.instanceOf(s.findUuid(secondId)) == kNoEntity && s.info(s.transform(s.findUuid(secondId)).children[0]).source == 0, "unlink");
+
+        // The prefab opens like a scene, and saving it keeps it a prefab.
+        check(openScene(file) && s.entityCount() == 3, "open a prefab");
+        s.get<Light>(s.find("Lamp"))->intensity = 2;
+        check(saveScene(file) && openScene("scenes/linked.scene") && light(postId)->intensity == 2 && s.instanceOf(s.findUuid(postId)) != kNoEntity, "edit a prefab");
+        s.load(start);
+        undo_.resize(std::min(steps, undo_.size()));
+        redo_.clear();
+        scenePath_ = "scenes/main.scene";
+        select(s.roots().back());
+    }
     s.updateTransforms();
     frames(1);
     check(pick(Vec3{0, 50, 0}, Vec3{0, -1, 0}) == primary(), "picking finds the closest object");
@@ -336,6 +408,17 @@ int Editor::selfTest() {
         const auto left = lit.color(0.3, 0.4, 0.36, 0.5);
         std::printf("bounce light: back wall %.0f, was %.0f; next to the red wall %.0f %.0f %.0f\n", wall[1], dark[1], left[0], left[1], left[2]);
         check(dark[1] < 12 && wall[1] > 50, "light bounces into a room");
+        // A mirror for a floor shows the red wall above it, which the plain sky and the probes cannot.
+        std::ofstream(root / "materials" / "mirror.mat") << R"({"baseColor":[0.9,0.9,0.9,1],"roughness":0.02,"metallic":1})";
+        s.get<MeshRenderer>(s.find("Floor"))->material = "materials/mirror.mat";
+        s.pool<MeshRenderer>().touch();
+        frames(60);
+        const auto mirrored = shoot().color(0.31, 0.58, 0.36, 0.65);
+        app_.renderer.settings.reflections = false;
+        frames(60);
+        const auto without = shoot().color(0.31, 0.58, 0.36, 0.65);
+        std::printf("reflections: %.0f %.0f %.0f, without %.0f %.0f %.0f\n", mirrored[0], mirrored[1], mirrored[2], without[0], without[1], without[2]);
+        check(mirrored[0] - mirrored[1] > (without[0] - without[1]) + 10, "a mirror shows what is on screen");
         check(left[0] > left[1] * 1.1 && wall[0] < wall[1] * 1.15 + 20, "and carries the color of the walls");
         s.load(opened);
         camera.position = home;

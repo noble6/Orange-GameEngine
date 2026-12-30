@@ -16,6 +16,10 @@ struct Info {
     std::string name = "Entity";
     std::uint64_t uuid = 0;
     bool active = true;
+    // Link to a prefab, see Prefab.h.
+    std::string prefab;                  // On the top entity of an instance.
+    std::uint64_t source = 0;            // On the entities below it.
+    std::shared_ptr<const Json> packed;  // An instance whose prefab is missing, as it was in the file.
 };
 
 struct Transform {

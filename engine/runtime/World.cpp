@@ -1,5 +1,6 @@
 #include "engine/runtime/World.h"
 
+#include <algorithm>
 #include <fstream>
 
 #include "engine/core/CpuProfiler.h"
@@ -45,24 +46,96 @@ void World::stopPlay() {
     scene.seedUuids(0);
 }
 
-Entity World::instantiate(const std::string& name, const Vec3* position, const Quat* rotation) {
-    auto it = prefabs_.find(name);
-    if (it == prefabs_.end()) {
-        Json json;
-        const std::string ext = std::filesystem::path(name).extension().string();
-        if (ext == ".prefab") {
-            std::ifstream in(assets.resolve(name));
-            json = in ? Json::parse(in, nullptr, false) : Json();
-        } else {
-            json = assets.importModel(name);
-        }
-        if (!json.is_object()) {
-            ORANGE_ERROR("Cannot load prefab %s", name.c_str());
-            return kNoEntity;
-        }
-        it = prefabs_.emplace(name, std::move(json)).first;
+Json World::readPrefab(const std::string& file) {
+    if (std::find(loadingPrefabs_.begin(), loadingPrefabs_.end(), file) != loadingPrefabs_.end()) {
+        ORANGE_ERROR("%s contains itself", file.c_str());
+        return Json();
     }
-    const Entity e = scene.loadSubtree(it->second);
+    std::ifstream in(assets.resolve(file));
+    Json json = in ? Json::parse(in, nullptr, false) : Json();
+    if (!json.is_object() || !json.contains("entities") || !json["entities"].is_array() || json["entities"].empty()) return Json();
+    Json& list = json["entities"];
+    // Files written by hand may lack ids or name no parent.
+    for (std::size_t i = 0; i < list.size(); ++i) {
+        list[i]["id"] = list[i].contains("id") && list[i]["id"].is_string() ? Json(uuidToString(uuidFromString(list[i]["id"].get<std::string>()))) : Json(uuidToString(i + 1));
+        if (i > 0 && !list[i].contains("parent")) list[i]["parent"] = list[0]["id"];
+        if (i > 0 && list[i]["parent"].is_string()) list[i]["parent"] = uuidToString(uuidFromString(list[i]["parent"].get<std::string>()));
+    }
+    list[0].erase("parent");
+    loadingPrefabs_.push_back(file);
+    json = unpackPrefabs(json, scene.prefabs);
+    loadingPrefabs_.pop_back();
+    // A round trip fills in every field, so that instances can be compared with it.
+    Scene complete;
+    if (!complete.load(json)) return Json();
+    return Json{{"version", 1}, {"entities", complete.save()["entities"]}};
+}
+
+const Json* World::prefabEntities(const std::string& file) {
+    if (const auto it = sources_.find(file); it != sources_.end()) return it->second.is_null() ? nullptr : &it->second;
+    std::error_code ec;
+    const auto written = std::filesystem::last_write_time(assets.resolve(file), ec);
+    const bool loop = std::find(loadingPrefabs_.begin(), loadingPrefabs_.end(), file) != loadingPrefabs_.end();
+    Json result = readPrefab(file);
+    if (loop) return nullptr;  // The outer call still has to fill the entry.
+    if (result.is_null()) {
+        ORANGE_ERROR("Cannot load prefab %s", file.c_str());
+    } else {
+        for (Json& e : result["entities"]) {
+            e.erase("prefab");
+            e.erase("source");
+        }
+    }
+    sourceTimes_[file] = ec ? std::filesystem::file_time_type{} : written;
+    Json& kept = sources_[file] = std::move(result);
+    return kept.is_null() ? nullptr : &kept;
+}
+
+bool World::prefabsChanged() const {
+    for (const auto& [file, seen] : sourceTimes_) {
+        std::error_code ec;
+        const auto now = std::filesystem::last_write_time(assets.resolve(file), ec);
+        if ((ec ? std::filesystem::file_time_type{} : now) != seen) return true;
+    }
+    return false;
+}
+
+Entity World::instantiate(const std::string& name, const Vec3* position, const Quat* rotation, bool linked) {
+    const bool prefab = std::filesystem::path(name).extension() == ".prefab";
+    Entity e = kNoEntity;
+    if (linked && prefab) {
+        const Json* source = prefabEntities(name);
+        if (source == nullptr) return kNoEntity;
+        Json copy = *source;
+        for (std::size_t i = 0; i < copy["entities"].size(); ++i) {
+            Json& entity = copy["entities"][i];
+            if (i == 0) entity["prefab"] = name;
+            else entity["source"] = entity["id"];
+        }
+        e = scene.loadSubtree(copy);
+    } else {
+        auto it = prefabs_.find(name);
+        if (it == prefabs_.end()) {
+            Json json;
+            if (prefab) {
+                std::ifstream in(assets.resolve(name));
+                json = in ? Json::parse(in, nullptr, false) : Json();
+                if (json.is_object()) json = unpackPrefabs(json, scene.prefabs);
+            } else {
+                json = assets.importModel(name);
+            }
+            if (!json.is_object()) {
+                ORANGE_ERROR("Cannot load prefab %s", name.c_str());
+                return kNoEntity;
+            }
+            for (Json& entity : json["entities"]) {
+                entity.erase("prefab");
+                entity.erase("source");
+            }
+            it = prefabs_.emplace(name, std::move(json)).first;
+        }
+        e = scene.loadSubtree(it->second);
+    }
     if (e == kNoEntity) return e;
     Transform& t = scene.transform(e);
     if (position != nullptr) t.position = *position;

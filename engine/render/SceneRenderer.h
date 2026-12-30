@@ -21,6 +21,7 @@ struct RenderSettings {
     bool shadows = true;
     bool ambientOcclusion = true;
     bool bounceLight = true;       // Light that surfaces pass on to each other, from probes around the camera.
+    bool reflections = true;       // Smooth surfaces mirror what is on screen. Needs temporal.
     bool bloom = true;
     bool antialiasing = true;
     bool temporal = true;          // Smooth edges over several frames, and rebuild full resolution below render scale 1.
@@ -48,6 +49,7 @@ struct RenderSettings {
         v.field("localShadows", localShadows);
         v.field("ambientOcclusion", ambientOcclusion);
         v.field("bounceLight", bounceLight);
+        v.field("reflections", reflections);
         v.field("bloom", bloom);
         v.field("antialiasing", antialiasing);
         v.field("temporal", temporal);

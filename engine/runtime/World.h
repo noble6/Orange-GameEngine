@@ -28,7 +28,9 @@ class World {
 public:
     static constexpr float kTick = 1.0f / 60.0f;
 
-    World() : scripts(*this) {}
+    World() : scripts(*this) {
+        scene.prefabs = [this](const std::string& file) { return prefabEntities(file); };
+    }
 
     void startPlay(unsigned seed = 1234);
     void stopPlay();
@@ -40,10 +42,22 @@ public:
     float displayLag() const { return playing_ && !paused ? std::max(0.0f, kTick - accumulator_) : 0.0f; }
     bool activeCamera(CameraView& view);
 
-    Entity instantiate(const std::string& prefab, const Vec3* position = nullptr, const Quat* rotation = nullptr);
+    // A linked instance follows later edits of the prefab. Games spawn plain copies, which is faster.
+    Entity instantiate(const std::string& prefab, const Vec3* position = nullptr, const Quat* rotation = nullptr, bool linked = false);
+    // Every entity of a prefab with all of its fields, instances inside it included. Null if it cannot be read.
+    const Json* prefabEntities(const std::string& file);
+    // The same, but entities of instances inside it keep their links. Reads the file every time.
+    Json readPrefab(const std::string& file);
+    // True once a prefab that is in use was edited or removed. Then clearPrefabCache() makes room for the new one.
+    bool prefabsChanged() const;
+    const std::unordered_map<std::string, Json>& loadedPrefabs() const { return sources_; }
     void requestDestroy(Entity e) { destroyQueue_.push_back(e); }
     void requestScene(const std::string& path) { nextScene_ = path; }
-    void clearPrefabCache() { prefabs_.clear(); }
+    void clearPrefabCache() {
+        prefabs_.clear();
+        sources_.clear();
+        sourceTimes_.clear();
+    }
 
     Scene scene;
     AssetLibrary assets;
@@ -73,7 +87,10 @@ private:
     std::vector<Entity> interpolated_;
     std::vector<Entity> destroyQueue_;
     std::string nextScene_;
-    std::unordered_map<std::string, Json> prefabs_;
+    std::unordered_map<std::string, Json> prefabs_;  // To spawn from.
+    std::unordered_map<std::string, Json> sources_;  // To compare instances with. Null when missing.
+    std::unordered_map<std::string, std::filesystem::file_time_type> sourceTimes_;
+    std::vector<std::string> loadingPrefabs_;
     std::unordered_map<Entity, std::uint32_t> voices_;
 };
 

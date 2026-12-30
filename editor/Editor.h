@@ -133,7 +133,15 @@ private:
     void groupSelection();
     std::vector<Entity> selectionRoots();
     void instantiateAsset(const std::string& path, const Vec3* position, Entity parent = kNoEntity);
+
+    // Prefabs.cpp
     void savePrefab(Entity e);
+    void refreshPrefabs();
+    void linkInstance(Entity e, const std::string& file);
+    bool applyInstance(Entity e);
+    void revertInstance(Entity e);
+    void unlinkInstance(Entity e);
+    const Json* prefabVersion(Entity e);
     void reparent(Entity e, Entity parent, int position);
 
     // Viewport.cpp

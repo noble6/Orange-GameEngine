@@ -31,6 +31,7 @@ struct Options {
     bool cacheShadows = true;
     bool temporal = true;
     bool bounce = true;
+    bool reflections = true;
     float scale = 0;
     float dynamicMs = 0;
     bool audit = false;
@@ -55,6 +56,7 @@ void usage() {
         "  --benchmark        vsync off, print a timing report at the end\n"
         "  --fly              move the camera along a fixed path, for benchmarks that are not a still picture\n"
         "  --no-bounce        without bounced sunlight\n"
+        "  --no-reflections   without screen reflections\n"
         "  --no-temporal      old edge filter instead of temporal anti-aliasing\n"
         "  --dynamic=MS       lower the resolution as far as needed to stay under this GPU time\n"
         "  --scale=X          draw the scene at this fraction of the output size\n"
@@ -177,6 +179,7 @@ int main(int argc, char** argv) {
         else if (a == "--no-shadow-cache") o.cacheShadows = false;
         else if (a == "--no-temporal") o.temporal = false;
         else if (a == "--no-bounce") o.bounce = false;
+        else if (a == "--no-reflections") o.reflections = false;
         else if (const char* v10 = value("--dynamic=")) o.dynamicMs = static_cast<float>(std::atof(v10));
         else if (const char* v9 = value("--scale=")) o.scale = static_cast<float>(std::atof(v9));
         else if (a == "--no-vsync") o.vsync = false;
@@ -279,6 +282,7 @@ int main(int argc, char** argv) {
     app.renderer.settings.load(project.render);
     app.renderer.settings.loadEnvironment();
     app.renderer.settings.shadowCaching = o.cacheShadows;
+    if (!o.reflections) app.renderer.settings.reflections = false;
     if (!o.bounce) app.renderer.settings.bounceLight = false;
     if (!o.temporal) app.renderer.settings.temporal = false;
     if (o.dynamicMs > 0) {
