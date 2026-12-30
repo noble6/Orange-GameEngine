@@ -1,21 +1,43 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
 
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install Vulkan
+      - name: Install packages
         run: |
           sudo apt-get update
-          sudo apt-get install -y \
-            libvulkan-dev \
-            vulkan-tools \
-            vulkan-validationlayers-dev \
-            mesa-vulkan-drivers
+          sudo apt-get install -y --no-install-recommends \
+            ninja-build glslc libvulkan-dev libsdl2-dev \
+            vulkan-validationlayers mesa-vulkan-drivers
 
       - name: Configure
-        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DTPS_ENGINE_WARNINGS_AS_ERRORS=ON
 
       - name: Build
         run: cmake --build build
+
+      # The render tests run on lavapipe, a software Vulkan device, with the validation layers on.
+      - name: Test
+        run: ctest --test-dir build --output-on-failure --parallel 4
+        env:
+          SDL_AUDIODRIVER: dummy
+
+      - name: Package
+        run: cd build && cpack
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: orange-engine-linux
+          path: build/orange-engine-*.tar.gz

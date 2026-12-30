@@ -1,29 +1,31 @@
-# Engine Status - Version 2.1 (Dev)
+# Engine status, version 3.0
 
-## Specifications
-- **Target OS:** Linux (Arch Linux officially supported)
-- **Primary Graphics Backend:** Vulkan
-- **Runtime Status:** Functional (Vulkan with Swapchain)
-- **Memory/Barrier Model:** Render Graph Active with cross-frame tracking
+Linux and Vulkan 1.3. Developed on Arch based systems with RADV, tested in CI on Ubuntu 24.04 with lavapipe.
 
-## Features & Working State
-- **Project Configuration:** Builds with CMake on Linux; SDL2 required for windowed mode.
-- **Engine Loop:** Fixed-step simulation loop active at 60 Hz (Deterministic).
-- **Vulkan Presentation:** Swapchain, image acquisition, and presentation active via SDL2.
-- **Render Graph:** Dependency validation mapping, hazard checks, automatic barrier synthesis (intra-frame and cross-frame), and Graphviz visualization.
-- **Opt-in Optimizations:** Dynamic culling pre-pass, shadow casters gating, forward+/deferred dynamic switching correctly built within the graph.
-- **Vulkan Instrumentation:** Hardware validation layer toggle active `TPS_VK_VALIDATION`. GPU timing and profiling natively active in-engine.
-- **Control Interface:** Complete terminal-integrated test-bed active (W,A,S,D, SPACE, Q) for engine structural checks. Windowed output enabled when SDL2 is present.
-- **Gameplay System:** Structured wave spawning (up to 5 waves) with difficulty scaling, win/lose progression states, and deterministic random seeding (`TPS_RANDOM_SEED`) for reproducible benchmark runs.
+## Working
 
+| Area | State |
+| --- | --- |
+| Editor | Hierarchy, Inspector, Assets, Material, Environment, Console, Profiler, Render Graph, Optimizer, project hub, undo for every edit, play in editor, export |
+| Rendering | GPU culling, detail levels, clustered lights, sun and lamp shadows, ambient occlusion, bloom, fog, transparency, particles |
+| Animation | glTF skinning, clips, cross fades, attachments to bones |
+| Physics | Boxes, spheres, capsules, triangle meshes, joints, triggers, sleeping, character controller, rays |
+| Scripting | Lua 5.4 with hot reload |
+| Audio | Mixer with positions, WAV files and synthesized effects |
+| Assets | glTF, OBJ, PNG, JPEG, TGA, BC4, BC5 and BC7 compression |
+| Checks | Unit tests, render tests with validation layers, editor self test, scene checks, GPU budgets |
 
-## Pipeline Optimization Notes
-- **Render Pipeline Strategy:** Strict adherence to pixel-cost reduction. The engine defaults to conditional passes, eliminating full-screen clearing where unnecessary.
-- **Hardware Sync Constraints:** GPU timestamp resolution uses non-blocking query reads directly without inducing `VK_QUERY_RESULT_WAIT_BIT` CPU stalls. Any unresolved scope frames are deferred safely.
+## Not there yet
 
-## Future Horizons
-- Expanding multi-frame command tracking (In-Flight Buffering).
-- Vulkan dynamic Swapchain instantiating.
-- Full mesh optimization pipeline.
+* Windows and macOS builds
+* Node based material editor and visual scripting. Materials are parameter files, logic is Lua
+* Animation state machines, blend trees and inverse kinematics
+* Global illumination, reflections beyond the sky, ray tracing
+* Terrain sculpting and streaming of large worlds
+* Navigation meshes
+* Networking
+* Prefab instances are copies. Editing a prefab file does not change copies already placed
 
-*This engine is certified for real-world deterministic benchmarks.*
+## The original prototype
+
+`third_person_shooter` (terminal) and `tps_playable_demo` (2D) still build and run. They are kept as a reference and share the render graph with the engine.

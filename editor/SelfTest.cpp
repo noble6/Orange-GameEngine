@@ -219,6 +219,7 @@ int Editor::selfTest() {
     // Measuring leaves the settings alone, fitting changes them only when the budget asks for it.
     RenderSettings& settings = app_.renderer.settings;
     settings.bloom = true;
+    settings.budgetMs = 100000;  // Software devices are slow.
     const Json quality = settings.save();
     showPanel("Optimizer");
     startMeasuring();

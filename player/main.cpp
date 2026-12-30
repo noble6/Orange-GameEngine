@@ -200,17 +200,37 @@ int main(int argc, char** argv) {
     };
 
     if (o.audit) {
-        World world;
-        if (!loadWorld(world)) return 1;
-        const SceneAudit audit = auditScene(world.scene, world.assets);
-        static const char* const levels[] = {"error", "warning", "hint"};
-        for (const Finding& f : audit.findings) {
-            std::printf("%-8s %-17s %s\n         %s\n", levels[f.level], f.code.c_str(), f.title.c_str(), f.detail.c_str());
-            if (!f.entities.empty() && world.scene.valid(f.entities[0])) std::printf("         on \"%s\"%s\n", world.scene.info(f.entities[0]).name.c_str(), f.entities.size() > 1 ? " and others" : "");
+        // One scene if it was named, otherwise all of them.
+        std::vector<std::string> scenes{project.startScene};
+        std::error_code ec;
+        if (o.scene.empty()) {
+            scenes.clear();
+            for (const auto& e : std::filesystem::directory_iterator(project.root / "scenes", ec)) {
+                if (e.path().extension() == ".scene") scenes.push_back("scenes/" + e.path().filename().string());
+            }
+            if (std::find(scenes.begin(), scenes.end(), project.startScene) == scenes.end()) scenes.push_back(project.startScene);
+            std::sort(scenes.begin(), scenes.end());
         }
-        std::printf("%zu findings, %d errors. %zu meshes with %.1f MB, textures %.1f MB\n", audit.findings.size(), audit.errors(), audit.meshes.size(), static_cast<double>(audit.meshBytes) / 1048576.0,
-                    static_cast<double>(audit.textureBytes) / 1048576.0);
-        return audit.errors() == 0 ? 0 : 1;
+        int errors = 0;
+        for (const std::string& name : scenes) {
+            project.startScene = name;
+            World world;
+            std::printf("%s\n", name.c_str());
+            if (!loadWorld(world)) {
+                ++errors;
+                continue;
+            }
+            const SceneAudit audit = auditScene(world.scene, world.assets);
+            static const char* const levels[] = {"error", "warning", "hint"};
+            for (const Finding& f : audit.findings) {
+                std::printf("  %-8s %-17s %s\n           %s\n", levels[f.level], f.code.c_str(), f.title.c_str(), f.detail.c_str());
+                if (!f.entities.empty() && world.scene.valid(f.entities[0])) std::printf("           on \"%s\"%s\n", world.scene.info(f.entities[0]).name.c_str(), f.entities.size() > 1 ? " and others" : "");
+            }
+            std::printf("  %zu findings, %d errors. %zu meshes with %.1f MB, textures %.1f MB\n", audit.findings.size(), audit.errors(), audit.meshes.size(), static_cast<double>(audit.meshBytes) / 1048576.0,
+                        static_cast<double>(audit.textureBytes) / 1048576.0);
+            errors += audit.errors();
+        }
+        return errors == 0 ? 0 : 1;
     }
     if (o.headless) {
         World world;

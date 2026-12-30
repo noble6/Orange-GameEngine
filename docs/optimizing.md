@@ -1,0 +1,45 @@
+# Finding and fixing slow frames
+
+## In the editor
+
+**Optimizer** (Window menu) answers two questions about the open scene.
+
+*What does each feature cost here?* **Measure this view** switches every render feature off and on again, one at a time, and compares GPU timers. Differences smaller than the measured noise are reported as "no difference". **Apply** keeps a change. **Fit the budget** applies the least visible savings first and stops as soon as the frame fits. **Save to project** stores the result in `project.json`, and exported games start with it.
+
+*What is wasted?* **Check the scene** looks for broken references and wasted work. Most findings have a **Fix** button, and every fix can be undone.
+
+| Finding | Meaning |
+| --- | --- |
+| `missing-file`, `missing-clip`, `no-camera` | The scene is broken |
+| `no-detail-levels` | A dense mesh could not be simplified and is drawn in full at any distance |
+| `tiny-shadows` | Small objects cast shadows nobody can see |
+| `light-range` | A lamp reaches much further than its brightness |
+| `shadow-views` | More shadowed lamps than the atlas can keep |
+| `many-suns` | Only one directional light casts shadows |
+| `same-material` | Several material files with identical contents |
+| `raw-texture` | A texture without block compression. The fix runs `orange_texcomp` |
+| `mesh-collider`, `dynamic-mesh` | Collision geometry that is heavier than it needs to be |
+
+**Profiler** shows GPU time per pass and CPU time per system. The debug views in the toolbar show overdraw, detail levels, shadow cascades and lights per cluster. **Render Settings** can freeze culling, so you can fly around and see what was skipped.
+
+## On the command line
+
+```bash
+orange_player game --audit                        # exit code 1 if anything is broken
+orange_player game --budget-ms=8 --offscreen      # exit code 1 if the 95th percentile GPU frame is over 8 ms
+orange_player game --benchmark --offscreen        # pass by pass report
+orange_player --stress=100000 --benchmark --offscreen
+```
+
+The first two are made for continuous integration.
+
+## What the engine already does
+
+* One indirect draw per mesh and detail level. The CPU cost of drawing does not depend on the number of objects.
+* Two phase occlusion culling on the GPU, against the depth of the previous frame and then again for what became visible.
+* A depth prepass with an equal test, so every pixel is shaded once.
+* Detail levels are built on import and chosen by their error in pixels, not by distance.
+* Light lists per cluster. Lamp shadows are cached and redrawn only when a light or a caster in range moves.
+* Animation runs at 60 Hz near the camera and less often far away.
+* Static scenes upload nothing. Only moved objects are written.
+* Features a scene does not use are separate pipelines, so they cost nothing.

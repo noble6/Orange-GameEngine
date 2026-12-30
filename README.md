@@ -1,300 +1,125 @@
-# Third Person Shooter Engine (TPS Engine)
+# Orange Engine
 
-> **A C++ optimization-first game engine built for performance, determinism, and real-world efficiency.**
-> Designed for developers who care about actual rendering cost, not just visual tricks.
+A game engine and editor for Linux, written in C++20 and Vulkan, that treats performance as a feature you can see and control. Build scenes in the editor, script them in Lua, and know what every effect costs before you ship it.
 
----
+![The editor with a scene open](docs/images/editor.jpg)
 
-## What is this?
+## What makes it different
 
-TPS Engine is a performance-driven game engine written in C++, focused on:
+**It measures instead of guessing.** The Optimizer switches each render feature off and on in the scene you have open and shows what the GPU timers gain. Set a budget in milliseconds and it applies the least visible savings until the frame fits.
 
-* Deterministic simulation
-* Measurable rendering cost
-* Low-overhead architecture
-* Efficient GPU/CPU utilization
+![The Optimizer panel](docs/images/optimizer.jpg)
 
-This is not a "throw hardware at it" engine. This engine is built on the idea that good engineering beats brute force.
+**It finds waste and fixes it.** Scene checks catch missing files, lamps that reach further than they shine, invisible shadows, duplicate materials and uncompressed textures. Most findings have a fix button, and each fix is an undo step.
 
----
+**It keeps you honest later.** The same checks and budgets run from the command line, so a build can fail when a scene breaks or gets too slow.
 
-## Core Philosophy
+**The simulation is deterministic.** Game logic and physics run at a fixed 60 Hz. The same input gives the same result at any frame rate.
 
-* Optimize for real cost per pixel, not just visuals.
-* Avoid unnecessary full-screen passes.
-* Use depth, stencil, and visibility to eliminate wasted work.
-* Prefer compact data formats over bloated buffers.
-* Make performance measurable, visible, and controllable.
-* Design systems that scale by efficiency, not hardware brute force.
+## Features
 
----
+* **Editor:** docked panels, gizmos with snapping, multi selection, undo for every edit, play in the editor with live inspection, asset browser with previews, command palette, profiler, render graph view, hot reload of scripts, materials and shaders, one click export of a standalone game
+* **Project hub:** start from a third person, first person or top down template, or from nothing
+* **Rendering:** GPU culling with two phase occlusion, automatic detail levels, clustered lights, cascaded sun shadows, cached lamp shadows, physically based materials, ambient occlusion, bloom, fog, transparency, particles
+* **Animation:** skinned glTF models, cross fades, objects attached to bones, reduced update rate in the distance
+* **Physics:** boxes, spheres, capsules and triangle meshes, joints with motors, limits, springs and breaking force, triggers, character controller, ray casts
+* **Scripting:** Lua 5.4 with properties in the Inspector
+* **Audio:** positional mixer, WAV files, synthesized effects
+* **Assets:** glTF, OBJ and common image formats, BC4, BC5 and BC7 texture compressor
 
-## Engine Features
+![Animation in the third person template](docs/images/animation.jpg)
 
-* Deterministic 60 Hz simulation loop
-* Culling-driven rendering pipeline (Visibility, Depth Pre-pass, Budgeted Shadows)
-* Dynamic Forward+ / Deferred-lite switching
-* Strict shadow caster budgeting system
-* Real-time performance overlay and instrumentation
-* CPU and GPU (Vulkan) timing metrics with deferred resolution
-* Render Graph architecture (dependency order and hazard validation)
-* Modular RHI abstraction (Vulkan primary, Null fallback)
-* Frame budget tracking with live diagnostics
+## Build
 
----
-
-## Project Structure
-
-```
-third-person-shooter-engine/
-├── engine/
-│   ├── core/         # loop, profiler, math
-│   ├── graphics/     # renderer, passes, diagnostics
-│   ├── input/        # terminal + fallback input
-│   ├── physics/      # fixed-step simulation hooks
-│   ├── rhi/          # rendering backend abstraction
-│   └── optimization/ # profiling / legacy paths
-├── game/
-│   ├── player/
-│   └── enemies/
-├── assets/
-├── include/
-├── CMakeLists.txt
-└── README.md
-```
-
----
-
-## Build Instructions
-
-### Target Platform
-
-* Primary OS: Linux (Arch Linux recommended)
-* Graphics backend: Vulkan primary
-
-### Arch Linux Dependencies
+Arch Linux:
 
 ```bash
-sudo pacman -S --needed base-devel cmake ninja vulkan-headers vulkan-icd-loader vulkan-tools
+sudo pacman -S --needed base-devel cmake ninja sdl2-compat vulkan-headers vulkan-icd-loader shaderc
 ```
 
-### Release Build
+Ubuntu 24.04:
 
 ```bash
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DTPS_ENGINE_REQUIRE_VULKAN=ON
-cmake --build build --parallel
+sudo apt install g++ cmake ninja-build libsdl2-dev libvulkan-dev glslc
 ```
 
-### Strict Debug Build
+Then:
 
 ```bash
-cmake -S . -B build-strict -DCMAKE_BUILD_TYPE=Debug -DTPS_ENGINE_WARNINGS_AS_ERRORS=ON -DTPS_ENGINE_REQUIRE_VULKAN=ON
-cmake --build build-strict --parallel
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build
+./build/orange_editor
 ```
 
----
+The first configure downloads pinned releases of the libraries listed in `cmake/ThirdParty.cmake` and checks their hashes. A GPU with Vulkan 1.3 is required.
 
-## Run
+To get a folder that runs from anywhere: `cmake --install build --prefix orange`.
+
+## First steps
+
+1. Start `orange_editor` and pick a template.
+2. Press the play button, or Ctrl+P. Escape gives the mouse back.
+3. Drop a `.glb` file into the project folder and drag it from Assets into the viewport.
+4. Add components in the Inspector, or press Ctrl+K and type what you want to do.
+5. File, Export game. The result is a folder with a program in it.
+
+| Input | Viewport |
+| --- | --- |
+| Right mouse + WASD | Fly |
+| Middle mouse | Pan |
+| Q W E R | Select, move, rotate, scale |
+| F | Frame the selection |
+
+## Performance
+
+Measured with `orange_player --stress=100000 --benchmark --offscreen --size=1920x1080 --frames=1500` on a Radeon RX 6600, all effects on.
+
+@BENCH@
+
+These numbers describe one synthetic scene on one computer. Run the command on yours.
+
+![500 lights](docs/images/lights.jpg)
+
+## Documentation
+
+* [Scripting](docs/scripting.md)
+* [Finding and fixing slow frames](docs/optimizing.md)
+* [What works and what does not yet](ENGINE_STATUS.md)
+
+## Player options
+
+```
+orange_player [project] [options]
+  --scene=FILE  --size=WxH  --frames=N  --screenshot=FILE  --stats  --no-vsync
+  --headless    run the simulation without a window or GPU
+  --offscreen   render without a window
+  --benchmark   report GPU time per pass
+  --budget-ms=N fail when the GPU needs longer
+  --audit       check every scene and exit
+```
+
+Environment: `TPS_SHADOWS`, `TPS_SSAO`, `TPS_FOG`, `TPS_POST` (0 or 1), `TPS_TARGET_FRAME_MS`, `TPS_VK_VALIDATION`, `TPS_RANDOM_SEED`.
+
+## Tests
 
 ```bash
-./build/third_person_shooter
+ctest --test-dir build
 ```
 
-## Playable Demo
+This covers the simulation, renders every sample and template with the Vulkan validation layers on, and drives the editor through a scripted session.
 
-If SDL2 is available, this repo now builds a windowed playable demo with generated textures and basic synthesized SFX.
+## Source layout
 
-```bash
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DTPS_ENGINE_REQUIRE_VULKAN=OFF
-cmake --build build --parallel
-./build/tps_playable_demo
-```
+| Folder | Contents |
+| --- | --- |
+| `engine/` | Scene, renderer, physics, animation, audio, scripting, assets |
+| `editor/`, `player/` | The two programs |
+| `shaders/` | GLSL, compiled at build time |
+| `projects/` | Samples and templates |
+| `tools/` | Texture compressor and the generators of the sample content |
+| `tests/` | Test suite |
+| `game/`, `demo/`, `main.cpp` | The original terminal prototype and 2D demo |
 
-Demo controls:
+## License
 
-| Key / Input      | Action      |
-| ---------------- | ----------- |
-| W A S D          | Move        |
-| Mouse Left/SPACE | Shoot       |
-| R                | Restart (after death) |
-| ESC              | Quit        |
-
----
-
-## Controls
-
-| Key     | Action |
-| ------- | ------ |
-| W A S D | Move   |
-| SPACE   | Shoot  |
-| Q       | Quit   |
-
----
-
-## Rendering Pipeline
-
-```
-1. visibility
-2. depth_prepass (optional)
-3. shadow (budgeted)
-4. lighting (forward+ / deferred-lite)
-5. volumetric_fog (optional)
-6. transparent
-7. post (optional)
-```
-
-### Key Design Choices
-
-* Conditional passes only; no blind full-screen cost.
-* Strict shadow budgets rather than cascade brute force.
-* Dynamic pipeline selection scaled by scene pressure.
-* Strict "minimal overdraw" rendering philosophy.
-
----
-
-## Runtime Configuration
-
-All performance tuning and graphics quality nodes are controlled via environment variables.
-
-### Quality Controls
-
-```bash
-TPS_DEPTH_PREPASS=0|1
-TPS_SHADOWS=0|1
-TPS_FORCE_DEFERRED=0|1
-TPS_SSAO=0|1
-TPS_FOG=0|1
-TPS_POST=0|1
-TPS_MSAA=1|2|4|8
-```
-
-### Performance Budgets
-
-```bash
-TPS_CULL_DISTANCE=<float>
-TPS_MAX_VISIBLE_ENEMIES=<int>
-TPS_SHADOW_CASTER_BUDGET=<int>
-TPS_TARGET_FRAME_MS=<float>
-```
-
-### Instrumentation & Diagnostics
-
-```bash
-TPS_OVERLAY=0|1
-TPS_OVERLAY_EVERY_N_FRAMES=<int>
-```
-
-### Backend Selection
-
-```bash
-TPS_RHI_BACKEND=vulkan|auto|null
-```
-
-### Vulkan Debugging
-
-```bash
-TPS_VK_VALIDATION=0|1
-```
-
-If `TPS_VK_VALIDATION` is unset, validation defaults to `ON` in debug builds and `OFF` in release builds.
-
----
-
-## 📈 Performance Overlay
-
-Real-time metrics include:
-
-* Visible vs culled objects
-* Shadow caster selection
-* Estimated pixel cost & overdraw
-* Per-pass CPU timings
-* Estimated bandwidth usage
-* Frame budget status (`OK` / `OVER`)
-* Active rendering backend
-
----
-
-## 🔬 Vulkan Backend Notes
-
-* Uses **query-pool timestamps** for GPU profiling
-* Uses **non-blocking timestamp resolve** and retries unresolved scopes on later frames
-* Currently **headless (no swapchain)** — focused on instrumentation
-* Defaults to Vulkan when no backend env var is provided
-* Automatically falls back to `null` backend if Vulkan init fails
-* GPU timings disabled in fallback mode
-
----
-
-## ⚙️ Example Profiles
-
-### 🟢 Low-Cost Mode
-
-```bash
-TPS_SHADOWS=0 TPS_FOG=0 TPS_POST=0 TPS_MAX_VISIBLE_ENEMIES=128 ./build/third_person_shooter
-```
-
-### 🔵 High-Quality Mode
-
-```bash
-TPS_MSAA=2 TPS_SHADOWS=1 TPS_POST=1 TPS_TARGET_FRAME_MS=16.67 ./build/third_person_shooter
-```
-
----
-
-## 🚧 What's Stubbed (for now)
-
-* Full GPU rendering backend
-* Real raster output (currently ASCII debug view)
-* Cross-frame resource lifetime tracking in render graph
-* Asset import + compression pipeline
-* Multi-frame in-flight command submission path
-
----
-
-## 🗺️ Roadmap
-
-* [ ] Full Vulkan renderer (swapchain + presentation)
-* [ ] Accurate GPU bandwidth + timing metrics
-* [ ] Texture compression pipeline (BCn + packing)
-* [x] Render graph with dependency tracking
-* [ ] Automated performance regression testing
-* [ ] Advanced material system
-* [ ] Real-time lighting improvements
-
----
-
-## 🧠 Engine Philosophy (TL;DR)
-
-> **Modern engines waste work. This one refuses to.**
-
-* No blind full-resolution effects
-* No oversized buffers
-* No hidden costs
-* No fake performance via upscaling tricks
-
-Just **clean, measurable, efficient rendering.**
-
----
-
-## ⚖️ License
-
-Licensed under the **MIT License**
-See [LICENSE](LICENSE)
-
----
-
-## 👤 Author
-
-Built by a developer who believes:
-
-> *Optimization is a mindset, not a post-process.*
-
----
-
-## ⭐ Final Note
-
-This engine is not trying to compete with AAA engines.
-
-It's trying to prove something:
-
-> ⚡ **That efficiency still matters.**
+MIT, see [LICENSE](LICENSE). Fonts keep their own licenses, see `resources/fonts/LICENSES.txt`.

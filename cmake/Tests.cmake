@@ -8,6 +8,10 @@ if(TARGET orange_texcomp)
     add_dependencies(orange_tests orange_texcomp)
 endif()
 
+foreach(project samples templates/third_person templates/first_person templates/top_down)
+    string(REPLACE "templates/" "" name ${project})
+    add_test(NAME audit_${name} COMMAND orange_player ${PROJECT_SOURCE_DIR}/projects/${project} --audit)
+endforeach()
 add_test(NAME headless_match COMMAND orange_player --headless --frames=3600)
 # These need a Vulkan 1.3 device. A software one such as lavapipe is enough.
 foreach(scene arena showcase physics lights)
