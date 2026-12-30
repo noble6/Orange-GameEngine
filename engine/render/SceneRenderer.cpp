@@ -1,6 +1,7 @@
 #include "engine/render/SceneRenderer.h"
 
 #include <algorithm>
+#include <bit>
 #include <chrono>
 #include <cstdlib>
 #include <cstring>
@@ -363,6 +364,7 @@ bool SceneRenderer::createPipelines(std::array<VkPipeline, PipelineCount>& out) 
     compute(AirSumPipe, "air_sum.comp");
     compute(ExposurePipe, "exposure.comp");
     compute(LensPipe, "lens.comp");
+    compute(ParticlePlacePipe, "particles.comp");
     const VkCompareOp closer = VK_COMPARE_OP_GREATER_OR_EQUAL;
     for (const bool skin : {false, true}) {
         graphics(skin ? SkinDepthPipe : DepthPipe, {skin ? "skin_depth.vert" : "mesh_depth.vert", nullptr, VertexKind::Mesh, VK_FORMAT_UNDEFINED, kDepthFormat, true, closer, Blend::Off, VK_CULL_MODE_BACK_BIT});
@@ -447,7 +449,7 @@ bool SceneRenderer::initialize(VulkanContext& context, AssetLibrary& assets, con
     const VkShaderStageFlags all = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT;
     bindings.push_back({0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, all, nullptr});
     for (std::uint32_t b = 1; b <= 10; ++b) bindings.push_back({b, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, all, nullptr});
-    for (std::uint32_t b = 12; b <= 24; ++b) bindings.push_back({b, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, all, nullptr});
+    for (std::uint32_t b = 12; b <= 27; ++b) bindings.push_back({b, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, all, nullptr});
     bindings.push_back({11, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, kMaxTextures, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr});
     std::vector<VkDescriptorBindingFlags> flags(bindings.size(), 0);
     flags.back() = VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT;
@@ -482,7 +484,7 @@ bool SceneRenderer::initialize(VulkanContext& context, AssetLibrary& assets, con
     vkCreatePipelineLayout(device, &pl, nullptr, &layout_);
 
     const VkDescriptorPoolSize sizes[] = {{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, kFramesInFlight},
-                                          {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 23 * kFramesInFlight},
+                                          {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 26 * kFramesInFlight},
                                           {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, kMaxTextures * kFramesInFlight}};
     VkDescriptorPoolCreateInfo dp{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
     dp.maxSets = kFramesInFlight;
@@ -1785,7 +1787,7 @@ void SceneRenderer::planGrass(World& world, const RenderView& view, Frame& frame
 void SceneRenderer::updateDescriptors(Frame& frame) {
     const VkBuffer buffers[11] = {frame.buffers[GlobalsBuffer].handle, frame.buffers[Instances].handle, frame.buffers[Meshes].handle, frame.buffers[Materials].handle,
                                   frame.buffers[Lights].handle, shared_[Visible].handle, shared_[DrawArgs].handle, shared_[Visibility].handle,
-                                  shared_[Clusters].handle, shared_[Stats].handle, frame.buffers[Particles].handle};
+                                  shared_[Clusters].handle, shared_[Stats].handle, shared_[Particles].handle};
     VkDescriptorBufferInfo infos[11];
     std::vector<VkWriteDescriptorSet> writes;
     for (std::uint32_t i = 0; i < 11; ++i) {
@@ -1813,7 +1815,8 @@ void SceneRenderer::updateDescriptors(Frame& frame) {
     }
     const VkDescriptorBufferInfo extra[] = {{skins_.handle, 0, VK_WHOLE_SIZE}, {frame.buffers[Palettes].handle, 0, VK_WHOLE_SIZE}, {frame.buffers[ShadowViews].handle, 0, VK_WHOLE_SIZE},
                                             {frame.buffers[PastRows].handle, 0, VK_WHOLE_SIZE}, {frame.buffers[PastPalettes].handle, 0, VK_WHOLE_SIZE}, {shared_[BounceCells].handle, 0, VK_WHOLE_SIZE},
-                                            {frame.buffers[GrassPlan].handle, 0, VK_WHOLE_SIZE}, {frame.buffers[Ground].handle, 0, VK_WHOLE_SIZE}, {shared_[Blades].handle, 0, VK_WHOLE_SIZE}, {shared_[GrassArgs].handle, 0, VK_WHOLE_SIZE}, {shared_[Exposure].handle, 0, VK_WHOLE_SIZE}, {frame.buffers[Decals].handle, 0, VK_WHOLE_SIZE}, {frame.buffers[Waters].handle, 0, VK_WHOLE_SIZE}};
+                                            {frame.buffers[GrassPlan].handle, 0, VK_WHOLE_SIZE}, {frame.buffers[Ground].handle, 0, VK_WHOLE_SIZE}, {shared_[Blades].handle, 0, VK_WHOLE_SIZE}, {shared_[GrassArgs].handle, 0, VK_WHOLE_SIZE}, {shared_[Exposure].handle, 0, VK_WHOLE_SIZE}, {frame.buffers[Decals].handle, 0, VK_WHOLE_SIZE}, {frame.buffers[Waters].handle, 0, VK_WHOLE_SIZE},
+                                            {frame.buffers[ParticleBirths].handle, 0, VK_WHOLE_SIZE}, {frame.buffers[ParticleLooks].handle, 0, VK_WHOLE_SIZE}, {shared_[ParticleOrder].handle, 0, VK_WHOLE_SIZE}};
     for (std::uint32_t i = 0; i < std::size(extra); ++i) {
         VkWriteDescriptorSet w{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
         w.dstSet = frame.set;
@@ -1870,7 +1873,7 @@ void SceneRenderer::collectResults(Frame& frame) {
 }
 
 void SceneRenderer::bind(VkCommandBuffer cmd, PipelineId id) {
-    vkCmdBindPipeline(cmd, id <= LensPipe ? VK_PIPELINE_BIND_POINT_COMPUTE : VK_PIPELINE_BIND_POINT_GRAPHICS, pipelines_[id]);
+    vkCmdBindPipeline(cmd, id <= ParticlePlacePipe ? VK_PIPELINE_BIND_POINT_COMPUTE : VK_PIPELINE_BIND_POINT_GRAPHICS, pipelines_[id]);
 }
 
 void SceneRenderer::push(VkCommandBuffer cmd, const Push& data) {
@@ -2012,7 +2015,7 @@ void SceneRenderer::barriersFor(VkCommandBuffer cmd, const CompiledRenderPass& p
 void SceneRenderer::buildGraph(bool selection, bool hasTransparent) {
     const bool ao = settings.ambientOcclusion;
     const bool bloom = settings.bloom && settings.view == DebugView::Lit;
-    const std::uint64_t key = (selection ? 1u : 0u) | (hasTransparent ? 2u : 0u) | (ao ? 4u : 0u) | (bloom ? 8u : 0u) | (anyCascade_ ? 16u : 0u) | (shadowUpdates_.empty() ? 0u : 32u) | (temporal_ ? 64u : 0u) | (movers_.empty() ? 0u : 128u) | (bounce_.draw ? 256u : 0u) | (bounce_.gather ? 512u : 0u) | (grassJobs_ > 0 ? 1024u : 0u) | (air_ ? 2048u : 0u) | (lens_ ? 4096u : 0u) | (adapts_ ? 8192u : 0u) | (waters_ > 0 ? 16384u : 0u);
+    const std::uint64_t key = (selection ? 1u : 0u) | (hasTransparent ? 2u : 0u) | (ao ? 4u : 0u) | (bloom ? 8u : 0u) | (anyCascade_ ? 16u : 0u) | (shadowUpdates_.empty() ? 0u : 32u) | (temporal_ ? 64u : 0u) | (movers_.empty() ? 0u : 128u) | (bounce_.draw ? 256u : 0u) | (bounce_.gather ? 512u : 0u) | (grassJobs_ > 0 ? 1024u : 0u) | (air_ ? 2048u : 0u) | (lens_ ? 4096u : 0u) | (adapts_ ? 8192u : 0u) | (waters_ > 0 ? 16384u : 0u) | (particles_ > 0 ? 32768u : 0u);
     if (key == graphKey_) return;
     graphKey_ = key;
 
@@ -2042,7 +2045,8 @@ void SceneRenderer::buildGraph(bool selection, bool hasTransparent) {
     n.push_back({"lighting", true, {"shadows", "local_shadows", "light_clusters", "occlusion_blur", "bounce_light", "air_sum"}, {read("history", S::ShaderResource), read("bounce_light", S::ShaderResource), read("draw_args", S::IndirectArgument), read("grass_args", S::IndirectArgument), read("grass_blades", S::ShaderResource), read("visible_list", S::ShaderResource), read("depth", S::DepthStencilRead), read("shadow_map", S::ShaderResource), read("shadow_atlas", S::ShaderResource), read("ao", S::ShaderResource), read("clusters", S::ShaderResource), write("hdr_color", S::RenderTarget)}});
     n.push_back({"water_behind", waters_ > 0, {"lighting"}, {read("hdr_color", S::TransferSrc), write("behind", S::TransferDst)}});
     n.push_back({"water", waters_ > 0, {"water_behind"}, {read("behind", S::ShaderResource), read("history", S::ShaderResource), read("bounce_light", S::ShaderResource), read("depth", S::DepthStencilRead), read("shadow_map", S::ShaderResource), read("shadow_atlas", S::ShaderResource), read("clusters", S::ShaderResource), modify("hdr_color", S::RenderTarget)}});
-    n.push_back({"transparent", hasTransparent, {"lighting", "water"}, {read("history", S::ShaderResource), read("bounce_light", S::ShaderResource), read("depth", S::DepthStencilRead), read("shadow_map", S::ShaderResource), read("shadow_atlas", S::ShaderResource), read("clusters", S::ShaderResource), modify("hdr_color", S::RenderTarget)}});
+    n.push_back({"particles", hasTransparent && particles_ > 0, {"cull_late"}, {write("particle_list", S::UnorderedAccess)}});
+    n.push_back({"transparent", hasTransparent, {"lighting", "water", "particles"}, {read("particle_list", S::ShaderResource), read("history", S::ShaderResource), read("bounce_light", S::ShaderResource), read("depth", S::DepthStencilRead), read("shadow_map", S::ShaderResource), read("shadow_atlas", S::ShaderResource), read("clusters", S::ShaderResource), modify("hdr_color", S::RenderTarget)}});
     const char* const sharp = temporal_ ? "resolved" : "hdr_color";
     const char* const picture = lens_ ? "lens" : sharp;
     n.push_back({"velocity", (temporal_ || lens_) && !movers_.empty(), {"lighting"}, {read("draw_args", S::IndirectArgument), read("visible_list", S::ShaderResource), read("depth", S::DepthStencilRead), write("velocity", S::RenderTarget)}});
@@ -2128,9 +2132,17 @@ void SceneRenderer::render(VkCommandBuffer cmd, World& world, const RenderView& 
         d.usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
         for (const ImageId id : {AirNow, AirPast, AirSum}) vk_->createImage(d, images_[id]);
     }
-    world.particles.gather(world.scene, view.camera.position, particles_);
-    ensure(frame.buffers[Particles], std::max<std::size_t>(particles_.size(), 1) * sizeof(ParticleInstance), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true);
-    if (!particles_.empty()) std::memcpy(frame.buffers[Particles].mapped, particles_.data(), particles_.size() * sizeof(ParticleInstance));
+    particles_ = world.particles.write(world.scene, world.displayLag(), births_, looks_, sortParticles_);
+    const auto send = [&](BufferId id, const void* data, std::size_t bytes) {
+        ensure(frame.buffers[id], std::max<std::size_t>(bytes, 96), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true);
+        if (bytes > 0) std::memcpy(frame.buffers[id].mapped, data, bytes);
+    };
+    send(ParticleBirths, births_.data(), births_.size() * sizeof(ParticleBirth));
+    send(ParticleLooks, looks_.data(), looks_.size() * sizeof(ParticleLook));
+    ensure(shared_[Particles], VkDeviceSize{std::max(particles_, 1u)} * 32, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, false);
+    // Sorting works on a power of two, in blocks of 512 as in particles.comp.
+    const std::uint32_t slots = std::bit_ceil(std::max(particles_, 512u));
+    ensure(shared_[ParticleOrder], sortParticles_ ? VkDeviceSize{slots} * 8 : 8, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, false);
 
     worldLineCount_ = view.lines != nullptr ? static_cast<std::uint32_t>(view.lines->vertices.size()) : 0;
     const std::uint32_t editorLines = view.editorLines != nullptr ? static_cast<std::uint32_t>(view.editorLines->vertices.size()) : 0;
@@ -2193,7 +2205,7 @@ void SceneRenderer::render(VkCommandBuffer cmd, World& world, const RenderView& 
         }
     }
     const bool overdraw = settings.view == DebugView::Overdraw;
-    const bool hasTransparent = (!transparent_.empty() || !particles_.empty()) && settings.view == DebugView::Lit;
+    const bool hasTransparent = (!transparent_.empty() || particles_ > 0) && settings.view == DebugView::Lit;
     {
         ORANGE_PROFILE("render graph");
         buildGraph(!selected.empty(), hasTransparent);
@@ -2287,6 +2299,34 @@ void SceneRenderer::render(VkCommandBuffer cmd, World& world, const RenderView& 
         count.mode = 1;
         push(cmd, count);
         vkCmdDispatch(cmd, 1, 1, 1);
+    };
+    executors_["particles"] = [&](VkCommandBuffer) {
+        bind(cmd, ParticlePlacePipe);
+        const auto run = [&](std::uint32_t mode, std::uint32_t size, std::uint32_t threads) {
+            Push p;
+            p.mode = mode;
+            p.pass = static_cast<std::uint32_t>(births_.size());
+            p.argsBase = size;
+            p.direct = sortParticles_ ? 1 : 0;
+            push(cmd, p);
+            vkCmdDispatch(cmd, (threads + 255) / 256, 1, 1);
+        };
+        const auto wait = [&] { memoryBarrier(cmd, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_WRITE_BIT, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT); };
+        run(0, particles_, sortParticles_ ? slots : particles_);
+        if (!sortParticles_) return;
+        // Bitonic: blocks first, then ever larger pieces are merged.
+        wait();
+        run(1, 0, slots / 2);
+        for (std::uint32_t size = 1024; size <= slots; size *= 2) {
+            wait();
+            run(3, size, slots / 2);
+            for (std::uint32_t part = size / 2; part > 512; part /= 2) {
+                wait();
+                run(4, part, slots / 2);
+            }
+            wait();
+            run(2, 0, slots / 2);
+        }
     };
     executors_["depth_late"] = [&](VkCommandBuffer) { depthPass(false, 1); };
     executors_["shadows"] = [&](VkCommandBuffer) {
@@ -2416,9 +2456,12 @@ void SceneRenderer::render(VkCommandBuffer cmd, World& world, const RenderView& 
             bindGeometry(cmd);
             for (const std::uint32_t slot : sorted) drawDirect(slot, 0);
         }
-        if (!particles_.empty()) {
+        if (particles_ > 0) {
             bind(cmd, ParticlePipe);
-            vkCmdDraw(cmd, 6, static_cast<std::uint32_t>(particles_.size()), 0, 0);
+            Push p;
+            p.mode = sortParticles_ ? 1 : 0;
+            push(cmd, p);
+            vkCmdDraw(cmd, 6, particles_, 0, 0);
         }
         vkCmdEndRendering(cmd);
     };
@@ -2631,7 +2674,7 @@ void SceneRenderer::render(VkCommandBuffer cmd, World& world, const RenderView& 
     frame.screenPixels = static_cast<std::uint64_t>(width_) * height_;
 
     stats_.instances = static_cast<std::uint32_t>(instances_.size());
-    stats_.particles = static_cast<std::uint32_t>(particles_.size());
+    stats_.particles = particles_;
     stats_.sceneTriangles = sceneTriangles_;
     stats_.gpuMemory = vk_->memoryAllocated;
     stats_.waitMs = vk_->fenceWaitMs;

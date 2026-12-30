@@ -1019,6 +1019,53 @@ int Editor::selfTest() {
         check(app_.renderer.stats().renderScale > 1.99f, "and lets go of it");
         r = RenderSettings{};
     }
+    // Smoke that covers what is behind it: the near cloud has to win from both sides, so the GPU sorts right.
+    {
+        const Vec3 home = camera.position;
+        const float yaw = camera.yaw;
+        const float pitch = std::exchange(camera.pitch, 0.0f);
+        s.clear();
+        for (const float side : {-1.0f, 1.0f}) {
+            const Entity cloud = s.create("Cloud");
+            s.transform(cloud).position = Vec3{0, 0, side * 2};
+            ParticleEmitter& p = s.add<ParticleEmitter>(cloud);
+            p.rate = 7000;
+            p.lifetime = 1;
+            p.speed = p.gravity = 0;
+            p.radius = 1.2f;
+            p.sizeStart = p.sizeEnd = 0.8f;
+            p.additive = false;
+            p.glow = 1;
+            p.colorStart = p.colorEnd = side < 0 ? Vec4{1, 0, 0, 0.9f} : Vec4{0, 0, 1, 0.9f};
+        }
+        s.updateTransforms();
+        bool enough = true;
+        const auto redness = [&](float z, float turn) {
+            camera.position = Vec3{0, 0, z};
+            camera.yaw = turn;
+            frames(90);
+            const Picture p = shoot();
+            // Of the pixels that are clearly one or the other, inside of the viewport.
+            double red = 0;
+            double blue = 0;
+            for (int y = p.h * 11 / 100; y < p.h * 52 / 100; ++y) {
+                for (int x = p.w * 16 / 100; x < p.w * 70 / 100; ++x) {
+                    const std::size_t i = static_cast<std::size_t>((y * p.w + x) * 3);
+                    red += p.rgb[i] > 200 && p.rgb[i + 1] < 120 && p.rgb[i + 2] < 120;  // And not the orange icon.
+                    blue += p.rgb[i + 2] > 200 && p.rgb[i] < 120;
+                }
+            }
+            enough = enough && red + blue > 1000;
+            return red / std::max(red + blue, 1.0);
+        };
+        const double front = redness(9, 0);
+        const double back = redness(-9, 180);
+        std::printf("smoke: %u particles, %.0f%% red from the blue side, %.0f%% from the red side\n", app_.renderer.stats().particles, front * 100, back * 100);
+        check(app_.renderer.stats().particles > 10000 && enough && front < 0.02 && back > 0.98, "smoke is sorted by distance");
+        camera.position = home;
+        camera.yaw = yaw;
+        camera.pitch = pitch;
+    }
     s.load(crowded);
     gridVisible = true;
     showStats_ = true;

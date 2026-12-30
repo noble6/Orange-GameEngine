@@ -23,7 +23,7 @@ A game engine and editor for Linux, written in C++20 and Vulkan, that treats per
 * **Editor:** docked panels, gizmos with snapping, multi selection, undo for every edit, play in the editor with live inspection, asset browser with previews, command palette, profiler, render graph view, hot reload of scripts, materials and shaders, one click export of a standalone game
 * **Time travel:** pause a play session, drag the timeline back, change a script, and see the same moment again with the same input. Sessions can be saved, sent around, and replayed as tests
 * **Project hub:** start from a third person, first person or top down template, from Beacon Island, a small complete game, or from nothing
-* **Rendering:** GPU culling with two phase occlusion, automatic detail levels, clustered lights, cached sun and lamp shadows, physically based materials, bounced sunlight, screen reflections, temporal anti-aliasing and upscaling, dynamic resolution, light shafts in fog, ambient occlusion, bloom, depth of field, motion blur, eye adaptation, decals, water, transparency, particles
+* **Rendering:** GPU culling with two phase occlusion, automatic detail levels, clustered lights, cached sun and lamp shadows, physically based materials, bounced sunlight, screen reflections, temporal anti-aliasing and upscaling, dynamic resolution, light shafts in fog, ambient occlusion, bloom, depth of field, motion blur, eye adaptation, decals, water, transparency, up to a million particles
 * **Prefabs:** instances follow their file and keep their own changes, with apply, revert and nesting
 * **Animation:** skinned glTF models, a graph editor with states, mixes, layers and events, cross fades, feet that stand on slopes and steps, heads that look and hands that reach, objects attached to bones, ragdolls, reduced update rate in the distance
 * **Sequencer:** cutscenes with camera shots and blends, keys on any property, animation, sound and events
@@ -106,6 +106,7 @@ These numbers describe one synthetic scene on one computer. Run the command on y
 * [Assets, import and streaming](docs/assets.md)
 * [Sound](docs/sound.md)
 * [Zones](docs/zones.md)
+* [Particles](docs/particles.md)
 * [Prefabs](docs/prefabs.md)
 * [Going back in time](docs/replay.md)
 * [Animation](docs/animation.md)

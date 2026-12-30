@@ -308,8 +308,8 @@ struct ParticleEmitter {
     template <class V>
     void reflect(V& v) {
         v.field("emitting", emitting);
-        v.field("rate", rate, range(0.0f, 20000.0f, 1.0f, "Particles per second"));
-        v.field("burst", burst, range(0.0f, 20000.0f, 1.0f, "Particles released at start"));
+        v.field("rate", rate, range(0.0f, 200000.0f, 1.0f, "Particles per second"));
+        v.field("burst", burst, range(0.0f, 200000.0f, 1.0f, "Particles released at start"));
         v.field("duration", duration, range(0.0f, 1000.0f, 0.05f, "Seconds to emit for, 0 = forever"));
         v.field("lifetime", lifetime, range(0.01f, 60.0f, 0.02f));
         v.field("lifetimeJitter", lifetimeJitter, range(0.0f, 1.0f, 0.01f));

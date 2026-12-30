@@ -1,113 +1,133 @@
 #include "engine/fx/ParticleSystem.h"
 
 #include <algorithm>
+#include <cmath>
 
 namespace orange {
 namespace {
-constexpr std::size_t kMaxPerEmitter = 20000;
+
+// The same as in particles.comp.
+std::uint32_t mixBits(std::uint32_t v) {
+    v = v * 747796405u + 2891336453u;
+    v = ((v >> ((v >> 28) + 4)) ^ v) * 277803737u;
+    return (v >> 22) ^ v;
 }
 
-float ParticleSystem::random() {
-    rng_ ^= rng_ << 13;
-    rng_ ^= rng_ >> 17;
-    rng_ ^= rng_ << 5;
-    return static_cast<float>(rng_ >> 8) / 16777216.0f;
-}
+}  // namespace
 
 void ParticleSystem::update(Scene& scene, float dt) {
-    for (auto it = emitters_.begin(); it != emitters_.end();) {
-        it = scene.get<ParticleEmitter>(it->first) == nullptr ? emitters_.erase(it) : std::next(it);
-    }
+    std::erase_if(emitters_, [&](const auto& e) { return scene.get<ParticleEmitter>(e.first) == nullptr; });
     Pool<ParticleEmitter>& pool = scene.pool<ParticleEmitter>();
     for (std::size_t i = 0; i < pool.size(); ++i) {
         const Entity e = pool.entities()[i];
         const ParticleEmitter& p = pool.data()[i];
         Emitter& em = emitters_[e];
 
-        const float dragFactor = std::exp(-p.drag * dt);
-        std::size_t kept = 0;
-        for (Particle& q : em.particles) {
-            q.age += dt;
-            if (q.age >= q.life) continue;
-            q.velocity.y -= p.gravity * dt;
-            q.velocity = q.velocity * dragFactor;
-            q.position += q.velocity * dt;
-            em.particles[kept++] = q;
+        const bool live = p.emitting && scene.activeInHierarchy(e) && (p.duration <= 0 || em.time < static_cast<double>(p.duration));
+        em.time += static_cast<double>(dt);
+        while (!em.births.empty() && em.time - em.births.front().first > static_cast<double>(em.births.front().second.lifetime)) {
+            em.alive -= em.births.front().second.count;
+            em.births.pop_front();
         }
-        em.particles.resize(kept);
 
-        const bool live = p.emitting && scene.activeInHierarchy(e) && (p.duration <= 0 || em.time < p.duration);
-        if (!live) {
-            em.time += dt;
-            continue;
-        }
-        em.time += dt;
+        Vec3 origin;
+        Quat turn;
+        Vec3 scale;
+        decomposeTransform(scene.transform(e).world, origin, turn, scale);
+        Vec3 travel = em.placed ? origin - em.last : Vec3{};
+        if (lengthSquared(travel) > 25) travel = Vec3{};  // It was put somewhere else and did not fly there.
+        em.last = origin;
+        em.placed = true;
+        if (!live) continue;
+
         em.debt += p.rate * dt;
         if (!em.burstDone) {
             em.debt += p.burst;
             em.burstDone = true;
         }
-        const Mat4& world = scene.transform(e).world;
-        const Vec3 origin{world.m[3][0], world.m[3][1], world.m[3][2]};
-        const Vec3 up = normalizedOrZero(transformDirection(world, Vec3{0, 1, 0}));
-        const Vec3 side = normalizedOrZero(std::fabs(up.y) > 0.99f ? cross(up, Vec3{1, 0, 0}) : cross(up, Vec3{0, 1, 0}));
-        const Vec3 other = cross(up, side);
-        const float cosSpread = std::cos(radians(p.spread));
-        while (em.debt >= 1.0f && em.particles.size() < kMaxPerEmitter) {
-            em.debt -= 1.0f;
-            const float z = mathLerp(cosSpread, 1.0f, random());
-            const float a = random() * 2 * kPi;
-            const float r = std::sqrt(std::max(0.0f, 1 - z * z));
-            const Vec3 direction = up * z + side * (r * std::cos(a)) + other * (r * std::sin(a));
-            const float b = random() * 2 * kPi;
-            const float rr = std::sqrt(random()) * p.radius;
-            Particle q;
-            q.position = origin + side * (rr * std::cos(b)) + other * (rr * std::sin(b));
-            q.velocity = direction * (p.speed * (1 - p.speedJitter * random()));
-            q.life = std::max(0.01f, p.lifetime * (1 - p.lifetimeJitter * random()));
-            q.age = random() * dt;
-            em.particles.push_back(q);
-        }
-        em.debt = std::min(em.debt, 1.0f);
+        const std::uint32_t count = std::min(static_cast<std::uint32_t>(std::max(em.debt, 0.0f)), kMaxPerEmitter - em.alive);
+        em.debt = std::min(em.debt - static_cast<float>(count), 1.0f);
+        if (count == 0) continue;
+        ParticleBirth b;
+        b.origin = origin;
+        b.age = 0;
+        b.turn = turn;
+        b.travel = travel;
+        b.step = dt;
+        b.speed = p.speed;
+        b.cosSpread = std::cos(radians(p.spread));
+        b.radius = p.radius;
+        b.lifetime = std::max(p.lifetime, 0.01f);
+        b.gravity = p.gravity;
+        b.drag = p.drag;
+        b.speedJitter = p.speedJitter;
+        b.lifetimeJitter = p.lifetimeJitter;
+        b.first = 0;
+        b.count = count;
+        b.seed = mixBits(static_cast<std::uint32_t>(scene.info(e).uuid ^ (scene.info(e).uuid >> 32)) + ++em.number);
+        b.look = 0;
+        em.alive += count;
+        em.births.emplace_back(em.time, b);
     }
-}
-
-void ParticleSystem::clear() {
-    emitters_.clear();
-    rng_ = ParticleSystem().rng_;  // The same sparks in every run.
-}
-
-void ParticleSystem::restart(Entity e) {
-    emitters_.erase(e);
 }
 
 std::size_t ParticleSystem::count() const {
     std::size_t n = 0;
-    for (const auto& [e, em] : emitters_) n += em.particles.size();
+    for (const auto& [e, em] : emitters_) n += em.alive;
     return n;
 }
 
-void ParticleSystem::gather(Scene& scene, const Vec3& eye, std::vector<ParticleInstance>& out) const {
-    out.clear();
+std::uint32_t ParticleSystem::write(Scene& scene, float lag, std::vector<ParticleBirth>& births, std::vector<ParticleLook>& looks, bool& ordered) const {
+    births.clear();
+    looks.clear();
+    ordered = false;
+    std::uint32_t total = 0;
     for (const auto& [e, em] : emitters_) {
         const ParticleEmitter* p = scene.get<ParticleEmitter>(e);
-        if (p == nullptr) continue;
-        for (const Particle& q : em.particles) {
-            const float t = q.age / q.life;
-            const float alpha = mathLerp(p->colorStart.w, p->colorEnd.w, t);
-            const float k = alpha * p->glow;
-            out.push_back(ParticleInstance{q.position, mathLerp(p->sizeStart, p->sizeEnd, t),
-                                           Vec4{mathLerp(p->colorStart.x, p->colorEnd.x, t) * k, mathLerp(p->colorStart.y, p->colorEnd.y, t) * k,
-                                                mathLerp(p->colorStart.z, p->colorEnd.z, t) * k, p->additive ? 0.0f : alpha}});
+        if (p == nullptr || em.births.empty()) continue;
+        for (const auto& [time, birth] : em.births) {
+            if (total + birth.count > kMaxShown) break;
+            ParticleBirth b = birth;
+            b.age = static_cast<float>(em.time - time) - lag;
+            b.first = total;
+            b.look = static_cast<std::uint32_t>(looks.size());
+            total += b.count;
+            births.push_back(b);
         }
+        ordered |= !p->additive;
+        looks.push_back({p->colorStart, p->colorEnd, p->sizeStart, p->sizeEnd, p->glow, p->additive ? 1.0f : 0.0f});
     }
-    // Purely additive particles do not depend on order; skip the sort when nothing needs it.
-    const bool ordered = std::any_of(out.begin(), out.end(), [](const ParticleInstance& p) { return p.color.w > 0; });
-    if (ordered) {
-        std::sort(out.begin(), out.end(), [&](const ParticleInstance& a, const ParticleInstance& b) {
-            return distanceSquared(a.position, eye) > distanceSquared(b.position, eye);
-        });
+    return total;
+}
+
+bool ParticleSystem::place(const ParticleBirth& b, std::uint32_t index, Vec3& position, float& aged) {
+    std::uint32_t state = mixBits(b.seed + index);
+    const auto random = [&] {
+        state = mixBits(state);
+        return static_cast<float>(state >> 8) / 16777216.0f;
+    };
+    const float early = random();
+    const float t = b.age + early * b.step;
+    const float life = std::max(0.01f, b.lifetime * (1 - b.lifetimeJitter * random()));
+    aged = t / life;
+    if (t < 0 || t >= life) return false;
+    const float z = mathLerp(b.cosSpread, 1.0f, random());
+    const float a = random() * 2 * kPi;
+    const float r = std::sqrt(std::max(0.0f, 1 - z * z));
+    const float around = random() * 2 * kPi;
+    const float out = std::sqrt(random()) * b.radius;
+    const float speed = b.speed * (1 - b.speedJitter * random());
+    const Vec3 start = b.origin - b.travel * early + rotate(b.turn, Vec3{out * std::cos(around), 0, out * std::sin(around)});
+    const Vec3 v = rotate(b.turn, Vec3{r * std::cos(a), z, r * std::sin(a)}) * speed;
+    // Drag slows it down towards the speed at which gravity and drag are equal.
+    const float k = b.drag;
+    if (k * t > 1e-3f) {
+        const float gone = (1 - std::exp(-k * t)) / k;
+        position = start + v * gone - Vec3{0, b.gravity * (t - gone) / k, 0};
+    } else {
+        position = start + v * t - Vec3{0, 0.5f * b.gravity * t * t, 0};
     }
+    return true;
 }
 
 }  // namespace orange

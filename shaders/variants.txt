@@ -36,6 +36,7 @@ post.frag              post.frag
 grid.frag              grid.frag
 line.vert              line.vert
 line.frag              line.frag
+particles.comp         particles.comp
 particle.vert          particle.vert
 particle.frag          particle.frag
 grass.comp             grass.comp

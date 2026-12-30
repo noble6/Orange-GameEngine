@@ -1,0 +1,144 @@
+#version 460
+#include "common.glsl"
+// Works out where every particle is, from what is known about its birth. See ParticleSystem.h, which has the same
+// formula. If some of them cover what is behind them, they are then sorted from far to near.
+layout(local_size_x = 256) in;
+
+struct Birth {
+    vec4 originAge;
+    vec4 turn;
+    vec4 travelStep;
+    vec4 cone;    // Speed, cosine of the spread, radius, lifetime.
+    vec4 motion;  // Gravity, drag, jitter of speed and lifetime.
+    uint first, count, seed, look;
+};
+struct Look { vec4 start, end, size; };  // size: start, end, glow, 1 if additive.
+struct Particle { vec4 positionSize; vec4 color; };
+layout(set = 0, binding = 10, std430) writeonly buffer Particles { Particle particles[]; };
+layout(set = 0, binding = 25, std430) readonly buffer Births { Birth births[]; };
+layout(set = 0, binding = 26, std430) readonly buffer Looks { Look looks[]; };
+layout(set = 0, binding = 27, std430) buffer Order { uvec2 order[]; };  // Key and particle.
+
+const uint kNone = 0xFFFFFFFFu;
+const uint kBlock = 512;
+
+uint mixBits(uint v) {
+    v = v * 747796405u + 2891336453u;
+    v = ((v >> ((v >> 28) + 4u)) ^ v) * 277803737u;
+    return (v >> 22) ^ v;
+}
+uint state;
+float random() {
+    state = mixBits(state);
+    return float(state >> 8) / 16777216.0;
+}
+vec3 turned(vec4 q, vec3 v) { return v + 2 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
+
+// Fills in particle id and returns its key for sorting, or kNone if there is nothing to see.
+uint place(uint id) {
+    uint low = 0;
+    uint high = pc.pass;
+    while (high - low > 1) {
+        uint middle = (low + high) / 2;
+        if (births[middle].first <= id) low = middle; else high = middle;
+    }
+    Birth b = births[low];
+    state = mixBits(b.seed + id - b.first);
+    float early = random();
+    float t = b.originAge.w + early * b.travelStep.w;
+    float life = max(0.01, b.cone.w * (1 - b.motion.w * random()));
+    particles[id].positionSize = vec4(0);
+    if (t < 0 || t >= life) return kNone;
+    const float tau = 6.28318530718;
+    float z = mix(b.cone.y, 1, random());
+    float a = random() * tau;
+    float r = sqrt(max(0, 1 - z * z));
+    float around = random() * tau;
+    float outward = sqrt(random()) * b.cone.z;
+    float speed = b.cone.x * (1 - b.motion.z * random());
+    vec3 p = b.originAge.xyz - b.travelStep.xyz * early + turned(b.turn, vec3(outward * cos(around), 0, outward * sin(around)));
+    vec3 v = turned(b.turn, vec3(r * cos(a), z, r * sin(a))) * speed;
+    float k = b.motion.y;
+    if (k * t > 1e-3) {
+        float gone = (1 - exp(-k * t)) / k;
+        p += v * gone - vec3(0, b.motion.x * (t - gone) / k, 0);
+    } else {
+        p += v * t - vec3(0, 0.5 * b.motion.x * t * t, 0);
+    }
+    Look look = looks[b.look];
+    float aged = t / life;
+    float size = mix(look.size.x, look.size.y, aged);
+    if (size <= 0) return kNone;
+    for (int i = 0; i < 6; ++i) {
+        if (dot(g.frustum[i].xyz, p) + g.frustum[i].w < -size) return kNone;
+    }
+    vec4 color = mix(look.start, look.end, aged);
+    particles[id].positionSize = vec4(p, size);
+    particles[id].color = vec4(color.rgb * color.a * look.size.z, look.size.w > 0 ? 0 : color.a);
+    vec3 away = p - g.eye.xyz;
+    return ~floatBitsToUint(dot(away, away));  // Far ones first.
+}
+
+// Particles at the same distance keep their order, so the picture is the same each time.
+bool after(uvec2 a, uvec2 b) { return a.x > b.x || (a.x == b.x && a.y > b.y); }
+
+shared uvec2 block[kBlock];
+
+void swapInBlock(uint x, uint y) {
+    if (after(block[x], block[y])) {
+        uvec2 t = block[x];
+        block[x] = block[y];
+        block[y] = t;
+    }
+}
+
+void flip(uint size) {
+    uint half_ = size / 2;
+    uint i = gl_LocalInvocationID.x;
+    uint base = i / half_ * size;
+    uint k = i % half_;
+    swapInBlock(base + k, base + size - 1 - k);
+    barrier();
+}
+
+void merge(uint size) {
+    for (; size > 1; size /= 2) {
+        uint half_ = size / 2;
+        uint i = gl_LocalInvocationID.x;
+        uint x = i / half_ * size + i % half_;
+        swapInBlock(x, x + half_);
+        barrier();
+    }
+}
+
+void main() {
+    uint i = gl_GlobalInvocationID.x;
+    if (pc.mode == 0) {  // argsBase: how many there are, direct: 1 if they get sorted.
+        uint key = i < pc.argsBase ? place(i) : kNone;
+        if (pc.direct != 0) order[i] = uvec2(key, i);
+    } else if (pc.mode == 1 || pc.mode == 2) {  // Everything that stays inside of a block.
+        uint base = gl_WorkGroupID.x * kBlock;
+        for (uint k = 0; k < 2; ++k) block[gl_LocalInvocationID.x * 2 + k] = order[base + gl_LocalInvocationID.x * 2 + k];
+        barrier();
+        if (pc.mode == 1) {
+            for (uint size = 2; size <= kBlock; size *= 2) {
+                flip(size);
+                merge(size / 2);
+            }
+        } else {
+            merge(kBlock);
+        }
+        for (uint k = 0; k < 2; ++k) order[base + gl_LocalInvocationID.x * 2 + k] = block[gl_LocalInvocationID.x * 2 + k];
+    } else {  // One step across blocks. argsBase: size.
+        uint size = pc.argsBase;
+        uint half_ = size / 2;
+        uint x = i / half_ * size + i % half_;
+        uint y = pc.mode == 3 ? i / half_ * size + size - 1 - i % half_ : x + half_;
+        uvec2 a = order[x];
+        uvec2 b = order[y];
+        if (after(a, b)) {
+            order[x] = b;
+            order[y] = a;
+        }
+    }
+}

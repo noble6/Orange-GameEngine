@@ -1373,6 +1373,97 @@ void testAcoustics() {
     w.stopPlay();
 }
 
+// Particles have no state, so everything about them follows from when and where they were born.
+void testParticles() {
+    World w;
+    Scene& s = w.scene;
+    const Entity e = s.create("Fire");
+    ParticleEmitter& p = s.add<ParticleEmitter>(e);
+    p.rate = 600;
+    p.lifetime = 0.5f;
+    p.lifetimeJitter = 0;
+    p.speed = 4;
+    p.speedJitter = 0;
+    p.spread = 0;
+    p.radius = 0;
+    p.gravity = 10;
+    p.drag = 0;
+    std::vector<ParticleBirth> births;
+    std::vector<ParticleLook> looks;
+    bool ordered = false;
+    const auto alive = [&](float lag) {
+        std::vector<std::pair<Vec3, float>> out;
+        w.particles.write(s, lag, births, looks, ordered);
+        for (const ParticleBirth& b : births) {
+            for (std::uint32_t i = 0; i < b.count; ++i) {
+                Vec3 at;
+                float aged = 0;
+                if (ParticleSystem::place(b, i, at, aged)) out.emplace_back(at, aged * p.lifetime);
+            }
+        }
+        return out;
+    };
+    for (int i = 0; i < 120; ++i) w.particles.update(s, World::kTick);
+    const auto now = alive(0);
+    CHECK(now.size() >= 295 && now.size() <= 305);
+    for (const auto& [at, t] : now) CHECK(near(at.y, 4 * t - 5 * t * t, 1e-3f) && near(at.x, 0, 1e-4f));
+    // Between two ticks they are in between, and nobody jumps.
+    const auto before = alive(World::kTick * 0.5f);
+    CHECK(before.size() >= 290 && before.size() <= now.size() + 5);
+
+    // With drag the result is that of many small steps.
+    s.get<ParticleEmitter>(e)->drag = 2;
+    w.particles.clear();
+    for (int i = 0; i < 40; ++i) w.particles.update(s, World::kTick);
+    for (const auto& [at, t] : alive(0)) {
+        float y = 0;
+        float v = 4;
+        constexpr int kSteps = 2000;
+        for (int k = 0; k < kSteps; ++k) {
+            const float h = t / kSteps;
+            v += (-10 - 2 * v) * h;
+            y += v * h;
+        }
+        CHECK(near(at.y, y, 0.01f));
+    }
+
+    // A fast emitter leaves an even trail and not a heap per tick.
+    p.drag = p.gravity = p.speed = 0;
+    w.particles.clear();
+    for (int i = 0; i < 60; ++i) {
+        s.transform(e).position.x += 1;
+        s.markDirty(e);
+        s.updateTransforms();
+        w.particles.update(s, World::kTick);
+    }
+    std::vector<float> places;
+    for (const auto& [at, t] : alive(0)) places.push_back(at.x);
+    std::sort(places.begin(), places.end());
+    float gap = 0;
+    for (std::size_t i = 1; i < places.size(); ++i) gap = std::max(gap, places[i] - places[i - 1]);
+    CHECK(places.size() > 280 && gap < 0.8f);
+
+    // A burst comes once, a duration ends, and starting again gives the same sparks.
+    p.rate = 0;
+    p.burst = 5000;
+    p.duration = 0.1f;
+    const auto burst = [&] {
+        w.particles.restart(e);
+        for (int i = 0; i < 10; ++i) w.particles.update(s, World::kTick);
+        return alive(0);
+    };
+    const auto first = burst();
+    const auto again = burst();
+    CHECK(first.size() == 5000 && w.particles.count() == 5000 && births.size() == 1);
+    CHECK(std::equal(first.begin(), first.end(), again.begin(), again.end(), [](const auto& a, const auto& b) { return a.second == b.second && a.first.x == b.first.x; }));
+    for (int i = 0; i < 40; ++i) w.particles.update(s, World::kTick);
+    CHECK(w.particles.count() == 0 && alive(0).empty());
+    // Never more than there is room for.
+    p.burst = 1e9f;
+    burst();
+    CHECK(w.particles.count() == ParticleSystem::kMaxPerEmitter);
+}
+
 // Stages follow each other strictly, and every block of each is done once.
 void testStages() {
     for (int round = 0; round < 200; ++round) {
@@ -2477,7 +2568,7 @@ void testNavigation() {
     }
 }
 
-const std::pair<const char*, void (*)()> kTests[] = {{"scene", testScene}, {"prefabs", testPrefabs}, {"serialization", testSerialization}, {"physics", testPhysics}, {"characters", testCharacters}, {"mesh_colliders", testMeshColliders}, {"animation", testAnimation}, {"animation_graph", testAnimationGraph}, {"terrain", testTerrain}, {"scatter", testScatter}, {"decals", testDecals}, {"water", testWater}, {"sequence", testSequence}, {"ragdoll", testRagdoll}, {"limbs", testLimbs}, {"crowd", testCrowd}, {"body_tree", testBodyTree}, {"body_changes", testBodyChanges}, {"zones", testZones}, {"stages", testStages}, {"heap", testHeap}, {"tape", testTape}, {"lua_order", testLuaOrder}, {"island_game", testIslandGame}, {"navigation", testNavigation}, {"joints", testJoints}, {"audio", testAudio}, {"acoustics", testAcoustics}, {"scripts", testScripts}, {"script_kit", testScriptKit}, {"assets", testAssets}, {"textures", testTextures}, {"import", testImport}, {"import_hash", testHash}, {"jobs", testJobs},
+const std::pair<const char*, void (*)()> kTests[] = {{"scene", testScene}, {"prefabs", testPrefabs}, {"serialization", testSerialization}, {"physics", testPhysics}, {"characters", testCharacters}, {"mesh_colliders", testMeshColliders}, {"animation", testAnimation}, {"animation_graph", testAnimationGraph}, {"terrain", testTerrain}, {"scatter", testScatter}, {"decals", testDecals}, {"water", testWater}, {"sequence", testSequence}, {"ragdoll", testRagdoll}, {"limbs", testLimbs}, {"crowd", testCrowd}, {"body_tree", testBodyTree}, {"body_changes", testBodyChanges}, {"zones", testZones}, {"stages", testStages}, {"particles", testParticles}, {"heap", testHeap}, {"tape", testTape}, {"lua_order", testLuaOrder}, {"island_game", testIslandGame}, {"navigation", testNavigation}, {"joints", testJoints}, {"audio", testAudio}, {"acoustics", testAcoustics}, {"scripts", testScripts}, {"script_kit", testScriptKit}, {"assets", testAssets}, {"textures", testTextures}, {"import", testImport}, {"import_hash", testHash}, {"jobs", testJobs},
                                                      {"render_graph", testRenderGraph}, {"audit", testAudit}, {"determinism", testDeterminism}, {"frame_rate", testFrameRate}};
 
 }  // namespace

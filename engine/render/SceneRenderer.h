@@ -169,9 +169,9 @@ public:
 
 private:
     enum ImageId { Depth, HiZ, Shadow, ShadowAtlas, AoRaw, Ao, Hdr, Bloom, Selection, Ldr, Velocity, Resolved, History, SunView, SunViewDepth, BounceVolume, AirNow, AirPast, AirSum, Behind, Lens, LensHalf, LensMotion, LensSoft, ImageCount };
-    enum BufferId { Instances, Meshes, Materials, Lights, Visible, DrawArgs, Visibility, Clusters, Stats, BounceCells, Exposure, Decals, Waters, Blades, GrassArgs, GrassPlan, Ground, GrassArgsTemplate, Particles, Palettes, ShadowViews, PastRows, PastPalettes, Lines, ArgsTemplate, StatsReadback, GlobalsBuffer, BufferCount };
+    enum BufferId { Instances, Meshes, Materials, Lights, Visible, DrawArgs, Visibility, Clusters, Stats, BounceCells, Exposure, Decals, Waters, Blades, GrassArgs, GrassPlan, Ground, GrassArgsTemplate, Particles, ParticleOrder, ParticleBirths, ParticleLooks, Palettes, ShadowViews, PastRows, PastPalettes, Lines, ArgsTemplate, StatsReadback, GlobalsBuffer, BufferCount };
     enum PipelineId {
-        CullPipe, HizPipe, ClusterPipe, SsaoPipe, TemporalPipe, BouncePipe, BouncePublishPipe, BloomPipe, GrassPlacePipe, AirPipe, AirSumPipe, ExposurePipe, LensPipe,
+        CullPipe, HizPipe, ClusterPipe, SsaoPipe, TemporalPipe, BouncePipe, BouncePublishPipe, BloomPipe, GrassPlacePipe, AirPipe, AirSumPipe, ExposurePipe, LensPipe, ParticlePlacePipe,
         DepthPipe, SkinDepthPipe, ShadowPipe, SkinShadowPipe, LocalShadowPipe, SkinLocalShadowPipe,
         LightingPipe, SkinLightingPipe, LampLightingPipe, SkinLampLightingPipe, VelocityPipe, SkinVelocityPipe, SunViewPipe, SkinSunViewPipe, VoxelPipe, SkinVoxelPipe, OverdrawPipe, SkyPipe, TransparentPipe, ParticlePipe, WaterPipe, MaskPipe, PostPipe, GridPipe, LinePipe,
         GrassDepthPipe, GrassPipe, GrassLampPipe, PipelineCount
@@ -368,7 +368,10 @@ private:
     Vec3 previousEye_{};
     Vec3 previousForward_{};
 
-    std::vector<ParticleInstance> particles_;
+    std::vector<ParticleBirth> births_;
+    std::vector<ParticleLook> looks_;
+    std::uint32_t particles_ = 0;  // At most, see ParticleSystem::write.
+    bool sortParticles_ = false;
     Mat4 cullViewProj_{};
     Vec3 cullEye_{};
     float cullScale_ = 1000;  // Pixels per meter one meter away.
