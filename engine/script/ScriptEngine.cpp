@@ -721,6 +721,32 @@ int ragdollOwner(lua_State* L) {
     return 1;
 }
 
+// Limbs.look(entity, point or entity), or nil to look ahead.
+int limbsLook(lua_State* L) {
+    World& w = worldOf(L);
+    const Entity e = animatorNear(L);
+    if (w.scene.get<Limbs>(e) == nullptr) w.scene.add<Limbs>(e).feet = false;
+    if (lua_isnoneornil(L, 2)) w.limbs.lookAhead(e);
+    else if (luaL_testudata(L, 2, kEntityMeta) != nullptr) w.limbs.lookAt(e, toEntity(L, 2));
+    else w.limbs.lookAt(e, toVec3(L, 2));
+    return 0;
+}
+
+// Limbs.reach(entity, bone, point, seconds), or nil for the point to let go.
+int limbsReach(lua_State* L) {
+    World& w = worldOf(L);
+    const Entity e = animatorNear(L);
+    const Rig* rig = w.assets.rig(w.scene.get<Animator>(e)->rig);
+    const char* name = luaL_checkstring(L, 2);
+    const int bone = rig != nullptr ? rig->findNode(name) : -1;
+    if (bone < 0) return luaL_error(L, "there is no bone '%s'", name);
+    if (w.scene.get<Limbs>(e) == nullptr) w.scene.add<Limbs>(e).feet = false;
+    const float seconds = static_cast<float>(luaL_optnumber(L, 4, 0.25));
+    if (lua_isnoneornil(L, 3)) w.limbs.letGo(e, bone, seconds);
+    else w.limbs.hold(e, bone, toVec3(L, 3), seconds);
+    return 0;
+}
+
 // Height and normal of the surface at a time that matches what is drawn, or nil.
 int waterHeight(lua_State* L) {
     World& world = worldOf(L);
@@ -1507,6 +1533,7 @@ void ScriptEngine::start(unsigned seed) {
     setFunctions(L, "Nav", {{"path", navPath}, {"nearest", navNearest}, {"random", navRandom}, {"clear", navClear}, {"rebuild", navRebuild}});
     setFunctions(L, "Terrain", {{"ground", terrainGround}});
     setFunctions(L, "Ragdoll", {{"start", ragdollStart}, {"stop", ragdollStop}, {"active", ragdollActive}, {"part", ragdollPart}, {"owner", ragdollOwner}});
+    setFunctions(L, "Limbs", {{"look", limbsLook}, {"reach", limbsReach}});
     setFunctions(L, "Sequence", {{"play", sequencePlay}, {"stop", sequenceStop}, {"skip", sequenceSkip}, {"time", sequenceTime}});
     setFunctions(L, "Water", {{"height", waterHeight}, {"depth", waterDepth}});
     setFunctions(L, "Audio", {{"play", audioPlay}, {"volume", audioVolume}});

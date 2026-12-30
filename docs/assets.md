@@ -7,7 +7,7 @@ Put files into the project folder and use them. There is no import step to start
 * **Pictures** are read on all processor cores in the background, get their mips, and are compressed: BC7 for colors and data, BC5 for normal maps. Up to 64 texels across they stay as they are. Meanwhile a small version is shown. The status bar counts what is still to do.
 * **Models** get their vertices sorted for the GPU and up to five detail levels per mesh.
 
-Results are kept in `~/.cache/orange`, under a fingerprint of the file they came from, so every project that uses the same picture shares one result. Set `ORANGE_CACHE` to keep them elsewhere. The folder can be deleted at any time. Exported games bring their results along.
+Results are kept in `~/.cache/orange`, under a fingerprint of the file they came from, so every project that uses the same picture shares one result. Set `ORANGE_CACHE` to keep them elsewhere. The editor keeps it below 8 GB by removing what was not used for the longest time, and it can be deleted at any time. Exported games bring their results along.
 
 You can still make `.ogt` files yourself with `orange_texcomp`, for example with `--best` for the highest quality, or `--mask` for a single channel in half the memory.
 

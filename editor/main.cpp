@@ -7,6 +7,8 @@
 #include <cstring>
 
 #include "editor/Editor.h"
+#include "engine/assets/ImportCache.h"
+#include "engine/core/Jobs.h"
 #include "engine/core/Log.h"
 
 using namespace orange;
@@ -91,6 +93,7 @@ int main(int argc, char** argv) {
                 editor.select(app.world.scene.find(selectName));
                 editor.frameSelection();
             }
+            Jobs::run([] { ImportCache::trim(std::uint64_t{8} << 30); });
             const auto onEvent = [&](const SDL_Event& e) { editor.event(e); };
             for (long frame = 0;; ++frame) {
                 for (const std::string& item : run) {

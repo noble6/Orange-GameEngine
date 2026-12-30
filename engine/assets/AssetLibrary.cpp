@@ -619,6 +619,7 @@ void AssetLibrary::importTexture(int id, const std::string& use) {
     if (openTexture(ImportCache::shipped(root_, t.name + "|" + use, ".ogt"), ready) || (known && openTexture(ImportCache::place(*known, ".ogt"), ready))) {
         const bool changed = !t.pending;
         t = std::move(ready);
+        if (known) ImportCache::use(ImportCache::place(*known, ".ogt"));
         if (changed) changedTextures_.push_back(id);
         return;
     }
@@ -653,8 +654,7 @@ void AssetLibrary::importTexture(int id, const std::string& use) {
         TextureAsset done = frame;
         if (openTexture(place, done)) {
             ImportCache::remember(file, how, key);
-            std::error_code ec;
-            fs::last_write_time(place, fs::file_time_type::clock::now(), ec);  // Still in use.
+            ImportCache::use(place);
             deliver(std::move(done), false, true);
             return;
         }
@@ -938,6 +938,7 @@ bool AssetLibrary::readMeshes(const std::string& path, std::uint64_t key, std::v
             // Names hold the path, and the same model may lie elsewhere now.
             for (MeshAsset& m : out) m.name = path + (m.name.rfind("#mesh") == std::string::npos ? std::string() : m.name.substr(m.name.rfind("#mesh")));
             modelBlobs_[path] = file;
+            if (file == ImportCache::place(key, ".mesh")) ImportCache::use(file);
             return true;
         }
     }

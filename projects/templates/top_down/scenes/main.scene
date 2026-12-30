@@ -146,7 +146,8 @@
     "Animator": {
      "rig": "models/character.glb",
      "clip": "Idle"
-    }
+    },
+    "Limbs": {}
    }
   },
   {

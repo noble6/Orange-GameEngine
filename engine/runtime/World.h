@@ -4,6 +4,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "engine/anim/Limbs.h"
 #include "engine/anim/Ragdoll.h"
 #include "engine/anim/Sequence.h"
 #include "engine/assets/AssetLibrary.h"
@@ -40,6 +41,7 @@ public:
 
     World() : scripts(*this) {
         animation.ragdolls = &ragdolls;
+        animation.limbs = &limbs;
         scene.prefabs = [this](const std::string& file) { return prefabEntities(file); };
     }
 
@@ -82,6 +84,7 @@ public:
     NavSystem navigation;
     SequenceSystem sequences;
     RagdollSystem ragdolls;
+    LimbSystem limbs;
     Input input;
     ScriptEngine scripts;
 

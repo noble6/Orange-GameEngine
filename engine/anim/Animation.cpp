@@ -1,4 +1,5 @@
 #include "engine/anim/Animation.h"
+#include "engine/anim/Limbs.h"
 #include "engine/anim/Ragdoll.h"
 
 #include <cgltf.h>
@@ -326,7 +327,14 @@ void AnimationSystem::advanceGraph(Entity e, Animator& a, const AnimGraph& graph
 
 void AnimationSystem::pose(Scene& scene, AssetLibrary& assets, Entity e, const Rig& rig, float lag, bool shown, std::vector<Mat4>& out) {
     posePlain(assets, *scene.get<Animator>(e), rig, lag, out);
+    if (limbs != nullptr) limbs->apply(scene, rig, e, lag, shown, out);
     if (ragdolls != nullptr) ragdolls->apply(scene, rig, e, shown, out);
+}
+
+void AnimationSystem::plainPose(Scene& scene, AssetLibrary& assets, Entity animator, std::vector<Mat4>& out) {
+    const Animator* a = scene.get<Animator>(animator);
+    const Rig* rig = a != nullptr ? assets.rig(a->rig) : nullptr;
+    if (rig != nullptr) posePlain(assets, *a, *rig, 0, out);
 }
 
 void AnimationSystem::poseOf(Scene& scene, AssetLibrary& assets, Entity animator, float lag, std::vector<Mat4>& out) {

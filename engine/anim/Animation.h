@@ -14,6 +14,7 @@ struct cgltf_data;
 namespace orange {
 
 class AssetLibrary;
+class LimbSystem;
 class RagdollSystem;
 
 BonePose blendPose(const BonePose& a, const BonePose& b, float t);
@@ -79,7 +80,10 @@ public:
 
     // Every node relative to the model, as it was lag seconds before the last tick.
     void poseOf(Scene& scene, AssetLibrary& assets, Entity animator, float lag, std::vector<Mat4>& out);
+    // The same as the clips have it, now, without limbs and ragdolls.
+    void plainPose(Scene& scene, AssetLibrary& assets, Entity animator, std::vector<Mat4>& out);
     const RagdollSystem* ragdolls = nullptr;
+    const LimbSystem* limbs = nullptr;
 
     static Entity animatorOf(Scene& scene, Entity e);
     int posesBuilt() const { return posesBuilt_; }

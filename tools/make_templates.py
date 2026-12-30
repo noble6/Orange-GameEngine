@@ -93,7 +93,7 @@ def sun(s, pitch=-48, yaw=35, intensity=3.4, color=(1.0, 0.95, 0.86)):
 def player(s, name, position, yaw=0, body=True, graph=None, **properties):
     root = s.add("Player", position, (0, yaw, 0), CharacterController={"radius": 0.32, "height": 1.8}, Script=script(name, **properties))
     if body:
-        part = s.add("Body", parent=root, Animator={"rig": "models/character.glb", "clip": "Idle", **({"graph": graph} if graph else {})})
+        part = s.add("Body", parent=root, Animator={"rig": "models/character.glb", "clip": "Idle", **({"graph": graph} if graph else {})}, Limbs={})
         for i in range(4):
             s.add(f"Body {i + 1}", parent=part, MeshRenderer={"mesh": f"models/character.glb#mesh0.{i}", "material": f"models/character.glb#material{i}"})
     return root
@@ -349,7 +349,7 @@ def island():
 
     p = Scene(71)
     guard = p.add("Guard", CharacterController={"radius": 0.32, "height": 1.8}, NavAgent={"speed": 1.5, "radius": 0.4, "acceleration": 12}, Script=script("guard"))
-    part = p.add("Body", parent=guard, Animator={"rig": "models/character.glb", "clip": "Idle", "graph": "models/character.anim"})
+    part = p.add("Body", parent=guard, Animator={"rig": "models/character.glb", "clip": "Idle", "graph": "models/character.anim"}, Limbs={"lookAt": "Player"})
     for i, material in enumerate(("models/character.glb#material0", mat("guard_shell"), mat("iron"), mat("guard_visor"))):
         p.add(f"Body {i + 1}", parent=part, MeshRenderer={"mesh": f"models/character.glb#mesh0.{i}", "material": material})
     p.save("prefabs/guard.prefab", prefab=True)

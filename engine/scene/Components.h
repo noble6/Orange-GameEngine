@@ -369,6 +369,29 @@ struct Animator {
     }
 };
 
+// Fits the animation of the Animator beside it to the world. See Limbs.h in engine/anim.
+struct Limbs {
+    static constexpr const char* kName = "Limbs";
+    bool feet = true;
+    float reach = 0.45f;
+    std::string lookAt;
+    float lookWeight = 1.0f;
+    float lookAngle = 75.0f;
+    std::string leftFoot, rightFoot, head;
+
+    template <class V>
+    void reflect(V& v) {
+        v.field("feet", feet, tooltip("Feet stand on slopes and steps"));
+        v.field("reach", reach, range(0.05f, 3.0f, 0.01f, "How far up and down feet look for the ground, in meters"));
+        v.field("lookAt", lookAt, tooltip("Name of the entity that the head follows. Scripts can choose something else"));
+        v.field("lookWeight", lookWeight, range(0.0f, 1.0f, 0.01f));
+        v.field("lookAngle", lookAngle, range(0.0f, 120.0f, 0.5f, "How far the head turns, in degrees"));
+        v.field("leftFoot", leftFoot, kind(FieldKind::Bone, "Found by its name if this is empty"));
+        v.field("rightFoot", rightFoot, kind(FieldKind::Bone, "Found by its name if this is empty"));
+        v.field("head", head, kind(FieldKind::Bone, "Found by its name if this is empty"));
+    }
+};
+
 // Follows a bone of the Animator on its parent. Put an offset on a child entity.
 struct BoneAttachment {
     static constexpr const char* kName = "BoneAttachment";
@@ -598,7 +621,7 @@ struct NavAgent {
 template <class... Ts>
 struct TypeList {};
 using OptionalComponents = TypeList<MeshRenderer, Light, Camera, RigidBody, Collider, CharacterController, Script,
-                                    AudioSource, ParticleEmitter, Animator, BoneAttachment, Joint, Terrain, Scatter, Decal, Water, Sequence, NavArea, NavAgent>;
+                                    AudioSource, ParticleEmitter, Animator, Limbs, BoneAttachment, Joint, Terrain, Scatter, Decal, Water, Sequence, NavArea, NavAgent>;
 
 template <class Fn, class... Ts>
 void forEachType(TypeList<Ts...>, Fn&& fn) {

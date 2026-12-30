@@ -1167,6 +1167,107 @@ void testTape() {
 }
 
 // Going limp in the middle of a run, coming to rest, and getting up again.
+void testLimbs() {
+    // One foot on a step, the other beside it, then a slope.
+    World w;
+    w.assets.setRoot(fs::path(ORANGE_PROJECTS) / "templates" / "third_person");
+    Scene& s = w.scene;
+    const auto block = [&](const char* name, const Vec3& size, const Vec3& at, const Quat& turn) {
+        const Entity e = s.create(name);
+        s.add<Collider>(e).size = size;
+        s.transform(e).position = at;
+        s.transform(e).rotation = turn;
+        s.markDirty(e);
+        return e;
+    };
+    block("Floor", {60, 1, 60}, {0, -0.5f, 0}, Quat{});
+    block("Step", {2, 0.25f, 4}, {-1, 0.125f, 0}, Quat{});
+    const Quat slope = axisAngle(Vec3{1, 0, 0}, radians(20.0f));
+    block("Slope", {4, 1, 8}, {10, 0, 0}, slope);
+    const auto person = [&](const char* name, const Vec3& at) {
+        const Entity hero = s.create(name);
+        s.add<CharacterController>(hero);
+        s.transform(hero).position = at;
+        const Entity body = s.create("Body", hero);
+        s.add<Animator>(body).rig = "models/character.glb";
+        s.get<Animator>(body)->clip = "Idle";
+        s.add<Limbs>(body);
+        return body;
+    };
+    const Entity onStep = person("A", {0, 0.4f, 0});
+    const Entity onSlope = person("B", {10, 1.0f, 0});
+    const auto tick = [&] {
+        for (const Entity body : {onStep, onSlope}) {
+            const Entity hero = s.transform(body).parent;
+            Vec3& v = s.get<CharacterController>(hero)->velocity;
+            v = Vec3{0, v.y - 9.81f * World::kTick, 0};
+            w.physics.moveCharacter(s, hero, World::kTick);
+        }
+        w.tick();
+    };
+    w.startPlay();
+    for (int i = 0; i < 150; ++i) tick();
+    const Rig& rig = *w.assets.rig("models/character.glb");
+    std::vector<Mat4> rest;
+    rig.pose(-1, 0, -1, 0, 1, rest);
+    const float ankle = translationOf(rest[static_cast<std::size_t>(rig.findNode("Foot.L"))]).y;
+    const auto bone = [&](Entity e, const char* name) {
+        Mat4 m;
+        CHECK(w.animation.boneTransform(s, w.assets, e, name, m));
+        return m;
+    };
+    const auto place = [&](Entity e, const char* name) { return translationOf(bone(e, name)); };
+    const auto turned = [&](Entity e, const char* name) {  // Which way up a bone is now.
+        Vec3 p, k;
+        Quat q, r;
+        decomposeTransform(bone(e, name), p, q, k);
+        decomposeTransform(rest[static_cast<std::size_t>(rig.findNode(name))], p, r, k);
+        return q * conjugate(r);
+    };
+    const float left = place(onStep, "Foot.L").y;
+    const float right = place(onStep, "Foot.R").y;
+    std::printf("  feet stand at %.3f and %.3f m, the ground is at 0.250 and 0\n", static_cast<double>(left - ankle), static_cast<double>(right - ankle));
+    CHECK(near(left - ankle, 0.25f, 0.03f) && near(right - ankle, 0, 0.03f));
+    // Legs keep their length.
+    for (const char* side : {"L", "R"}) {
+        const std::string foot = std::string("Foot.") + side, shin = std::string("LowerLeg.") + side, thigh = std::string("UpperLeg.") + side;
+        CHECK(near(length(place(onStep, foot.c_str()) - place(onStep, shin.c_str())), 0.41f, 1e-3f) && near(length(place(onStep, shin.c_str()) - place(onStep, thigh.c_str())), 0.41f, 1e-3f));
+        // And knees bend forward, which is where the character looks.
+        CHECK(place(onStep, shin.c_str()).z < 0.5f * (place(onStep, foot.c_str()).z + place(onStep, thigh.c_str()).z) + 1e-3f);
+    }
+    const Vec3 up = rotate(turned(onSlope, "Foot.L"), Vec3{0, 1, 0});
+    CHECK(dot(up, rotate(slope, Vec3{0, 1, 0})) > 0.99f);
+
+    // A hand that reaches, and lets go again.
+    const Vec3 button = place(onStep, "UpperArm.R") + Vec3{0.1f, 0.05f, -0.4f};
+    const int hand = rig.findNode("Hand.R");
+    w.limbs.hold(onStep, hand, button, 0.2f);
+    for (int i = 0; i < 20; ++i) tick();
+    CHECK(length(place(onStep, "Hand.R") - button) < 0.01f);
+    w.limbs.hold(onStep, hand, button + Vec3{0, 0, -5}, 0.2f);  // Too far: stretched, not torn.
+    tick();
+    CHECK(near(length(place(onStep, "Hand.R") - place(onStep, "UpperArm.R")), 0.52f, 0.01f));
+    w.limbs.letGo(onStep, hand, 0.2f);
+    for (int i = 0; i < 20; ++i) tick();
+    CHECK(place(onStep, "Hand.R").y < button.y - 0.2f);
+
+    // The head follows a point to the side, and ignores what is behind.
+    const auto gaze = [&] { return rotate(turned(onStep, "Head"), Vec3{0, 0, -1}); };
+    const Vec3 thing = place(onStep, "Head") + Vec3{3, 0.5f, -3};
+    w.limbs.lookAt(onStep, thing);
+    Vec3 last = gaze();
+    float most = 0;
+    for (int i = 0; i < 120; ++i) {
+        tick();
+        most = std::max(most, length(gaze() - last));
+        last = gaze();
+    }
+    CHECK(dot(last, normalizedOrZero(thing - place(onStep, "Head"))) > 0.99f && most < 0.12f);
+    w.limbs.lookAt(onStep, place(onStep, "Head") + Vec3{0, 0, 4});
+    for (int i = 0; i < 120; ++i) tick();
+    CHECK(dot(gaze(), Vec3{0, 0, -1}) > 0.95f);
+}
+
 void testRagdoll() {
     const auto fall = [](bool print) {
         World w;
@@ -1795,7 +1896,7 @@ void testNavigation() {
     }
 }
 
-const std::pair<const char*, void (*)()> kTests[] = {{"scene", testScene}, {"prefabs", testPrefabs}, {"serialization", testSerialization}, {"physics", testPhysics}, {"characters", testCharacters}, {"mesh_colliders", testMeshColliders}, {"animation", testAnimation}, {"animation_graph", testAnimationGraph}, {"terrain", testTerrain}, {"scatter", testScatter}, {"decals", testDecals}, {"water", testWater}, {"sequence", testSequence}, {"ragdoll", testRagdoll}, {"tape", testTape}, {"lua_order", testLuaOrder}, {"island_game", testIslandGame}, {"navigation", testNavigation}, {"joints", testJoints}, {"scripts", testScripts}, {"script_kit", testScriptKit}, {"assets", testAssets}, {"textures", testTextures}, {"import", testImport}, {"import_hash", testHash}, {"jobs", testJobs},
+const std::pair<const char*, void (*)()> kTests[] = {{"scene", testScene}, {"prefabs", testPrefabs}, {"serialization", testSerialization}, {"physics", testPhysics}, {"characters", testCharacters}, {"mesh_colliders", testMeshColliders}, {"animation", testAnimation}, {"animation_graph", testAnimationGraph}, {"terrain", testTerrain}, {"scatter", testScatter}, {"decals", testDecals}, {"water", testWater}, {"sequence", testSequence}, {"ragdoll", testRagdoll}, {"limbs", testLimbs}, {"tape", testTape}, {"lua_order", testLuaOrder}, {"island_game", testIslandGame}, {"navigation", testNavigation}, {"joints", testJoints}, {"scripts", testScripts}, {"script_kit", testScriptKit}, {"assets", testAssets}, {"textures", testTextures}, {"import", testImport}, {"import_hash", testHash}, {"jobs", testJobs},
                                                      {"render_graph", testRenderGraph}, {"audit", testAudit}, {"determinism", testDeterminism}, {"frame_rate", testFrameRate}};
 
 }  // namespace

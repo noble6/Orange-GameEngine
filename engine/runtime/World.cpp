@@ -40,6 +40,7 @@ void World::stopPlay() {
     scripts.stop();
     sequences.clear();
     ragdolls.clear();
+    limbs.clear();
     saves.flush();
     physics.stop();
     navigation.stop();
@@ -281,6 +282,7 @@ void World::simulate() {
     }
     flushDestroyed();
     scene.updateTransforms();
+    limbs.update(scene, assets, physics, animation, kTick);
     {
         ORANGE_PROFILE("particles");
         particles.update(scene, kTick);

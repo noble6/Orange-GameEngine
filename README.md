@@ -25,7 +25,7 @@ A game engine and editor for Linux, written in C++20 and Vulkan, that treats per
 * **Project hub:** start from a third person, first person or top down template, from Beacon Island, a small complete game, or from nothing
 * **Rendering:** GPU culling with two phase occlusion, automatic detail levels, clustered lights, cached sun and lamp shadows, physically based materials, bounced sunlight, screen reflections, temporal anti-aliasing and upscaling, dynamic resolution, light shafts in fog, ambient occlusion, bloom, depth of field, motion blur, eye adaptation, decals, water, transparency, particles
 * **Prefabs:** instances follow their file and keep their own changes, with apply, revert and nesting
-* **Animation:** skinned glTF models, a graph editor with states, mixes, layers and events, cross fades, objects attached to bones, ragdolls, reduced update rate in the distance
+* **Animation:** skinned glTF models, a graph editor with states, mixes, layers and events, cross fades, feet that stand on slopes and steps, heads that look and hands that reach, objects attached to bones, ragdolls, reduced update rate in the distance
 * **Sequencer:** cutscenes with camera shots and blends, keys on any property, animation, sound and events
 * **Terrain:** landscapes generated with erosion, sculpting and painting brushes, four blended materials, detail levels, grass and scattered plants placed by rules
 * **Water:** waves that look and act the same, floating bodies, swimming characters

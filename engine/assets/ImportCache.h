@@ -29,6 +29,7 @@ public:
     // The same for games that were exported. Files are named by their path in the project and trusted as they are.
     static std::filesystem::path shipped(const std::filesystem::path& root, const std::string& name, const char* extension);
 
+    static void use(const std::filesystem::path& result);  // Remembers that it is still needed.
     // Deletes what was not used for the longest time until the folder is smaller than this.
     static void trim(std::uint64_t bytes);
 };

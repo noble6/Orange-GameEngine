@@ -65,6 +65,9 @@
      "rig": "models/character.glb",
      "clip": "Idle",
      "graph": "models/character.anim"
+    },
+    "Limbs": {
+     "lookAt": "Player"
     }
    }
   },

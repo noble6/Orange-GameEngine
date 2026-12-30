@@ -32,6 +32,26 @@ end
 
 The Third Person template comes with a finished graph.
 
+## Limbs: feet, head and hands
+
+![The same pose with and without Limbs](images/limbs.jpg)
+
+Clips are made for a flat floor and an empty room. Add the **Limbs** component beside the Animator and the pose is fitted to the world:
+
+* **Feet** stand on slopes and steps. The hips come down until the lower foot has ground, and soles tilt with it. In the air, in water and as a ragdoll the feet are left alone.
+* **Look At** names an entity that the head follows, within Look Angle. What is behind is ignored.
+* **Hands** reach for a point when a script says so.
+
+```lua
+Limbs.look(entity, enemy)                          -- or a point, or nil to look ahead
+Limbs.reach(entity, "Hand.R", door.position, 0.3)  -- over 0.3 seconds. Call it again to move the point
+Limbs.reach(entity, "Hand.R", nil, 0.3)            -- let go
+```
+
+Feet and head are found by their names in the usual exports, such as `Foot.L`, `LeftFoot` or `mixamorig:Head`. Otherwise choose the bones in the component. The origin of the model has to be between its feet, at the height of the soles.
+
+A character costs about 5 microseconds per tick. It only changes the picture. Where a character is, and whether it stands, is up to the simulation as before.
+
 ## Ragdolls
 
 ```lua

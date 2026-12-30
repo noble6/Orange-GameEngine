@@ -148,6 +148,12 @@ fs::path ImportCache::shipped(const fs::path& root, const std::string& name, con
     return root / "cache" / (hex(hash(name.data(), name.size(), 78)) + extension);
 }
 
+void ImportCache::use(const fs::path& result) {
+    std::error_code ec;
+    const auto now = fs::file_time_type::clock::now();
+    if (now - fs::last_write_time(result, ec) > std::chrono::hours(24) && !ec) fs::last_write_time(result, now, ec);
+}
+
 void ImportCache::trim(std::uint64_t limit) {
     struct Item {
         fs::path path;
@@ -160,8 +166,11 @@ void ImportCache::trim(std::uint64_t limit) {
     std::uint64_t total = 0;
     for (auto it = fs::recursive_directory_iterator(directory(), ec); !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
         const std::string x = it->path().extension().string();
+        const std::string name = it->path().stem().string();
         std::error_code e;
-        if (!it->is_regular_file(e) || (x != ".ogt" && x != ".mesh")) continue;  // Only what was put here by import.
+        // Only what an import put here, in case somebody chose a folder that holds other things.
+        if (!it->is_regular_file(e) || (x != ".ogt" && x != ".mesh") || name.size() != 16 || name.find_first_not_of("0123456789abcdef") != std::string::npos ||
+            it->path().parent_path().filename().string() != name.substr(0, 2)) continue;
         items.push_back({it->path(), it->file_size(e), it->last_write_time(e)});
         total += items.back().bytes;
     }
