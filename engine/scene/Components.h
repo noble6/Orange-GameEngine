@@ -293,9 +293,35 @@ struct ParticleEmitter {
 };
 
 // Plays clips of an imported model. Sits on the model's root, meshes below it follow.
+struct BonePose {
+    Vec3 position{};
+    Quat rotation{};
+    Vec3 scale{1, 1, 1};
+};
+
+// Where an Animator is in its graph, see AnimGraph.h.
+struct AnimPlayback {
+    struct Layer {
+        int state = -1;
+        int previous = -1;
+        float phase = 0;  // 0 to 1 through the state.
+        float previousPhase = 0;
+        float blend = 1;
+        float fade = 0;
+        std::vector<BonePose> frozen;  // Taken when a fade was interrupted. Replaces the previous state.
+        float frozenWeight = 0;
+        bool finished = false;
+    };
+    std::uint64_t version = 0;
+    std::vector<float> values;
+    std::vector<float> eased;  // The same, but following within a tenth of a second. Clips are mixed by these.
+    std::vector<Layer> layers;
+};
+
 struct Animator {
     static constexpr const char* kName = "Animator";
     std::string rig;
+    std::string graph;
     std::string clip;
     float speed = 1.0f;
     float fade = 0.2f;
@@ -308,10 +334,12 @@ struct Animator {
     float previousTime = 0.0f;
     float blend = 1.0f;
     bool finished = false;
+    AnimPlayback playback;
 
     template <class V>
     void reflect(V& v) {
         v.field("rig", rig, kind(FieldKind::Rig, "The model file the skeleton comes from"));
+        v.field("graph", graph, kind(FieldKind::AnimationGraph, "Chooses clips by itself. Without one, the clip below plays"));
         v.field("clip", clip, kind(FieldKind::Clip, "Changing it cross fades to the new clip"));
         v.field("speed", speed, range(-10.0f, 10.0f, 0.01f));
         v.field("fade", fade, range(0.0f, 5.0f, 0.01f, "Seconds to blend between clips"));

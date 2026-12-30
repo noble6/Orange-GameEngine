@@ -176,7 +176,8 @@
     },
     "Animator": {
      "rig": "models/character.glb",
-     "clip": "Idle"
+     "clip": "Idle",
+     "graph": "models/character.anim"
     }
    }
   },

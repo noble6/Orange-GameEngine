@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Builds the animated character used by the templates: a skinned mesh, a skeleton and five clips.
+"""Builds the animated character used by the templates: a skinned mesh, a skeleton and seven clips.
 
 Everything is computed here, so the model carries no third party license.
     python3 tools/make_character.py OUTPUT.glb
@@ -221,9 +221,31 @@ def fall(t):
     return pose, None
 
 
+def land(t):
+    k = math.sin(math.pi * min(1, t * 1.15 + 0.12)) ** 1.5 if t < 0.77 else 0.0
+    pose = {"Spine": (-16 * k, 0, 0), "Chest": (-10 * k, 0, 0), "Head": (16 * k, 0, 0)}
+    for side, x in (("L", -1), ("R", 1)):
+        pose[f"UpperArm.{side}"] = (-14 * k, 0, x * (9 + 24 * k))
+        pose[f"LowerArm.{side}"] = (18 + 24 * k, 0, 0)
+        pose[f"UpperLeg.{side}"] = (42 * k + 4, 0, x * 4)
+        pose[f"LowerLeg.{side}"] = (-76 * k - 8, 0, 0)
+        pose[f"Foot.{side}"] = (34 * k + 4, 0, 0)
+    return pose, 0
+
+
+def wave(t):
+    k = min(1, 5 * t, 5 * (1 - t))
+    k = k * k * (3 - 2 * k)
+    pose = idle(0)[0]
+    pose["UpperArm.R"] = (12 * k - 4, 0, 10 + 118 * k)
+    pose["LowerArm.R"] = (18 - 8 * k, 0, k * (34 + 26 * math.sin(t * TAU * 3)))
+    return pose, 0
+
+
 # name, seconds, keys, loops, pose function
 CLIPS = [("Idle", 3.2, 24, True, idle), ("Walk", 1.0, 30, True, gait(25, 3, 44, 6, 22, 20, -3, 7, 0)), ("Run", 0.64, 24, True, gait(43, 11, 82, 16, 46, 84, -13, 10, 0.07)),
-         ("Jump", 0.5, 14, False, jump), ("Fall", 0.9, 14, True, fall)]
+         ("Jump", 0.5, 14, False, jump), ("Fall", 0.9, 14, True, fall),
+         ("Land", 0.42, 14, False, land), ("Wave", 2.0, 40, False, wave)]
 
 # In the order build() first uses them, so primitive and material numbers match.
 MATERIALS = {"suit": ([0.09, 0.1, 0.13, 1], 0.1, 0.72, None), "shell": ([0.86, 0.87, 0.9, 1], 0.05, 0.38, None), "accent": ([1.0, 0.36, 0.04, 1], 0.1, 0.42, None),

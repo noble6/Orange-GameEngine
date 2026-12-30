@@ -367,6 +367,37 @@ const Rig* AssetLibrary::rig(const std::string& name) {
     return rigs_.try_emplace(name).first->second.get();
 }
 
+bool AssetLibrary::loadGraphFile(const std::string& name, GraphFile& file) {
+    file.modified = modifiedTime(resolve(name));
+    std::ifstream in(resolve(name));
+    const Json json = in ? Json::parse(in, nullptr, false) : Json();
+    if (!json.is_object()) {
+        ORANGE_ERROR("Cannot load animation graph %s", name.c_str());
+        return false;
+    }
+    AnimGraph graph;
+    graph.read(json);
+    for (const std::string& problem : graph.link()) ORANGE_WARN("%s: %s", name.c_str(), problem.c_str());
+    setAnimGraph(name, std::move(graph));
+    return true;
+}
+
+const AnimGraph* AssetLibrary::animGraph(const std::string& name) {
+    if (name.empty()) return nullptr;
+    const auto [it, fresh] = graphs_.try_emplace(name);
+    if (fresh) loadGraphFile(name, it->second);
+    return it->second.graph.get();
+}
+
+AnimGraph* AssetLibrary::setAnimGraph(const std::string& name, AnimGraph graph) {
+    graph.link();
+    graph.version = ++graphVersion_;
+    std::unique_ptr<AnimGraph>& kept = graphs_[name].graph;
+    if (kept == nullptr) kept = std::make_unique<AnimGraph>();
+    *kept = std::move(graph);
+    return kept.get();
+}
+
 int AssetLibrary::material(const std::string& name) {
     if (const auto it = materialIds_.find(name); it != materialIds_.end()) return it->second;
     const std::string file = name.substr(0, name.find('#'));
@@ -697,6 +728,14 @@ bool AssetLibrary::pollChanges() {
             ORANGE_INFO("Reloaded %s", t.name.c_str());
         }
         t.modified = now;
+    }
+    for (auto& [name, file] : graphs_) {
+        const auto now = modifiedTime(resolve(name));
+        if (now == fs::file_time_type{} || now == file.modified) continue;
+        if (loadGraphFile(name, file)) {
+            changed = true;
+            ORANGE_INFO("Reloaded %s", name.c_str());
+        }
     }
     return changed;
 }

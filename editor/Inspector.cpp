@@ -71,7 +71,7 @@ std::vector<std::string> listAssets(const fs::path& root, FieldKind kind) {
         }
         const AssetType t = assetType(it->path());
         const bool match = ((kind == FieldKind::Mesh || kind == FieldKind::Rig) && t == AssetType::Model) || (kind == FieldKind::Material && t == AssetType::Material) || (kind == FieldKind::Texture && t == AssetType::Texture) ||
-                           (kind == FieldKind::ScriptFile && t == AssetType::Script) || (kind == FieldKind::Sound && t == AssetType::Sound);
+                           (kind == FieldKind::ScriptFile && t == AssetType::Script) || (kind == FieldKind::Sound && t == AssetType::Sound) || (kind == FieldKind::AnimationGraph && t == AssetType::Animation);
         if (match) out.push_back(it->path().lexically_relative(root).generic_string());
     }
     std::sort(out.begin(), out.end());
@@ -114,7 +114,7 @@ bool assetField(const char* id, std::string& value, FieldKind kind, AssetLibrary
             const std::string path(static_cast<const char*>(p->Data));
             const AssetType t = assetType(path);
             const bool match = ((kind == FieldKind::Mesh || kind == FieldKind::Rig) && t == AssetType::Model) || (kind == FieldKind::Material && t == AssetType::Material) || (kind == FieldKind::Texture && t == AssetType::Texture) ||
-                               (kind == FieldKind::ScriptFile && t == AssetType::Script) || (kind == FieldKind::Sound && t == AssetType::Sound);
+                               (kind == FieldKind::ScriptFile && t == AssetType::Script) || (kind == FieldKind::Sound && t == AssetType::Sound) || (kind == FieldKind::AnimationGraph && t == AssetType::Animation);
             if (match && p->IsDelivery()) {
                 value = path;
                 changed = true;
@@ -714,6 +714,8 @@ void Editor::drawEnvironment() {
     if (f.changed) beginEnvironmentEdit();
     ImGui::End();
 }
+
+bool Editor::assetPicker(const char* id, std::string& value, FieldKind kind) { return assetField(id, value, kind, world_.assets); }
 
 void Editor::drawMaterialEditor() {
     if (!beginPanel("Material", materialDirty_ ? ImGuiWindowFlags_UnsavedDocument : 0)) return;

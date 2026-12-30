@@ -29,6 +29,7 @@ public:
 
     void update(float dt);
     void dispatch(const std::vector<CollisionEvent>& events);
+    void dispatch(const std::vector<std::pair<Entity, std::string>>& animationEvents);
     void entityDestroyed(Script& script);
 
     // Runs a chunk from the editor console and returns its printed result.

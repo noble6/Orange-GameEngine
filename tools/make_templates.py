@@ -29,6 +29,41 @@ DUSK = {"skyTop": [0.02, 0.03, 0.07], "skyHorizon": [0.16, 0.14, 0.2], "ground":
 MESH = {"shape": "Mesh"}
 
 
+
+
+def state(name, x, y, clip=None, **more):
+    return {"name": name, "x": x, "y": y, **({"clip": clip} if clip else {}), **more}
+
+
+def when(parameter, op="on", value=None):
+    return {"parameter": parameter, "is": op, **({"value": value} if value is not None else {})}
+
+
+STEP = [{"name": "step", "phase": 0.0}, {"name": "step", "phase": 0.5}]
+CHARACTER = {
+    "rig": "models/character.glb",
+    "parameters": [{"name": "speed", "value": 0}, {"name": "pace", "value": 1}, {"name": "grounded", "value": 1}, {"name": "jump", "trigger": True}, {"name": "wave", "trigger": True}],
+    "layers": [
+        {"name": "Body", "start": "Idle",
+         "states": [state("Idle", 40, 60, "Idle"),
+                    state("Move", 280, 60, blend="speed", motions=[{"clip": "Walk", "at": 1.55}, {"clip": "Run", "at": 5.6}], speedParameter="pace", events=STEP),
+                    state("Jump", 40, 180, "Jump", loop=False), state("Fall", 280, 180, "Fall"), state("Land", 520, 120, "Land", loop=False)],
+         "transitions": [{"from": "Idle", "to": "Move", "fade": 0.18, "when": [when("speed", ">", 0.3)]},
+                         {"from": "Move", "to": "Idle", "fade": 0.22, "when": [when("speed", "<", 0.2)]},
+                         {"to": "Jump", "fade": 0.08, "when": [when("jump")]},
+                         {"from": "Jump", "to": "Fall", "fade": 0.25, "after": 1.0},
+                         {"from": "Idle", "to": "Fall", "fade": 0.2, "when": [when("grounded", "off")]},
+                         {"from": "Move", "to": "Fall", "fade": 0.2, "when": [when("grounded", "off")]},
+                         {"from": "Fall", "to": "Move", "fade": 0.12, "when": [when("grounded"), when("speed", ">", 1)]},
+                         {"from": "Fall", "to": "Land", "fade": 0.06, "when": [when("grounded")]},
+                         {"from": "Land", "to": "Move", "fade": 0.15, "when": [when("speed", ">", 1)]},
+                         {"from": "Land", "to": "Idle", "fade": 0.2, "after": 0.8}]},
+        {"name": "Arm", "bone": "UpperArm.R", "start": "Nothing",
+         "states": [state("Nothing", 40, 60), state("Wave", 280, 60, "Wave", loop=False)],
+         "transitions": [{"from": "Nothing", "to": "Wave", "fade": 0.15, "when": [when("wave")]}, {"from": "Wave", "to": "Nothing", "fade": 0.2, "after": 0.9}]}],
+}
+
+
 def begin(folder, title, about, materials, scripts, character=True):
     make_samples.ROOT = OUT / folder
     if make_samples.ROOT.exists():
@@ -48,10 +83,10 @@ def sun(s, pitch=-48, yaw=35, intensity=3.4, color=(1.0, 0.95, 0.86)):
     s.add("Sun", (0, 20, 0), (pitch, yaw, 0), Light={"type": "Directional", "color": list(color), "intensity": intensity})
 
 
-def player(s, name, position, yaw=0, body=True, **properties):
+def player(s, name, position, yaw=0, body=True, graph=None, **properties):
     root = s.add("Player", position, (0, yaw, 0), CharacterController={"radius": 0.32, "height": 1.8}, Script=script(name, **properties))
     if body:
-        part = s.add("Body", parent=root, Animator={"rig": "models/character.glb", "clip": "Idle"})
+        part = s.add("Body", parent=root, Animator={"rig": "models/character.glb", "clip": "Idle", **({"graph": graph} if graph else {})})
         for i in range(4):
             s.add(f"Body {i + 1}", parent=part, MeshRenderer={"mesh": f"models/character.glb#mesh0.{i}", "material": f"models/character.glb#material{i}"})
     return root
@@ -94,7 +129,8 @@ def third_person():
     sun(s)
     s.add("Main Camera", (0, 2.4, 13.5), (-10, 0, 0), Camera={"fov": 62})
     s.add("Terrain", MeshRenderer={"mesh": "models/terrain.obj", "material": mat("ground")}, Collider=MESH)
-    player(s, "player", (0, 0.1, 9))
+    write("models/character.anim", CHARACTER)
+    player(s, "player", (0, 0.1, 9), graph="models/character.anim")
     course = s.group("Course")
     for i in range(6):
         s.block("Step", (-6, 0.15 + i * 0.3, 1 - i * 0.9), (3, 0.3 + i * 0.6, 0.9), mat("wall"), course)

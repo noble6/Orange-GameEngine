@@ -19,7 +19,7 @@ constexpr ImU32 kAccent = IM_COL32(255, 138, 30, 255);
 constexpr const char* kAssetPayload = "ORANGE_ASSET";
 constexpr const char* kEntityPayload = "ORANGE_ENTITY";
 
-enum class AssetType { Folder, Scene, Prefab, Script, Material, Texture, Model, Sound, Other };
+enum class AssetType { Folder, Scene, Prefab, Script, Material, Texture, Model, Animation, Sound, Other };
 AssetType assetType(const std::filesystem::path& path);
 const char* assetIcon(AssetType type);
 ImU32 assetColor(AssetType type);
@@ -161,6 +161,17 @@ private:
     void drawInspector();
     void drawEnvironment();
     void drawMaterialEditor();
+    bool assetPicker(const char* id, std::string& value, FieldKind kind);
+
+    // AnimationPanel.cpp
+    void drawAnimation();
+    bool openGraph(const std::string& name);
+    std::string createGraph(const std::string& name, const std::string& rig);
+    void graphEdited();
+    void graphStep(std::vector<Json>& from, std::vector<Json>& to);
+    bool saveGraph();
+    void graphDelete();
+    bool graphShortcut(const std::string& action);
     bool scriptProperties(Script& script);
 
     // Assets.cpp
@@ -284,6 +295,24 @@ private:
     std::string selectedAsset_;
     std::string materialName_;
     bool materialDirty_ = false;
+
+    // The graph being edited is a copy. Every change goes to the assets at once, and to the file on save.
+    std::string graphName_;
+    AnimGraph graph_;
+    std::uint64_t graphSeen_ = 0;
+    Json graphLast_;
+    Json graphSaved_;
+    std::vector<Json> graphUndo_;
+    std::vector<Json> graphRedo_;
+    std::vector<std::string> graphProblems_;
+    unsigned graphEditing_ = 0;
+    int graphLayer_ = 0;
+    int graphState_ = -1;
+    int graphTransition_ = -1;
+    int graphLink_ = -2;  // State a new transition starts at, -1 for any.
+    bool graphDrag_ = false;
+    bool graphFocused_ = false;
+    Vec2 graphPan_{200, -40};
     std::string scriptPath_;
     std::string scriptText_;
     std::string scriptSaved_;

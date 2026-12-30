@@ -528,6 +528,110 @@ void testAnimation() {
     CHECK(near(m.rows[1] * 2 + m.rows[3], -1, 0.01f) && near(m.rows[5] * 2 + m.rows[7], 1, 0.01f));
 }
 
+// The graph of the third person template: states, mixes, layers, triggers and changes of mind.
+void testAnimationGraph() {
+    World w;
+    w.assets.setRoot(fs::path(ORANGE_PROJECTS) / "templates" / "third_person");
+    const Entity e = w.scene.create("Body");
+    w.scene.add<Animator>(e).rig = "models/character.glb";
+    w.scene.get<Animator>(e)->graph = "models/character.anim";
+    const AnimGraph* graph = w.assets.animGraph("models/character.anim");
+    const Rig* rig = w.assets.rig("models/character.glb");
+    CHECK(graph != nullptr && rig != nullptr);
+    if (graph == nullptr || rig == nullptr) return;
+    AnimGraph copy;
+    copy.read(graph->write());
+    CHECK(copy.write() == graph->write() && copy.link().empty());
+    w.startPlay();
+    std::vector<std::string> events;
+    float jumped = 0;  // The furthest any bone went in one tick.
+    std::vector<Vec3> last;
+    const auto bones = [&] {
+        std::vector<Vec3> at;
+        for (const Rig::Node& n : rig->nodes) {
+            Mat4 m;
+            CHECK(w.animation.boneTransform(w.scene, w.assets, e, n.name, m));
+            at.push_back(translationOf(m));
+        }
+        return at;
+    };
+    const auto run = [&](int ticks) {
+        for (int i = 0; i < ticks; ++i) {
+            w.tick();
+            for (const auto& [who, name] : w.animation.events()) events.push_back(name);
+            const std::vector<Vec3> now = bones();
+            for (std::size_t b = 0; b < last.size(); ++b) jumped = std::max(jumped, length(now[b] - last[b]));
+            last = now;
+        }
+    };
+    const auto set = [&](const char* name, float v) { CHECK(w.animation.setParameter(w.assets, *w.scene.get<Animator>(e), name, v)); };
+    const auto state = [&](std::size_t layer = 0) { return graph->layers[layer].states[static_cast<std::size_t>(w.scene.get<Animator>(e)->playback.layers[layer].state)].name; };
+    run(5);
+    CHECK(state() == "Idle" && state(1) == "Nothing");
+    CHECK(!w.animation.setParameter(w.assets, *w.scene.get<Animator>(e), "nonsense", 1));
+    // Walking takes one second per round and two steps, running 0.64 seconds.
+    set("speed", 1.55f);
+    run(20);
+    CHECK(state() == "Move");
+    events.clear();
+    run(120);
+    CHECK(events.size() == 4 && events[0] == "step");
+    set("speed", 5.6f);
+    run(20);
+    events.clear();
+    jumped = 0;
+    run(192);
+    CHECK(events.size() == 10);
+    const float running = jumped;  // The fastest thing it does by itself.
+    jumped = 0;
+    // Waving moves the right arm only, and ends by itself.
+    set("speed", 0);
+    run(60);
+    CHECK(state() == "Idle");
+    const auto bone = [&](const char* name) { return last[static_cast<std::size_t>(rig->findNode(name))]; };
+    const Vec3 hand = bone("Hand.R");
+    const Vec3 other = bone("Hand.L");
+    set("wave", 1);
+    run(60);
+    CHECK(state(1) == "Wave" && bone("Hand.R").y > hand.y + 0.4f && length(bone("Hand.L") - other) < 0.05f);
+    run(90);
+    CHECK(state(1) == "Nothing" && length(bone("Hand.R") - hand) < 0.05f);
+    // Jump is a trigger: it is used up, falls over into Fall and ends on the ground.
+    set("jump", 1);
+    set("grounded", 0);
+    run(2);
+    CHECK(state() == "Jump");
+    run(35);
+    CHECK(state() == "Fall");
+    set("grounded", 1);
+    run(2);
+    CHECK(state() == "Land");
+    run(40);
+    CHECK(state() == "Idle");
+    // A 0.08 s fade into a jump may move a foot by half a meter, which peaks at 0.15 m per tick on top of running.
+    CHECK(jumped < running + 0.16f);
+    // Whatever happens and however fast it changes its mind, no bone teleports.
+    jumped = 0;
+    std::mt19937 random(5);
+    for (int i = 0; i < 400; ++i) {
+        set("speed", static_cast<float>(random() % 7));
+        set("grounded", static_cast<float>(random() % 4 != 0));
+        if (random() % 5 == 0) set("jump", 1);
+        if (random() % 5 == 0) set("wave", 1);
+        run(1 + static_cast<int>(random() % 9));
+    }
+    std::printf("  furthest a bone moved in a tick: %.3f m, running %.3f m\n", static_cast<double>(jumped), static_cast<double>(running));
+    CHECK(jumped < running + 0.16f);
+    // An edit of the graph while it plays keeps the values and the state.
+    copy.layers[0].states[1].speed = 2;
+    set("speed", 1.55f);
+    run(60);
+    w.assets.setAnimGraph("models/character.anim", copy);
+    events.clear();
+    run(120);
+    CHECK(state() == "Move" && events.size() >= 7);
+}
+
 void testJoints() {
     World w;
     const auto joint = [&](Entity e, int type, const char* other, const Vec3& anchor) -> Joint& {
@@ -635,7 +739,7 @@ void testFrameRate() {
     CHECK(a.first == b.first && std::memcmp(&a.second, &b.second, sizeof(Vec3)) == 0);
 }
 
-const std::pair<const char*, void (*)()> kTests[] = {{"scene", testScene}, {"prefabs", testPrefabs}, {"serialization", testSerialization}, {"physics", testPhysics}, {"characters", testCharacters}, {"mesh_colliders", testMeshColliders}, {"animation", testAnimation}, {"joints", testJoints}, {"scripts", testScripts}, {"assets", testAssets}, {"textures", testTextures},
+const std::pair<const char*, void (*)()> kTests[] = {{"scene", testScene}, {"prefabs", testPrefabs}, {"serialization", testSerialization}, {"physics", testPhysics}, {"characters", testCharacters}, {"mesh_colliders", testMeshColliders}, {"animation", testAnimation}, {"animation_graph", testAnimationGraph}, {"joints", testJoints}, {"scripts", testScripts}, {"assets", testAssets}, {"textures", testTextures},
                                                      {"render_graph", testRenderGraph}, {"audit", testAudit}, {"determinism", testDeterminism}, {"frame_rate", testFrameRate}};
 
 }  // namespace

@@ -1,4 +1,4 @@
--- Third person character. WASD move, mouse look, Shift run, Space jump, wheel zoom.
+-- Third person character. WASD move, mouse look, Shift run, Space jump, F wave, wheel zoom.
 local Player = {
   properties = { walk = 2.2, run = 5.6, jump = 5.6, sensitivity = 0.12, distance = 3.6 },
 }
@@ -31,11 +31,12 @@ function Player:update(dt)
   if e.grounded and Input.pressed("space") then
     v.y = self.jump
     e.velocity = v
+    self.body:animate("jump")
   end
   local grip = e.grounded and 0.18 or 0.04
   e:move(vec3(math.lerp(v.x, wish.x * speed, grip), 0, math.lerp(v.z, wish.z * speed, grip)))
 
-  -- Turn the body into the movement and pick the clip that matches it.
+  -- Turn the body into the movement and tell the animation about it.
   if wish:length() > 0.1 then self.facing = math.angle_lerp(self.facing, math.deg(math.atan(-wish.x, -wish.z)), 0.16) end
   self.body.rotation = vec3(0, self.facing, 0)
   self.air = e.grounded and 0 or self.air + dt
@@ -45,19 +46,13 @@ function Player:update(dt)
   self:place_camera()
 end
 
+-- The graph in models/character.anim picks and mixes the clips. All it needs is what is going on.
 function Player:animate(speed)
-  local animator = self.body:get("Animator")
-  local clip, rate, loop = "Idle", 1, true
-  if self.air > 0.12 then
-    if self.entity.velocity.y > 1 then clip, loop = "Jump", false else clip = "Fall" end
-  elseif speed > 3.4 then
-    clip, rate = "Run", speed / self.run
-  elseif speed > 0.3 then
-    clip, rate = "Walk", speed / 1.55
-  end
-  animator.speed = rate
-  animator.loop = loop
-  self.body:play(clip, 0.18)
+  local body = self.body
+  body:animate("speed", speed)
+  body:animate("pace", math.min(1, speed / 1.55))
+  body:animate("grounded", self.air < 0.12)
+  if Input.pressed("f") then body:animate("wave") end
 end
 
 function Player:place_camera()

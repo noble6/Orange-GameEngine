@@ -30,6 +30,7 @@ return Door
 | `start()` | Once, before the first update |
 | `update(dt)` | Every tick, `dt` is 1/60 |
 | `on_collision(other)` | Two solid bodies start touching |
+| `on_animation(name)` | An event in an [animation graph](animation.md) is passed |
 | `on_trigger_enter(other)`, `on_trigger_exit(other)` | A body enters or leaves a trigger collider |
 
 ## Entities
@@ -48,6 +49,8 @@ Properties: `name`, `active`, `position`, `rotation` (degrees), `scale`, `veloci
 | `e:spin(vec)` | Sets the angular velocity |
 | `e:look_at(point)` | Turns -Z towards a world point |
 | `e:play(clip, fade)` | Cross fades an Animator to a clip |
+| `e:animate(name, value)` | Sets a parameter of its [animation graph](animation.md). Without a value it sets 1, which fires a trigger |
+| `e:animation_state(layer)` | Name of the current state in the graph |
 | `e:animation_done()` | True when a clip that does not loop has ended |
 | `e:bone(name)` | World position and rotation of a bone |
 | `e:restart_particles()` | Starts an emitter again |

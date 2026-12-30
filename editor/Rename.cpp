@@ -61,7 +61,7 @@ bool Editor::renameAsset(const std::string& from, const std::string& to, std::st
             }
             continue;
         }
-        if (type != ".scene" && type != ".prefab" && type != ".mat") continue;
+        if (type != ".scene" && type != ".prefab" && type != ".mat" && type != ".anim") continue;
         std::ifstream in(it->path());
         Json j = Json::parse(in, nullptr, false);
         in.close();
@@ -107,6 +107,7 @@ bool Editor::renameAsset(const std::string& from, const std::string& to, std::st
     }
     follow(scenePath_, from, to);
     follow(materialName_, from, to);
+    if (follow(graphName_, from, to)) openGraph(graphName_);
     follow(selectedAsset_, from, to);
     if (follow(project_.startScene, from, to)) project_.save();
     editing_ = false;

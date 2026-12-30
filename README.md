@@ -21,7 +21,8 @@ A game engine and editor for Linux, written in C++20 and Vulkan, that treats per
 * **Editor:** docked panels, gizmos with snapping, multi selection, undo for every edit, play in the editor with live inspection, asset browser with previews, command palette, profiler, render graph view, hot reload of scripts, materials and shaders, one click export of a standalone game
 * **Project hub:** start from a third person, first person or top down template, or from nothing
 * **Rendering:** GPU culling with two phase occlusion, automatic detail levels, clustered lights, cascaded sun shadows, cached lamp shadows, physically based materials, ambient occlusion, bloom, fog, transparency, particles
-* **Animation:** skinned glTF models, cross fades, objects attached to bones, reduced update rate in the distance
+* **Prefabs:** instances follow their file and keep their own changes, with apply, revert and nesting
+* **Animation:** skinned glTF models, a graph editor with states, mixes, layers and events, cross fades, objects attached to bones, reduced update rate in the distance
 * **Physics:** boxes, spheres, capsules and triangle meshes, joints with motors, limits, springs and breaking force, triggers, character controller, ray casts
 * **Scripting:** Lua 5.4 with properties in the Inspector
 * **Audio:** positional mixer, WAV files, synthesized effects
@@ -91,6 +92,8 @@ These numbers describe one synthetic scene on one computer. Run the command on y
 ## Documentation
 
 * [Scripting](docs/scripting.md)
+* [Prefabs](docs/prefabs.md)
+* [Animation](docs/animation.md)
 * [Finding and fixing slow frames](docs/optimizing.md)
 * [What works and what does not yet](ENGINE_STATUS.md)
 

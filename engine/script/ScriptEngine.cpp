@@ -452,6 +452,7 @@ int entityPlay(lua_State* L) {
     World& world = worldOf(L);
     Animator* a = world.scene.get<Animator>(toEntity(L, 1));
     if (a == nullptr) return luaL_error(L, "play() needs an Animator");
+    if (!a->graph.empty()) return luaL_error(L, "play() does nothing while %s chooses the clips. Use animate()", a->graph.c_str());
     const char* clip = luaL_checkstring(L, 2);
     const Rig* rig = world.assets.rig(a->rig);
     if (rig == nullptr || rig->findClip(clip) < 0) return luaL_error(L, "'%s' has no clip '%s'", a->rig.c_str(), clip);
@@ -463,6 +464,27 @@ int entityPlay(lua_State* L) {
     a->playing = true;
     if (!lua_isnoneornil(L, 3)) a->fade = std::max(0.0f, static_cast<float>(luaL_checknumber(L, 3)));
     return 0;
+}
+
+int entityAnimate(lua_State* L) {
+    World& world = worldOf(L);
+    Animator* a = world.scene.get<Animator>(toEntity(L, 1));
+    if (a == nullptr || a->graph.empty()) return luaL_error(L, "animate() needs an Animator with a graph");
+    const char* name = luaL_checkstring(L, 2);
+    const float value = lua_isnoneornil(L, 3) ? 1.0f : (lua_isboolean(L, 3) ? static_cast<float>(lua_toboolean(L, 3)) : static_cast<float>(luaL_checknumber(L, 3)));
+    if (!world.animation.setParameter(world.assets, *a, name, value)) return luaL_error(L, "'%s' has no parameter '%s'", a->graph.c_str(), name);
+    return 0;
+}
+
+int entityAnimationState(lua_State* L) {
+    World& world = worldOf(L);
+    const Animator* a = world.scene.get<Animator>(toEntity(L, 1));
+    const AnimGraph* graph = a != nullptr ? world.assets.animGraph(a->graph) : nullptr;
+    if (graph == nullptr) return luaL_error(L, "animation_state() needs an Animator with a graph");
+    const std::size_t layer = static_cast<std::size_t>(luaL_optinteger(L, 2, 1) - 1);
+    if (a->playback.version != graph->version || layer >= a->playback.layers.size() || a->playback.layers[layer].state < 0) lua_pushnil(L);
+    else lua_pushstring(L, graph->layers[layer].states[static_cast<std::size_t>(a->playback.layers[layer].state)].name.c_str());
+    return 1;
 }
 
 int entityAnimationDone(lua_State* L) {
@@ -832,6 +854,8 @@ void ScriptEngine::start(unsigned seed) {
                                {"look_at", entityLookAt},
                                {"restart_particles", entityRestartParticles},
                                {"play", entityPlay},
+                               {"animate", entityAnimate},
+                               {"animation_state", entityAnimationState},
                                {"animation_done", entityAnimationDone},
                                {"bone", entityBone},
                                {nullptr, nullptr}};
@@ -1005,6 +1029,21 @@ void ScriptEngine::dispatch(const std::vector<CollisionEvent>& events) {
                 lua_pushnumber(lua_, static_cast<double>(ev.impulse));
                 callMethod(self, method, 3);
             }
+        }
+    }
+}
+
+// The script is often on a parent of the model.
+void ScriptEngine::dispatch(const std::vector<std::pair<Entity, std::string>>& animationEvents) {
+    if (lua_ == nullptr) return;
+    for (const auto& [source, name] : animationEvents) {
+        for (Entity e = source; world_.scene.valid(e); e = world_.scene.transform(e).parent) {
+            const Script* s = world_.scene.get<Script>(e);
+            if (s == nullptr) continue;
+            if (!s->started) break;
+            lua_pushstring(lua_, name.c_str());
+            callMethod(e, "on_animation", 1);
+            break;
         }
     }
 }

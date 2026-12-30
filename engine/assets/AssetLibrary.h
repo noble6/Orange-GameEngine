@@ -116,6 +116,9 @@ public:
     const CollisionMesh* collision(const std::string& mesh);  // Built on first use. Null if the mesh is missing.
     const Rig* rig(const std::string& name);  // By model file. Null if it has no skeleton or clips.
 
+    const AnimGraph* animGraph(const std::string& name);  // By .anim file. Null if it cannot be read.
+    AnimGraph* setAnimGraph(const std::string& name, AnimGraph graph);  // Replaces it for every user, unsaved.
+
     const std::vector<MeshAsset>& meshes() const { return meshes_; }
     const std::vector<TextureAsset>& textures() const { return textures_; }
     std::vector<MaterialAsset>& materials() { return materials_; }
@@ -157,6 +160,13 @@ private:
     std::unordered_map<std::string, int> materialIds_;
     std::unordered_map<std::string, Json> models_;
     std::unordered_map<std::string, std::unique_ptr<Rig>> rigs_;
+    struct GraphFile {
+        std::unique_ptr<AnimGraph> graph;
+        std::filesystem::file_time_type modified{};
+    };
+    bool loadGraphFile(const std::string& name, GraphFile& file);
+    std::unordered_map<std::string, GraphFile> graphs_;
+    std::uint64_t graphVersion_ = 0;
     std::unordered_map<int, std::unique_ptr<CollisionMesh>> collision_;
 };
 

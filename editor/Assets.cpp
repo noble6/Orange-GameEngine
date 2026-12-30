@@ -101,6 +101,9 @@ void Editor::openAsset(const fs::path& path) {
             materialName_ = name;
             showPanel("Material");
             break;
+        case AssetType::Animation:
+            if (openGraph(name)) showPanel("Animation");
+            break;
         case AssetType::Sound: world_.audio.play(name, 0.8f, 1, false, Vec3{}, 0); break;
         default: break;
     }
@@ -164,6 +167,11 @@ void Editor::drawAssets() {
     const auto newMenu = [&] {
         if (ImGui::MenuItem("Folder")) fs::create_directory(folder_ / uniqueName(folder_, "folder", ""), ec);
         if (ImGui::MenuItem("Script")) openScript(create("script", ".lua", kNewScript));
+        if (ImGui::MenuItem("Animation graph")) {
+            const std::string name = create("animation", ".anim", "");
+            createGraph(name, "");
+            if (openGraph(name)) showPanel("Animation");
+        }
         if (ImGui::MenuItem("Material")) {
             MaterialAsset fresh;
             Json j;

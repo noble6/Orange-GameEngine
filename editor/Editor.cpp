@@ -25,6 +25,7 @@ AssetType assetType(const fs::path& path) {
     if (x == ".mat") return AssetType::Material;
     if (x == ".png" || x == ".jpg" || x == ".jpeg" || x == ".tga" || x == ".bmp" || x == ".ogt") return AssetType::Texture;
     if (x == ".obj" || x == ".gltf" || x == ".glb") return AssetType::Model;
+    if (x == ".anim") return AssetType::Animation;
     if (x == ".wav" || x == ".sfx") return AssetType::Sound;
     return AssetType::Other;
 }
@@ -38,6 +39,7 @@ const char* assetIcon(AssetType type) {
         case AssetType::Material: return ICON_FA_CIRCLE_HALF_STROKE;
         case AssetType::Texture: return ICON_FA_IMAGE;
         case AssetType::Model: return ICON_FA_CUBE;
+        case AssetType::Animation: return ICON_FA_PERSON_WALKING;
         case AssetType::Sound: return ICON_FA_VOLUME_HIGH;
         case AssetType::Other: break;
     }
@@ -53,6 +55,7 @@ ImU32 assetColor(AssetType type) {
         case AssetType::Material: return IM_COL32(214, 120, 200, 255);
         case AssetType::Texture: return IM_COL32(100, 200, 205, 255);
         case AssetType::Model: return IM_COL32(150, 160, 255, 255);
+        case AssetType::Animation: return IM_COL32(255, 128, 128, 255);
         case AssetType::Sound: return IM_COL32(240, 205, 90, 255);
         case AssetType::Other: break;
     }
@@ -73,6 +76,7 @@ void Editor::defaultPanels() {
     for (const char* name : {"Viewport", "Hierarchy", "Inspector", "Assets", "Console", "Profiler", "Optimizer", "Environment", "Render Settings", "Material"}) panels_[name] = true;
     panels_["Render Graph"] = false;
     panels_["Script"] = false;
+    panels_["Animation"] = false;
 }
 
 void Editor::loadSettings() {
@@ -695,6 +699,7 @@ void Editor::buildActions() {
     add("File", "Open scene...", ICON_FA_FOLDER_OPEN, ctrl | ImGuiKey_O, [this, open] { guarded([open] { open(Dialog::OpenScene); }); });
     add("File", "Save scene", ICON_FA_FLOPPY_DISK, ctrl | ImGuiKey_S, [this, open] {
         updateEdit();
+        if (!graphName_.empty() && graphLast_ != graphSaved_) saveGraph();
         if (scenePath_.empty()) open(Dialog::SaveAs, "scenes/untitled.scene");
         else saveScene(scenePath_);
     }, idle);
@@ -904,6 +909,7 @@ void Editor::handleShortcuts() {
         if (!ImGui::IsKeyChordPressed(a.shortcut, a.repeat ? ImGuiInputFlags_Repeat : ImGuiInputFlags_None)) continue;
         // Ctrl+S inside the script editor saves the script.
         if (a.name == "Save scene" && io.WantTextInput && scriptText_ != scriptSaved_ && runAction("Save script")) return;
+        if (!io.WantTextInput && graphShortcut(a.name)) return;
         if (!a.enabled || a.enabled()) a.run();
         return;
     }
@@ -990,7 +996,7 @@ void Editor::defaultLayout(ImGuiID dockspace) {
     for (const char* name : {"Viewport", "Script", "Render Graph"}) ImGui::DockBuilderDockWindow(name, center);
     ImGui::DockBuilderDockWindow("Hierarchy", left);
     for (const char* name : {"Inspector", "Material", "Environment", "Render Settings"}) ImGui::DockBuilderDockWindow(name, right);
-    for (const char* name : {"Assets", "Console", "Profiler", "Optimizer"}) ImGui::DockBuilderDockWindow(name, bottom);
+    for (const char* name : {"Assets", "Console", "Animation", "Profiler", "Optimizer"}) ImGui::DockBuilderDockWindow(name, bottom);
     ImGui::DockBuilderFinish(dockspace);
 }
 
@@ -1435,6 +1441,7 @@ RenderView Editor::frame(float dt) {
     drawInspector();
     drawEnvironment();
     drawMaterialEditor();
+    drawAnimation();
     drawAssets();
     drawScriptEditor();
     drawConsole();

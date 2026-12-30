@@ -17,6 +17,7 @@ enum class FieldKind {
     Material,
     Texture,
     ScriptFile,
+    AnimationGraph,
     Sound,
     Rig,
     Clip,

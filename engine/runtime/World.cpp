@@ -211,6 +211,7 @@ void World::tick() {
     {
         ORANGE_PROFILE("collision events");
         scripts.dispatch(physics.events());
+        scripts.dispatch(animation.events());
     }
     flushDestroyed();
     scene.updateTransforms();

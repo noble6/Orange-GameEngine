@@ -40,6 +40,7 @@ add_library(orange_engine STATIC
     engine/assets/AssetLibrary.cpp
     engine/assets/Primitives.cpp
     engine/anim/Animation.cpp
+    engine/anim/AnimGraph.cpp
     engine/physics/CollisionMesh.cpp
     engine/physics/Joints.cpp
     engine/physics/MeshContacts.cpp

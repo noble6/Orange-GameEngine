@@ -141,6 +141,46 @@ int Editor::selfTest() {
     instantiateAsset("prefabs/floor.prefab", &at);
     check(s.entityCount() == count + 1, "instantiate a prefab");
 
+    // Animation graphs. Edits are live, undoable and followed by the scene.
+    {
+        check(createGraph("models/hero.anim", "") == "models/hero.anim" && openGraph("models/hero.anim"), "create an animation graph");
+        select(kNoEntity);
+        runAction("Cube");
+        s.add<Animator>(primary()).graph = "models/hero.anim";
+        idleSnapshot_ = capture({primary()});
+        const std::uint64_t hero = s.info(primary()).uuid;
+        showPanel("Animation");
+        frames(3);
+        const Json untouched = graph_.write();
+        graph_.parameters.push_back({"speed", 0, false});
+        graph_.layers[0].states.push_back(AnimGraph::State{"Run", {}, "speed", 1, "", true, {}, 300, 60, -1, -1});
+        graph_.layers[0].transitions.push_back(AnimGraph::Transition{"Idle", "Run", {{"speed", AnimGraph::Condition::Above, 1, -1}}, 0.2f, -1, false, -1, -1});
+        graphEdited();
+        graphState_ = 1;
+        frames(2);
+        graphState_ = -1;
+        graphTransition_ = 0;
+        frames(2);
+        check(graphProblems_.empty() && world_.assets.animGraph("models/hero.anim")->layers[0].states.size() == 2, "graph edits are live");
+        graphState_ = 1;
+        graphDelete();
+        check(graph_.layers[0].states.size() == 1 && graph_.layers[0].transitions.empty(), "deleting a state takes its transitions along");
+        graphFocused_ = true;
+        graphShortcut("Undo");
+        graphFocused_ = true;
+        check(graph_.layers[0].transitions.size() == 1 && graph_.layers[0].transitions[0].conditions.size() == 1, "undo in the graph");
+        graphShortcut("Undo");
+        check(graph_.write() == untouched, "undo in the graph twice");
+        graphStep(graphRedo_, graphUndo_);
+        frames(2);
+        std::string message;
+        check(saveGraph() && renameAsset("models/hero.anim", "models/heroine.anim", message), "save and rename a graph");
+        check(s.get<Animator>(s.findUuid(hero))->graph == "models/heroine.anim" && graphName_ == "models/heroine.anim" && graph_.layers[0].states.size() == 2, "the rename is followed");
+        panels_["Animation"] = false;
+        select(s.findUuid(hero));
+        runAction("Delete");
+    }
+
     // Linked prefabs: a lamp post with a lamp, placed twice.
     {
         const Json start = s.save();
