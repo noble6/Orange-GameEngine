@@ -60,7 +60,7 @@ ImU32 assetColor(AssetType type) {
 }
 
 Editor::Editor(App& app, std::string settingsDirectory) : app_(app), world_(app.world), settingsDirectory_(std::move(settingsDirectory)) {
-    for (const char* name : {"Viewport", "Hierarchy", "Inspector", "Assets", "Console", "Profiler", "Environment", "Render Settings", "Material"}) panels_[name] = true;
+    for (const char* name : {"Viewport", "Hierarchy", "Inspector", "Assets", "Console", "Profiler", "Optimizer", "Environment", "Render Settings", "Material"}) panels_[name] = true;
     panels_["Render Graph"] = false;
     panels_["Script"] = false;
     app_.renderer.settings.loadEnvironment();
@@ -108,6 +108,15 @@ bool Editor::openProject(const fs::path& directory) {
     if (!next.load(directory)) return false;
     if (playing()) stop();
     project_ = next;
+    if (experimentStep_ >= 0) {
+        experimentStep_ = -1;
+        if (experimentVsync_) app_.setVsync(true);
+    }
+    app_.renderer.settings = RenderSettings{};
+    app_.renderer.settings.load(project_.render);
+    app_.renderer.settings.loadEnvironment();
+    measuredBase_ = 0;
+    fitMessage_.clear();
     world_.assets.setRoot(project_.root);
     world_.audio.setRoot(project_.root);
     world_.clearPrefabCache();
@@ -124,11 +133,26 @@ bool Editor::openProject(const fs::path& directory) {
     return true;
 }
 
-bool Editor::createProject(const fs::path& directory, const std::string& name) {
+bool Editor::createProject(const fs::path& directory, const std::string& name, const std::string& templateName) {
     std::error_code ec;
     if (fs::exists(directory / "project.json")) {
         ORANGE_ERROR("%s already holds a project", directory.string().c_str());
         return false;
+    }
+    if (!templateName.empty()) {
+        const fs::path source = templatesDirectory() / templateName;
+        Project copy;
+        if (!copy.load(source)) return false;
+        fs::create_directories(directory, ec);
+        fs::copy(source, directory, fs::copy_options::recursive | fs::copy_options::skip_existing, ec);
+        if (ec) {
+            ORANGE_ERROR("Cannot create %s: %s", directory.string().c_str(), ec.message().c_str());
+            return false;
+        }
+        copy.name = name;
+        copy.about.clear();
+        copy.root = directory;
+        return copy.save() && openProject(directory);
     }
     for (const char* sub : {"scenes", "scripts", "prefabs", "materials", "models", "textures", "sounds"}) fs::create_directories(directory / sub, ec);
     if (ec) {
@@ -179,6 +203,7 @@ bool Editor::openScene(const std::string& name) {
     if (playing()) stop();
     if (!world_.scene.loadFile(world_.assets.resolve(name).string())) return false;
     scenePath_ = name;
+    audited_ = false;
     selection_.clear();
     undo_.clear();
     redo_.clear();
@@ -638,11 +663,10 @@ bool Editor::confirmClose() {
 }
 
 void Editor::buildActions() {
-    const auto open = [this](Dialog d, std::string text = {}, std::string text2 = {}) {
+    const auto open = [this](Dialog d, std::string text = {}) {
         dialog_ = d;
         dialogOpening_ = true;
         dialogText_ = std::move(text);
-        dialogText2_ = std::move(text2);
         dialogMessage_.clear();
     };
     const auto idle = [this] { return !playing(); };
@@ -677,10 +701,7 @@ void Editor::buildActions() {
         project_.startScene = scenePath_;
         if (project_.save()) ORANGE_INFO("The game now starts with %s", scenePath_.c_str());
     }, [this] { return !scenePath_.empty() && scenePath_ != project_.startScene; });
-    add("File", "New project...", ICON_FA_FOLDER_PLUS, 0, [this, open] {
-        const char* home = SDL_getenv("HOME");
-        guarded([open, home] { open(Dialog::NewProject, home != nullptr ? std::string(home) + "/OrangeProjects/MyGame" : "MyGame", "My Game"); });
-    }, {}, true);
+    add("File", "New project...", ICON_FA_FOLDER_PLUS, 0, [this] { guarded([this] { openHub(); }); }, {}, true);
     add("File", "Open project...", "", 0, [this, open] { guarded([this, open] { open(Dialog::OpenProject, project_.root.string()); }); });
     add("File", "Export game...", ICON_FA_BOX_OPEN, ctrl | shift | ImGuiKey_B, [open] { open(Dialog::Export); }, idle, true);
     add("File", "Quit", ICON_FA_RIGHT_FROM_BRACKET, ctrl | ImGuiKey_Q, [this] { app_.closeRequested = true; }, {}, true);
@@ -790,6 +811,10 @@ void Editor::buildActions() {
     toggle("View", "Statistics", 0, showStats_);
     toggle("View", "Light and camera icons", 0, showIcons_);
     toggle("View", "Colliders", 0, showColliders_);
+    add("Window", "Measure this view", ICON_FA_STOPWATCH, 0, [this] {
+        showPanel("Optimizer");
+        startMeasuring();
+    }, [this] { return experimentStep_ < 0; });
     toggle("View", "Freeze culling", 0, app_.renderer.settings.frustumFreeze);
     add("View", "Frame selection", ICON_FA_CROSSHAIRS, ImGuiKey_F, [this] { frameSelection(); }, any, true);
     add("View", "Move camera to game camera", "", 0, [this] {
@@ -852,7 +877,7 @@ bool Editor::runAction(const std::string& name) {
 }
 
 void Editor::handleShortcuts() {
-    if (gameFocused_ || flying_ || dialog_ != Dialog::None || paletteOpen_) return;
+    if (hub_ || gameFocused_ || flying_ || dialog_ != Dialog::None || paletteOpen_) return;
     const ImGuiIO& io = ImGui::GetIO();
     for (std::size_t i = 0; i < actions_.size(); ++i) {
         const Action& a = actions_[i];
@@ -952,7 +977,7 @@ void Editor::defaultLayout(ImGuiID dockspace) {
     for (const char* name : {"Viewport", "Script", "Render Graph"}) ImGui::DockBuilderDockWindow(name, center);
     ImGui::DockBuilderDockWindow("Hierarchy", left);
     for (const char* name : {"Inspector", "Material", "Environment", "Render Settings"}) ImGui::DockBuilderDockWindow(name, right);
-    for (const char* name : {"Assets", "Console", "Profiler"}) ImGui::DockBuilderDockWindow(name, bottom);
+    for (const char* name : {"Assets", "Console", "Profiler", "Optimizer"}) ImGui::DockBuilderDockWindow(name, bottom);
     ImGui::DockBuilderFinish(dockspace);
 }
 
@@ -1115,7 +1140,7 @@ void Editor::drawChrome() {
 
 void Editor::drawDialogs() {
     if (dialog_ == Dialog::None) return;
-    static const char* const titles[] = {"", "Open scene", "Save scene as", "New project", "Open project", "Unsaved changes", "Export game", "Rename", "Move to trash", "Orange Engine"};
+    static const char* const titles[] = {"", "Open scene", "Save scene as", "Open project", "Unsaved changes", "Export game", "Rename", "Move to trash", "Orange Engine"};
     const char* title = titles[static_cast<int>(dialog_)];
     if (dialogOpening_) {
         ImGui::OpenPopup(title);
@@ -1187,18 +1212,6 @@ void Editor::drawDialogs() {
             }
             if (dialogMessage_ == dialogText_ && !dialogMessage_.empty()) ImGui::TextColored(ImColor(kAccent), "That file exists. Press Save again to replace it.");
             else if (!dialogMessage_.empty()) ImGui::TextColored(ImColor(kAccent), "%s", dialogMessage_.c_str());
-            break;
-        }
-        case Dialog::NewProject: {
-            field("Folder", dialogText_);
-            ImGui::TextUnformatted("Name");
-            ImGui::SetNextItemWidth(520);
-            ImGui::InputText("##name", &dialogText2_);
-            if (accept("Create")) {
-                if (createProject(dialogText_, dialogText2_)) close();
-                else dialogMessage_ = "Could not create the project. See the console.";
-            }
-            if (!dialogMessage_.empty()) ImGui::TextColored(ImColor(kAccent), "%s", dialogMessage_.c_str());
             break;
         }
         case Dialog::OpenProject: {
@@ -1407,6 +1420,7 @@ RenderView Editor::frame(float dt) {
         pollShaders();
     }
     recordHistory();
+    updateMeasuring();
     handleShortcuts();
     drawChrome();
     drawHierarchy();
@@ -1418,10 +1432,12 @@ RenderView Editor::frame(float dt) {
     drawConsole();
     drawProfiler();
     drawRenderGraph();
+    drawOptimizer();
     drawRenderSettings();
     drawViewport(dt);
     drawDialogs();
     drawPalette();
+    drawHub();
     if (layoutFrames_ > 2) focusPanel_.clear();
     for (const auto& run : std::exchange(deferred_, {})) run();
     updateEdit();

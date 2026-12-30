@@ -51,11 +51,13 @@ add_library(orange_engine STATIC
     engine/runtime/Input.cpp
     engine/runtime/World.cpp
     engine/runtime/Project.cpp
+    engine/runtime/SceneAudit.cpp
     engine/runtime/App.cpp)
 target_include_directories(orange_engine PUBLIC ${PROJECT_SOURCE_DIR})
 target_link_libraries(orange_engine PUBLIC orange_thirdparty)
 target_compile_definitions(orange_engine PUBLIC
     ORANGE_DEFAULT_PROJECT="${PROJECT_SOURCE_DIR}/projects/samples"
+    ORANGE_TEMPLATES="${PROJECT_SOURCE_DIR}/projects/templates"
     ORANGE_SHADER_SOURCE="${PROJECT_SOURCE_DIR}/shaders"
     ORANGE_GLSLC="${ORANGE_GLSLC}")
 target_compile_options(orange_engine PRIVATE -Wall -Wextra -Wshadow -Wnon-virtual-dtor -Wno-missing-field-initializers)

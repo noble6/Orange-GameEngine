@@ -311,6 +311,7 @@ void Editor::drawRenderSettings() {
     ImGui::Text("GPU  %.2f ms", app_.renderer.stats().gpuMs);
     ImGui::SeparatorText("Features");
     ImGui::Checkbox("Sun shadows", &r.shadows);
+    ImGui::Checkbox("Point and spot light shadows", &r.localShadows);
     ImGui::Checkbox("Ambient occlusion", &r.ambientOcclusion);
     ImGui::Checkbox("Bloom", &r.bloom);
     ImGui::Checkbox("Fog", &r.fog);
@@ -331,6 +332,9 @@ void Editor::drawRenderSettings() {
     int current = r.shadowResolution == 1024 ? 0 : (r.shadowResolution == 4096 ? 2 : 1);
     ImGui::SetNextItemWidth(150);
     if (ImGui::Combo("Shadow map", &current, "1024\0" "2048\0" "4096\0")) r.shadowResolution = sizes[current];
+    ImGui::SetNextItemWidth(150);
+    ImGui::SliderInt("Local shadow updates", &r.localShadowUpdates, 1, 16, "%d per frame");
+    ImGui::SetItemTooltip("Cached views redrawn per frame at most. Lower spreads the work over more frames");
     ImGui::SeparatorText("Performance");
     ImGui::SetNextItemWidth(150);
     ImGui::DragFloat("Frame budget", &r.budgetMs, 0.05f, 0.5f, 100, "%.2f ms");

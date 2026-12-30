@@ -70,7 +70,7 @@ std::vector<std::string> listAssets(const fs::path& root, FieldKind kind) {
             continue;
         }
         const AssetType t = assetType(it->path());
-        const bool match = (kind == FieldKind::Mesh && t == AssetType::Model) || (kind == FieldKind::Material && t == AssetType::Material) || (kind == FieldKind::Texture && t == AssetType::Texture) ||
+        const bool match = ((kind == FieldKind::Mesh || kind == FieldKind::Rig) && t == AssetType::Model) || (kind == FieldKind::Material && t == AssetType::Material) || (kind == FieldKind::Texture && t == AssetType::Texture) ||
                            (kind == FieldKind::ScriptFile && t == AssetType::Script) || (kind == FieldKind::Sound && t == AssetType::Sound);
         if (match) out.push_back(it->path().lexically_relative(root).generic_string());
     }
@@ -113,7 +113,7 @@ bool assetField(const char* id, std::string& value, FieldKind kind, AssetLibrary
         if (p != nullptr) {
             const std::string path(static_cast<const char*>(p->Data));
             const AssetType t = assetType(path);
-            const bool match = (kind == FieldKind::Mesh && t == AssetType::Model) || (kind == FieldKind::Material && t == AssetType::Material) || (kind == FieldKind::Texture && t == AssetType::Texture) ||
+            const bool match = ((kind == FieldKind::Mesh || kind == FieldKind::Rig) && t == AssetType::Model) || (kind == FieldKind::Material && t == AssetType::Material) || (kind == FieldKind::Texture && t == AssetType::Texture) ||
                                (kind == FieldKind::ScriptFile && t == AssetType::Script) || (kind == FieldKind::Sound && t == AssetType::Sound);
             if (match && p->IsDelivery()) {
                 value = path;
@@ -128,7 +128,21 @@ bool assetField(const char* id, std::string& value, FieldKind kind, AssetLibrary
 // Draws an editor for every reflected field.
 struct FieldEditor {
     AssetLibrary& assets;
+    std::string rig;  // Whose clips or bones to offer.
     bool changed = false;
+    static bool nameField(const char* id, std::string& value, const std::vector<std::string>& names) {
+        bool picked = false;
+        if (ImGui::BeginCombo(id, value.empty() ? "None" : value.c_str(), ImGuiComboFlags_HeightLarge)) {
+            for (const std::string& name : names) {
+                if (ImGui::Selectable(name.c_str(), name == value)) {
+                    value = name;
+                    picked = true;
+                }
+            }
+            ImGui::EndCombo();
+        }
+        return picked;
+    }
     void begin(const char* n, const FieldInfo& f) { row(pretty(n).c_str(), f.tip); }
     static std::string id(const char* n) { return std::string("##") + n; }
 
@@ -150,7 +164,17 @@ struct FieldEditor {
     void field(const char* n, std::string& v, const FieldInfo& f = {}) {
         begin(n, f);
         if (f.kind == FieldKind::Default) changed |= ImGui::InputText(id(n).c_str(), &v);
+        else if (f.kind == FieldKind::Clip || f.kind == FieldKind::Bone) {
+            std::vector<std::string> names;
+            if (const Rig* r = assets.rig(rig); r != nullptr && f.kind == FieldKind::Clip) {
+                for (const AnimationClip& c : r->clips) names.push_back(c.name);
+            } else if (r != nullptr) {
+                for (const Rig::Node& node : r->nodes) names.push_back(node.name);
+            }
+            changed |= nameField(id(n).c_str(), v, names);
+        }
         else changed |= assetField(id(n).c_str(), v, f.kind, assets);
+        if (f.kind == FieldKind::Rig) rig = v;
     }
     void field(const char* n, Vec3& v, const FieldInfo& f = {}) {
         begin(n, f);
@@ -181,7 +205,7 @@ struct FieldEditor {
 
 const char* componentIcon(const char* name) {
     const std::pair<const char*, const char*> icons[] = {{"MeshRenderer", ICON_FA_CUBE}, {"Light", ICON_FA_LIGHTBULB}, {"Camera", ICON_FA_VIDEO}, {"RigidBody", ICON_FA_WEIGHT_HANGING}, {"Collider", ICON_FA_VECTOR_SQUARE},
-                                                         {"CharacterController", ICON_FA_PERSON_RUNNING}, {"Script", ICON_FA_CODE}, {"AudioSource", ICON_FA_VOLUME_HIGH}, {"ParticleEmitter", ICON_FA_FIRE}};
+                                                         {"CharacterController", ICON_FA_PERSON_RUNNING}, {"Script", ICON_FA_CODE}, {"AudioSource", ICON_FA_VOLUME_HIGH}, {"ParticleEmitter", ICON_FA_FIRE}, {"Animator", ICON_FA_PERSON_WALKING}, {"BoneAttachment", ICON_FA_BONE}};
     for (const auto& [n, icon] : icons) {
         if (std::strcmp(n, name) == 0) return icon;
     }
@@ -514,7 +538,21 @@ void Editor::drawInspector() {
         };
         if (open) {
             FieldEditor f{world_.assets};
+            if constexpr (std::is_same_v<T, BoneAttachment>) {
+                const Entity parent = s.transform(e).parent;
+                if (const Animator* a = s.valid(parent) ? s.get<Animator>(parent) : nullptr) f.rig = a->rig;
+                else ImGui::TextColored(ImVec4(1, 0.77f, 0.3f, 1), "Needs a parent with an Animator");
+            }
             c->reflect(f);
+            if constexpr (std::is_same_v<T, Animator>) {
+                const Rig* rig = world_.assets.rig(c->rig);
+                if (rig != nullptr && c->current >= 0 && c->current < static_cast<int>(rig->clips.size())) {
+                    const AnimationClip& clip = rig->clips[static_cast<std::size_t>(c->current)];
+                    row("Preview", "Drag to scrub through the clip");
+                    ImGui::SliderFloat("##time", &c->time, 0, clip.duration, "%.2f s", ImGuiSliderFlags_AlwaysClamp);
+                    ImGui::TextDisabled("%zu bones, %zu clips", rig->nodes.size(), rig->clips.size());
+                }
+            }
             if constexpr (std::is_same_v<T, Script>) {
                 if (!c->file.empty()) {
                     if (ImGui::Button(ICON_FA_PEN_TO_SQUARE "  Edit script", ImVec2(-1, 0))) openScript(c->file);

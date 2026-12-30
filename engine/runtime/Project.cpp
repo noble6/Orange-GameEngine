@@ -1,7 +1,6 @@
 #include "engine/runtime/Project.h"
 
 #include <fstream>
-#include <nlohmann/json.hpp>
 
 #include "engine/core/Log.h"
 
@@ -17,6 +16,8 @@ bool Project::load(const std::filesystem::path& directory) {
         const nlohmann::json j = nlohmann::json::parse(in);
         name = j.value("name", std::string("Untitled"));
         startScene = j.value("startScene", std::string());
+        about = j.value("about", std::string());
+        render = j.value("render", nlohmann::json());
         root = std::filesystem::absolute(directory).lexically_normal();
         return true;
     } catch (const std::exception& e) {
@@ -27,7 +28,10 @@ bool Project::load(const std::filesystem::path& directory) {
 
 bool Project::save() const {
     std::ofstream out(root / "project.json");
-    out << nlohmann::json{{"name", name}, {"startScene", startScene}}.dump(2) << '\n';
+    nlohmann::json j{{"name", name}, {"startScene", startScene}};
+    if (!about.empty()) j["about"] = about;
+    if (render.is_object()) j["render"] = render;
+    out << j.dump(2) << '\n';
     return static_cast<bool>(out.flush());
 }
 

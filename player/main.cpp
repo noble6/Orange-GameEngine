@@ -12,6 +12,7 @@
 #include "engine/core/Log.h"
 #include "engine/runtime/App.h"
 #include "engine/runtime/Project.h"
+#include "engine/runtime/SceneAudit.h"
 
 using namespace orange;
 
@@ -26,6 +27,8 @@ struct Options {
     bool offscreen = false;
     bool stats = false;
     bool benchmark = false;
+    bool audit = false;
+    double budgetMs = 0;
     bool vsync = true;
     int stress = 0;
     int width = 1280;
@@ -44,6 +47,8 @@ void usage() {
         "  --frames=N         stop after N frames\n"
         "  --screenshot=FILE  save the last frame as PNG (needs --frames)\n"
         "  --benchmark        vsync off, print a timing report at the end\n"
+        "  --budget-ms=X      benchmark, and exit with code 3 if the GPU needs longer (95th percentile)\n"
+        "  --audit            list broken references and wasted work in the scene, code 1 on errors\n"
         "  --stress=N         ignore scenes and draw N objects\n"
         "  --size=WxH         window size\n"
         "  --view=N           debug view (0 lit .. 8 overdraw)\n"
@@ -147,6 +152,11 @@ int main(int argc, char** argv) {
                 return 2;
             }
         }
+        else if (const char* v8 = value("--budget-ms=")) {
+            o.budgetMs = std::atof(v8);
+            o.benchmark = true;
+        }
+        else if (a == "--audit") o.audit = true;
         else if (a == "--headless") o.headless = true;
         else if (a == "--offscreen") o.offscreen = true;
         else if (a == "--stats") o.stats = true;
@@ -188,6 +198,19 @@ int main(int argc, char** argv) {
         return world.scene.loadFile(world.assets.resolve(project.startScene).string()) && applyOverrides(world, o.overrides);
     };
 
+    if (o.audit) {
+        World world;
+        if (!loadWorld(world)) return 1;
+        const SceneAudit audit = auditScene(world.scene, world.assets);
+        static const char* const levels[] = {"error", "warning", "hint"};
+        for (const Finding& f : audit.findings) {
+            std::printf("%-8s %-17s %s\n         %s\n", levels[f.level], f.code.c_str(), f.title.c_str(), f.detail.c_str());
+            if (!f.entities.empty() && world.scene.valid(f.entities[0])) std::printf("         on \"%s\"%s\n", world.scene.info(f.entities[0]).name.c_str(), f.entities.size() > 1 ? " and others" : "");
+        }
+        std::printf("%zu findings, %d errors. %zu meshes with %.1f MB, textures %.1f MB\n", audit.findings.size(), audit.errors(), audit.meshes.size(), static_cast<double>(audit.meshBytes) / 1048576.0,
+                    static_cast<double>(audit.textureBytes) / 1048576.0);
+        return audit.errors() == 0 ? 0 : 1;
+    }
     if (o.headless) {
         World world;
         if (!loadWorld(world)) return 1;
@@ -214,6 +237,7 @@ int main(int argc, char** argv) {
         app.shutdown();
         return 1;
     }
+    app.renderer.settings.load(project.render);
     app.renderer.settings.loadEnvironment();
     app.renderer.settings.view = static_cast<DebugView>(o.view);
     if (o.offscreen) app.fixedDelta = 1.0f / 60.0f;
@@ -281,6 +305,12 @@ int main(int argc, char** argv) {
         for (const PassTiming& t : app.renderer.timings()) std::printf("  %-18s %.3f ms\n", t.name.c_str(), t.smoothMs);
     }
     int code = 0;
+    if (o.budgetMs > 0) {
+        const double p95 = percentile(gpu, 0.95);
+        const bool over = gpu.empty() || p95 > o.budgetMs;
+        std::printf("budget            %s: GPU p95 %.3f ms, allowed %.3f ms\n", over ? "EXCEEDED" : "ok", p95, o.budgetMs);
+        if (over) code = 3;
+    }
     if (!o.screenshot.empty() && !app.screenshot(o.screenshot)) {
         ORANGE_ERROR("Cannot write %s", o.screenshot.c_str());
         code = 1;

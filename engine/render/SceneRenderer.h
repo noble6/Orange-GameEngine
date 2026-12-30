@@ -35,6 +35,24 @@ struct RenderSettings {
     DebugView view = DebugView::Lit;
 
     void loadEnvironment();  // The TPS_* variables documented in the README.
+
+    // What a project stores as its quality settings.
+    template <class V>
+    void reflect(V& v) {
+        v.field("shadows", shadows);
+        v.field("localShadows", localShadows);
+        v.field("ambientOcclusion", ambientOcclusion);
+        v.field("bloom", bloom);
+        v.field("antialiasing", antialiasing);
+        v.field("fog", fog);
+        v.field("renderScale", renderScale, range(0.25f, 2.0f));
+        v.field("lodPixelError", lodPixelError, range(0.25f, 16.0f));
+        v.field("shadowResolution", shadowResolution);
+        v.field("localShadowUpdates", localShadowUpdates);
+        v.field("budgetMs", budgetMs, range(0.5f, 100.0f));
+    }
+    void load(const Json& json);
+    Json save();
 };
 
 struct PassTiming {

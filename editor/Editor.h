@@ -11,6 +11,7 @@
 
 #include "engine/runtime/App.h"
 #include "engine/runtime/Project.h"
+#include "engine/runtime/SceneAudit.h"
 
 namespace orange {
 
@@ -64,7 +65,10 @@ public:
     Editor(App& app, std::string settingsDirectory);
 
     bool openProject(const std::filesystem::path& directory);
-    bool createProject(const std::filesystem::path& directory, const std::string& name);
+    // An empty template name gives the plain floor, sun and camera scene.
+    bool createProject(const std::filesystem::path& directory, const std::string& name, const std::string& templateName = {});
+    void openHub();
+    std::string lastProject() const;
     bool openScene(const std::string& name);  // Project relative.
     bool saveScene(const std::string& name);
     void newScene();
@@ -166,6 +170,29 @@ private:
     void recordHistory();
     void pollShaders();
 
+    // Hub.cpp
+    void drawHub();
+    static std::filesystem::path templatesDirectory();
+
+    // Optimizer.cpp
+    struct Experiment {
+        const char* name;
+        const char* detail;
+        int loss;  // 0: does not change the picture. Higher is more visible.
+        std::function<void(RenderSettings&)> apply;
+        std::function<bool(const RenderSettings&)> relevant;
+        double saving = 0;
+        double noise = 0;
+    };
+    void drawOptimizer();
+    void buildExperiments();
+    void startMeasuring();
+    void updateMeasuring();
+    void fitBudget();
+    void runAudit();
+    void fixFinding(const Finding& finding);
+    bool compressTexture(const std::string& name);
+
     bool beginPanel(const char* name, ImGuiWindowFlags flags = 0);
 
     App& app_;
@@ -200,10 +227,9 @@ private:
 
     std::function<void()> afterGuard_;
     bool closeConfirmed_ = false;
-    enum class Dialog { None, OpenScene, SaveAs, NewProject, OpenProject, Unsaved, Export, Rename, Trash, About } dialog_ = Dialog::None;
+    enum class Dialog { None, OpenScene, SaveAs, OpenProject, Unsaved, Export, Rename, Trash, About } dialog_ = Dialog::None;
     bool dialogOpening_ = false;
     std::string dialogText_;
-    std::string dialogText2_;
     std::string dialogMessage_;
     bool paletteOpen_ = false;
     bool paletteFocus_ = false;
@@ -251,6 +277,33 @@ private:
     std::string scriptSaved_;
     std::map<std::string, std::pair<std::filesystem::file_time_type, Json>> scriptDefaults_;
     std::string componentFilter_;
+
+    // Hub
+    struct Template {
+        std::string id;
+        std::string name;
+        std::string about;
+    };
+    bool hub_ = false;
+    std::vector<Template> templates_;
+    int hubTemplate_ = 0;
+    std::string hubName_;
+    std::string hubFolder_;
+    std::string hubOpen_;
+    std::string hubMessage_;
+
+    // Optimizer
+    std::vector<Experiment> experiments_;
+    RenderSettings experimentBase_;
+    bool experimentVsync_ = false;
+    int experimentStep_ = -1;
+    int experimentFrame_ = 0;
+    std::vector<double> experimentSamples_;
+    std::vector<double> experimentMedians_;
+    double measuredBase_ = 0;
+    std::string fitMessage_;
+    SceneAudit audit_;
+    bool audited_ = false;
 
     // Diagnostics
     std::string consoleInput_;

@@ -11690,7 +11690,8 @@
       0.08
      ],
      "intensity": 10.748058299924315,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -11739,7 +11740,8 @@
       1
      ],
      "intensity": 7.801314101835264,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -11788,7 +11790,8 @@
       0.3
      ],
      "intensity": 9.152591302998147,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -11837,7 +11840,8 @@
       0.45
      ],
      "intensity": 8.333384032451328,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -11886,7 +11890,8 @@
       1
      ],
      "intensity": 9.481814389796632,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -11935,7 +11940,8 @@
       0.3
      ],
      "intensity": 5.372665269116319,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -11984,7 +11990,8 @@
       0.08
      ],
      "intensity": 6.901366125451778,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -12033,7 +12040,8 @@
       1
      ],
      "intensity": 10.069354496082223,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -12082,7 +12090,8 @@
       0.3
      ],
      "intensity": 5.961113084351775,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -12131,7 +12140,8 @@
       0.45
      ],
      "intensity": 10.303689782304687,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -12180,7 +12190,8 @@
       1
      ],
      "intensity": 8.072976180731445,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -12229,7 +12240,8 @@
       0.3
      ],
      "intensity": 7.081465823306466,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -12278,7 +12290,8 @@
       0.08
      ],
      "intensity": 8.811221988527171,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -12327,7 +12340,8 @@
       1
      ],
      "intensity": 5.332821787585476,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -12376,7 +12390,8 @@
       0.3
      ],
      "intensity": 6.348622709352287,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -12425,7 +12440,8 @@
       0.45
      ],
      "intensity": 7.453715029021753,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -12474,7 +12490,8 @@
       1
      ],
      "intensity": 10.027513224448203,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -12523,7 +12540,8 @@
       0.3
      ],
      "intensity": 8.321872156543412,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -12572,7 +12590,8 @@
       0.08
      ],
      "intensity": 6.401543002177126,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -12621,7 +12640,8 @@
       1
      ],
      "intensity": 9.343908038489394,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -12670,7 +12690,8 @@
       0.3
      ],
      "intensity": 7.259448237169577,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -12719,7 +12740,8 @@
       0.45
      ],
      "intensity": 7.691591203224826,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -12768,7 +12790,8 @@
       1
      ],
      "intensity": 5.0571948040377865,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -12817,7 +12840,8 @@
       0.3
      ],
      "intensity": 5.934713715421838,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -12866,7 +12890,8 @@
       0.08
      ],
      "intensity": 9.17826840821604,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -12915,7 +12940,8 @@
       1
      ],
      "intensity": 8.685798694158478,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -12964,7 +12990,8 @@
       0.3
      ],
      "intensity": 6.837977531946006,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -13013,7 +13040,8 @@
       0.45
      ],
      "intensity": 5.818381995948462,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -13062,7 +13090,8 @@
       1
      ],
      "intensity": 7.478692263043226,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -13111,7 +13140,8 @@
       0.3
      ],
      "intensity": 5.778694662403174,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -13160,7 +13190,8 @@
       0.08
      ],
      "intensity": 8.474073080304638,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -13209,7 +13240,8 @@
       1
      ],
      "intensity": 7.821111914286494,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -13258,7 +13290,8 @@
       0.3
      ],
      "intensity": 10.13938299174597,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -13307,7 +13340,8 @@
       0.45
      ],
      "intensity": 9.576025962280916,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -13356,7 +13390,8 @@
       1
      ],
      "intensity": 6.604913423469622,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -13405,7 +13440,8 @@
       0.3
      ],
      "intensity": 7.441566595699264,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -13454,7 +13490,8 @@
       0.08
      ],
      "intensity": 5.472948615604173,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -13503,7 +13540,8 @@
       1
      ],
      "intensity": 6.994271792496086,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -13552,7 +13590,8 @@
       0.3
      ],
      "intensity": 8.138841077117583,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -13601,7 +13640,8 @@
       0.45
      ],
      "intensity": 6.1161111874166245,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -13650,7 +13690,8 @@
       1
      ],
      "intensity": 5.255764759578738,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -13699,7 +13740,8 @@
       0.3
      ],
      "intensity": 5.865438904683056,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -13748,7 +13790,8 @@
       0.08
      ],
      "intensity": 8.565361586128223,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -13797,7 +13840,8 @@
       1
      ],
      "intensity": 7.573542802414026,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -13846,7 +13890,8 @@
       0.3
      ],
      "intensity": 10.953988269243215,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -13895,7 +13940,8 @@
       0.45
      ],
      "intensity": 9.756743237947866,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -13944,7 +13990,8 @@
       1
      ],
      "intensity": 7.475588477862388,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -13993,7 +14040,8 @@
       0.3
      ],
      "intensity": 10.24138214487626,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -14042,7 +14090,8 @@
       0.08
      ],
      "intensity": 6.403985205283131,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -14091,7 +14140,8 @@
       1
      ],
      "intensity": 8.613370211586748,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -14140,7 +14190,8 @@
       0.3
      ],
      "intensity": 10.737820113549564,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -14189,7 +14240,8 @@
       0.45
      ],
      "intensity": 6.050817811160164,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -14238,7 +14290,8 @@
       1
      ],
      "intensity": 10.310865700786806,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -14287,7 +14340,8 @@
       0.3
      ],
      "intensity": 5.633330105360335,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -14336,7 +14390,8 @@
       0.08
      ],
      "intensity": 8.419468162044437,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -14385,7 +14440,8 @@
       1
      ],
      "intensity": 5.658155204615488,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -14434,7 +14490,8 @@
       0.3
      ],
      "intensity": 5.079163309545594,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -14483,7 +14540,8 @@
       0.45
      ],
      "intensity": 5.149419940786237,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -14532,7 +14590,8 @@
       1
      ],
      "intensity": 9.298464064294247,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -14581,7 +14640,8 @@
       0.3
      ],
      "intensity": 9.504477514261728,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -14630,7 +14690,8 @@
       0.08
      ],
      "intensity": 9.442552675171894,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -14679,7 +14740,8 @@
       1
      ],
      "intensity": 5.4768665733429875,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -14728,7 +14790,8 @@
       0.3
      ],
      "intensity": 8.174274537645745,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -14777,7 +14840,8 @@
       0.45
      ],
      "intensity": 5.22305734442292,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -14826,7 +14890,8 @@
       1
      ],
      "intensity": 6.1317560244986975,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -14875,7 +14940,8 @@
       0.3
      ],
      "intensity": 10.451204358509791,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -14924,7 +14990,8 @@
       0.08
      ],
      "intensity": 5.979804480683438,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -14973,7 +15040,8 @@
       1
      ],
      "intensity": 9.267576667826619,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -15022,7 +15090,8 @@
       0.3
      ],
      "intensity": 10.805360119462241,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -15071,7 +15140,8 @@
       0.45
      ],
      "intensity": 8.35860004524774,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -15120,7 +15190,8 @@
       1
      ],
      "intensity": 9.724479456008552,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -15169,7 +15240,8 @@
       0.3
      ],
      "intensity": 9.512138158612082,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -15218,7 +15290,8 @@
       0.08
      ],
      "intensity": 8.674868544075387,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -15267,7 +15340,8 @@
       1
      ],
      "intensity": 5.238195306427748,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -15316,7 +15390,8 @@
       0.3
      ],
      "intensity": 8.168399998395925,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -15365,7 +15440,8 @@
       0.45
      ],
      "intensity": 5.3627853962932255,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -15414,7 +15490,8 @@
       1
      ],
      "intensity": 9.710554678370578,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -15463,7 +15540,8 @@
       0.3
      ],
      "intensity": 6.776105019505353,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -15512,7 +15590,8 @@
       0.08
      ],
      "intensity": 5.107893904945785,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -15561,7 +15640,8 @@
       1
      ],
      "intensity": 8.89920540910746,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -15610,7 +15690,8 @@
       0.3
      ],
      "intensity": 9.904853604687037,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -15659,7 +15740,8 @@
       0.45
      ],
      "intensity": 5.447900664543555,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -15708,7 +15790,8 @@
       1
      ],
      "intensity": 6.021235272012736,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -15757,7 +15840,8 @@
       0.3
      ],
      "intensity": 9.929277072891196,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -15806,7 +15890,8 @@
       0.08
      ],
      "intensity": 9.197141789024425,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -15855,7 +15940,8 @@
       1
      ],
      "intensity": 6.446618871943807,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -15904,7 +15990,8 @@
       0.3
      ],
      "intensity": 9.98271840204803,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -15953,7 +16040,8 @@
       0.45
      ],
      "intensity": 7.780143699059696,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -16002,7 +16090,8 @@
       1
      ],
      "intensity": 5.007298531853472,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -16051,7 +16140,8 @@
       0.3
      ],
      "intensity": 10.73548356607592,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -16100,7 +16190,8 @@
       0.08
      ],
      "intensity": 9.304054873948527,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -16149,7 +16240,8 @@
       1
      ],
      "intensity": 7.973529378802027,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -16198,7 +16290,8 @@
       0.3
      ],
      "intensity": 10.4195818866896,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -16247,7 +16340,8 @@
       0.45
      ],
      "intensity": 10.2396281767752,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -16296,7 +16390,8 @@
       1
      ],
      "intensity": 5.401046126049355,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -16345,7 +16440,8 @@
       0.3
      ],
      "intensity": 6.322624848769103,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -16394,7 +16490,8 @@
       0.08
      ],
      "intensity": 6.155503782515668,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -16443,7 +16540,8 @@
       1
      ],
      "intensity": 7.523055676148912,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -16492,7 +16590,8 @@
       0.3
      ],
      "intensity": 8.209261623047656,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -16541,7 +16640,8 @@
       0.45
      ],
      "intensity": 8.667257026731841,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -16590,7 +16690,8 @@
       1
      ],
      "intensity": 8.404279264085568,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -16639,7 +16740,8 @@
       0.3
      ],
      "intensity": 6.744632731255215,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -16688,7 +16790,8 @@
       0.08
      ],
      "intensity": 7.6602145836875355,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -16737,7 +16840,8 @@
       1
      ],
      "intensity": 6.7791420917888345,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -16786,7 +16890,8 @@
       0.3
      ],
      "intensity": 9.461762848891286,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -16835,7 +16940,8 @@
       0.45
      ],
      "intensity": 8.080388651139277,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -16884,7 +16990,8 @@
       1
      ],
      "intensity": 7.2504535002891695,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -16933,7 +17040,8 @@
       0.3
      ],
      "intensity": 10.556022432140072,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -16982,7 +17090,8 @@
       0.08
      ],
      "intensity": 7.035406627569117,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -17031,7 +17140,8 @@
       1
      ],
      "intensity": 8.147162182307813,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -17080,7 +17190,8 @@
       0.3
      ],
      "intensity": 7.015873071582659,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -17129,7 +17240,8 @@
       0.45
      ],
      "intensity": 10.091996711206873,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -17178,7 +17290,8 @@
       1
      ],
      "intensity": 8.227869615903678,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -17227,7 +17340,8 @@
       0.3
      ],
      "intensity": 5.501150106767647,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -17276,7 +17390,8 @@
       0.08
      ],
      "intensity": 10.68385405952693,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -17325,7 +17440,8 @@
       1
      ],
      "intensity": 7.8655519821287205,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -17374,7 +17490,8 @@
       0.3
      ],
      "intensity": 7.057874581253377,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -17423,7 +17540,8 @@
       0.45
      ],
      "intensity": 8.107474093477792,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -17472,7 +17590,8 @@
       1
      ],
      "intensity": 8.243527872692738,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -17521,7 +17640,8 @@
       0.3
      ],
      "intensity": 6.61020935809057,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -17570,7 +17690,8 @@
       0.08
      ],
      "intensity": 5.817636874105474,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -17619,7 +17740,8 @@
       1
      ],
      "intensity": 6.743139333977069,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -17668,7 +17790,8 @@
       0.3
      ],
      "intensity": 6.518261716773502,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -17717,7 +17840,8 @@
       0.45
      ],
      "intensity": 7.364337689509681,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -17766,7 +17890,8 @@
       1
      ],
      "intensity": 6.899390866329097,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -17815,7 +17940,8 @@
       0.3
      ],
      "intensity": 10.250038099387567,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -17864,7 +17990,8 @@
       0.08
      ],
      "intensity": 10.328983455419678,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -17913,7 +18040,8 @@
       1
      ],
      "intensity": 7.473836628451341,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -17962,7 +18090,8 @@
       0.3
      ],
      "intensity": 10.44305918144948,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -18011,7 +18140,8 @@
       0.45
      ],
      "intensity": 7.607754723867415,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -18060,7 +18190,8 @@
       1
      ],
      "intensity": 8.937814141521557,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -18109,7 +18240,8 @@
       0.3
      ],
      "intensity": 6.44606063544326,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -18158,7 +18290,8 @@
       0.08
      ],
      "intensity": 6.122905984448467,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -18207,7 +18340,8 @@
       1
      ],
      "intensity": 7.66744771730305,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -18256,7 +18390,8 @@
       0.3
      ],
      "intensity": 5.503531354562236,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -18305,7 +18440,8 @@
       0.45
      ],
      "intensity": 9.616883131131486,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -18354,7 +18490,8 @@
       1
      ],
      "intensity": 7.352693007817974,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -18403,7 +18540,8 @@
       0.3
      ],
      "intensity": 8.201156451916951,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -18452,7 +18590,8 @@
       0.08
      ],
      "intensity": 10.02709926573721,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -18501,7 +18640,8 @@
       1
      ],
      "intensity": 10.903878147596465,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -18550,7 +18690,8 @@
       0.3
      ],
      "intensity": 8.219823056734652,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -18599,7 +18740,8 @@
       0.45
      ],
      "intensity": 6.620198199473926,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -18648,7 +18790,8 @@
       1
      ],
      "intensity": 6.56887641986731,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -18697,7 +18840,8 @@
       0.3
      ],
      "intensity": 10.902262007412137,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -18746,7 +18890,8 @@
       0.08
      ],
      "intensity": 10.080758685123886,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -18795,7 +18940,8 @@
       1
      ],
      "intensity": 7.591172404677848,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -18844,7 +18990,8 @@
       0.3
      ],
      "intensity": 6.097585670548033,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -18893,7 +19040,8 @@
       0.45
      ],
      "intensity": 7.1549506469161255,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -18942,7 +19090,8 @@
       1
      ],
      "intensity": 9.114475893516644,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -18991,7 +19140,8 @@
       0.3
      ],
      "intensity": 5.536280874566083,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -19040,7 +19190,8 @@
       0.08
      ],
      "intensity": 10.653254743351434,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -19089,7 +19240,8 @@
       1
      ],
      "intensity": 7.725045629524304,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -19138,7 +19290,8 @@
       0.3
      ],
      "intensity": 8.767510485349487,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -19187,7 +19340,8 @@
       0.45
      ],
      "intensity": 5.606361593454444,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -19236,7 +19390,8 @@
       1
      ],
      "intensity": 6.605355906116593,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -19285,7 +19440,8 @@
       0.3
      ],
      "intensity": 6.941942074525379,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -19334,7 +19490,8 @@
       0.08
      ],
      "intensity": 8.691741259703981,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -19383,7 +19540,8 @@
       1
      ],
      "intensity": 6.87612585740662,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -19432,7 +19590,8 @@
       0.3
      ],
      "intensity": 9.594478198672798,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -19481,7 +19640,8 @@
       0.45
      ],
      "intensity": 7.606606089678054,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -19530,7 +19690,8 @@
       1
      ],
      "intensity": 9.340188506166943,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -19579,7 +19740,8 @@
       0.3
      ],
      "intensity": 5.704062011386764,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -19628,7 +19790,8 @@
       0.08
      ],
      "intensity": 7.381437578449297,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -19677,7 +19840,8 @@
       1
      ],
      "intensity": 10.499814320574462,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -19726,7 +19890,8 @@
       0.3
      ],
      "intensity": 10.301086056325067,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -19775,7 +19940,8 @@
       0.45
      ],
      "intensity": 6.564112284425587,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -19824,7 +19990,8 @@
       1
      ],
      "intensity": 10.735831986797756,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -19873,7 +20040,8 @@
       0.3
      ],
      "intensity": 6.585414044730095,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -19922,7 +20090,8 @@
       0.08
      ],
      "intensity": 7.218454457863188,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -19971,7 +20140,8 @@
       1
      ],
      "intensity": 10.751047604853795,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -20020,7 +20190,8 @@
       0.3
      ],
      "intensity": 5.09297555070373,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -20069,7 +20240,8 @@
       0.45
      ],
      "intensity": 7.506829052465777,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -20118,7 +20290,8 @@
       1
      ],
      "intensity": 5.543245684288805,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -20167,7 +20340,8 @@
       0.3
      ],
      "intensity": 10.550143354133759,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -20216,7 +20390,8 @@
       0.08
      ],
      "intensity": 8.24206301681431,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -20265,7 +20440,8 @@
       1
      ],
      "intensity": 7.763309862526407,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -20314,7 +20490,8 @@
       0.3
      ],
      "intensity": 6.229944775379632,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -20363,7 +20540,8 @@
       0.45
      ],
      "intensity": 10.07918570621899,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -20412,7 +20590,8 @@
       1
      ],
      "intensity": 5.367336993912218,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -20461,7 +20640,8 @@
       0.3
      ],
      "intensity": 6.124326876449108,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -20510,7 +20690,8 @@
       0.08
      ],
      "intensity": 10.09637400857762,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -20559,7 +20740,8 @@
       1
      ],
      "intensity": 5.825888688635613,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -20608,7 +20790,8 @@
       0.3
      ],
      "intensity": 10.06279474924981,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -20657,7 +20840,8 @@
       0.45
      ],
      "intensity": 6.06567894472182,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -20706,7 +20890,8 @@
       1
      ],
      "intensity": 5.046181034733274,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -20755,7 +20940,8 @@
       0.3
      ],
      "intensity": 10.077950317277029,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -20804,7 +20990,8 @@
       0.08
      ],
      "intensity": 8.397422583811501,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -20853,7 +21040,8 @@
       1
      ],
      "intensity": 9.423495252086566,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -20902,7 +21090,8 @@
       0.3
      ],
      "intensity": 9.91996193880076,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -20951,7 +21140,8 @@
       0.45
      ],
      "intensity": 5.134727133418011,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -21000,7 +21190,8 @@
       1
      ],
      "intensity": 6.321625532226623,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -21049,7 +21240,8 @@
       0.3
      ],
      "intensity": 8.455469640156313,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -21098,7 +21290,8 @@
       0.08
      ],
      "intensity": 9.384397417623163,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -21147,7 +21340,8 @@
       1
      ],
      "intensity": 5.64270665384077,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -21196,7 +21390,8 @@
       0.3
      ],
      "intensity": 10.632690735588994,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -21245,7 +21440,8 @@
       0.45
      ],
      "intensity": 9.528377622963573,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -21294,7 +21490,8 @@
       1
      ],
      "intensity": 6.697141252785577,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -21343,7 +21540,8 @@
       0.3
      ],
      "intensity": 9.451877278633184,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -21392,7 +21590,8 @@
       0.08
      ],
      "intensity": 5.014260778936604,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -21441,7 +21640,8 @@
       1
      ],
      "intensity": 5.976646945617799,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -21490,7 +21690,8 @@
       0.3
      ],
      "intensity": 5.649169183026666,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -21539,7 +21740,8 @@
       0.45
      ],
      "intensity": 6.748288406873308,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -21588,7 +21790,8 @@
       1
      ],
      "intensity": 9.645847174262299,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -21637,7 +21840,8 @@
       0.3
      ],
      "intensity": 6.660303768957699,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -21686,7 +21890,8 @@
       0.08
      ],
      "intensity": 10.478684180340585,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -21735,7 +21940,8 @@
       1
      ],
      "intensity": 7.171792504067038,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -21784,7 +21990,8 @@
       0.3
      ],
      "intensity": 10.604191191359732,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -21833,7 +22040,8 @@
       0.45
      ],
      "intensity": 6.837105273833795,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -21882,7 +22090,8 @@
       1
      ],
      "intensity": 10.45679007021321,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -21931,7 +22140,8 @@
       0.3
      ],
      "intensity": 8.29235558961327,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -21980,7 +22190,8 @@
       0.08
      ],
      "intensity": 10.925701021292745,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -22029,7 +22240,8 @@
       1
      ],
      "intensity": 9.407982661044585,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -22078,7 +22290,8 @@
       0.3
      ],
      "intensity": 7.165981045982799,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -22127,7 +22340,8 @@
       0.45
      ],
      "intensity": 6.439575135210883,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -22176,7 +22390,8 @@
       1
      ],
      "intensity": 8.881185838342896,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -22225,7 +22440,8 @@
       0.3
      ],
      "intensity": 10.034961590166926,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -22274,7 +22490,8 @@
       0.08
      ],
      "intensity": 6.089517710116759,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -22323,7 +22540,8 @@
       1
      ],
      "intensity": 10.430562942917025,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -22372,7 +22590,8 @@
       0.3
      ],
      "intensity": 7.55067518508366,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -22421,7 +22640,8 @@
       0.45
      ],
      "intensity": 9.946518196183176,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -22470,7 +22690,8 @@
       1
      ],
      "intensity": 7.347945019942145,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -22519,7 +22740,8 @@
       0.3
      ],
      "intensity": 10.089646090704752,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -22568,7 +22790,8 @@
       0.08
      ],
      "intensity": 7.380855316136162,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -22617,7 +22840,8 @@
       1
      ],
      "intensity": 9.893457178100451,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -22666,7 +22890,8 @@
       0.3
      ],
      "intensity": 5.258111594431504,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -22715,7 +22940,8 @@
       0.45
      ],
      "intensity": 6.400996891476783,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -22764,7 +22990,8 @@
       1
      ],
      "intensity": 10.275755382076408,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -22813,7 +23040,8 @@
       0.3
      ],
      "intensity": 9.708671178666501,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -22862,7 +23090,8 @@
       0.08
      ],
      "intensity": 7.13519403859719,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -22911,7 +23140,8 @@
       1
      ],
      "intensity": 10.422405581175159,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -22960,7 +23190,8 @@
       0.3
      ],
      "intensity": 10.427862247226646,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -23009,7 +23240,8 @@
       0.45
      ],
      "intensity": 5.509738757764456,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -23058,7 +23290,8 @@
       1
      ],
      "intensity": 5.8549114198333,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -23107,7 +23340,8 @@
       0.3
      ],
      "intensity": 10.84655976700688,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -23156,7 +23390,8 @@
       0.08
      ],
      "intensity": 8.853172338752884,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -23205,7 +23440,8 @@
       1
      ],
      "intensity": 6.902937181123786,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -23254,7 +23490,8 @@
       0.3
      ],
      "intensity": 9.368971894198229,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -23303,7 +23540,8 @@
       0.45
      ],
      "intensity": 5.254449519417854,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -23352,7 +23590,8 @@
       1
      ],
      "intensity": 8.115449415810605,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -23401,7 +23640,8 @@
       0.3
      ],
      "intensity": 5.159627568147304,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -23450,7 +23690,8 @@
       0.08
      ],
      "intensity": 10.866450719404725,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -23499,7 +23740,8 @@
       1
      ],
      "intensity": 6.007567376771171,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -23548,7 +23790,8 @@
       0.3
      ],
      "intensity": 5.070418636546532,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -23597,7 +23840,8 @@
       0.45
      ],
      "intensity": 8.31024011247694,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -23646,7 +23890,8 @@
       1
      ],
      "intensity": 5.866897159393335,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -23695,7 +23940,8 @@
       0.3
      ],
      "intensity": 6.002133682374495,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -23744,7 +23990,8 @@
       0.08
      ],
      "intensity": 8.07184626761649,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -23793,7 +24040,8 @@
       1
      ],
      "intensity": 9.153004815204646,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -23842,7 +24090,8 @@
       0.3
      ],
      "intensity": 6.187943651949619,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -23891,7 +24140,8 @@
       0.45
      ],
      "intensity": 6.682231172941331,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -23940,7 +24190,8 @@
       1
      ],
      "intensity": 6.171084701489285,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -23989,7 +24240,8 @@
       0.3
      ],
      "intensity": 10.775608588048552,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -24038,7 +24290,8 @@
       0.08
      ],
      "intensity": 5.260678374294957,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -24087,7 +24340,8 @@
       1
      ],
      "intensity": 6.817176711612668,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -24136,7 +24390,8 @@
       0.3
      ],
      "intensity": 6.678986831234624,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -24185,7 +24440,8 @@
       0.45
      ],
      "intensity": 8.105246637768074,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -24234,7 +24490,8 @@
       1
      ],
      "intensity": 8.981446379346444,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -24283,7 +24540,8 @@
       0.3
      ],
      "intensity": 5.289449825951374,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -24332,7 +24590,8 @@
       0.08
      ],
      "intensity": 8.273815551021592,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -24381,7 +24640,8 @@
       1
      ],
      "intensity": 7.668797043085351,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -24430,7 +24690,8 @@
       0.3
      ],
      "intensity": 6.425603486776465,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -24479,7 +24740,8 @@
       0.45
      ],
      "intensity": 9.525553470522386,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -24528,7 +24790,8 @@
       1
      ],
      "intensity": 6.340461278005854,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -24577,7 +24840,8 @@
       0.3
      ],
      "intensity": 9.38069817710932,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -24626,7 +24890,8 @@
       0.08
      ],
      "intensity": 7.249882608225179,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -24675,7 +24940,8 @@
       1
      ],
      "intensity": 8.62623397148905,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -24724,7 +24990,8 @@
       0.3
      ],
      "intensity": 7.618565692462444,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -24773,7 +25040,8 @@
       0.45
      ],
      "intensity": 8.264503817557241,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -24822,7 +25090,8 @@
       1
      ],
      "intensity": 7.28652085170434,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -24871,7 +25140,8 @@
       0.3
      ],
      "intensity": 10.522207630752796,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -24920,7 +25190,8 @@
       0.08
      ],
      "intensity": 7.570559563868818,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -24969,7 +25240,8 @@
       1
      ],
      "intensity": 10.703020875490559,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -25018,7 +25290,8 @@
       0.3
      ],
      "intensity": 6.780917265362705,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -25067,7 +25340,8 @@
       0.45
      ],
      "intensity": 6.547973790308247,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -25116,7 +25390,8 @@
       1
      ],
      "intensity": 8.654283917955983,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -25165,7 +25440,8 @@
       0.3
      ],
      "intensity": 5.86094582364446,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -25214,7 +25490,8 @@
       0.08
      ],
      "intensity": 10.741801576628173,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -25263,7 +25540,8 @@
       1
      ],
      "intensity": 5.01984082307326,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -25312,7 +25590,8 @@
       0.3
      ],
      "intensity": 9.676273838192085,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -25361,7 +25640,8 @@
       0.45
      ],
      "intensity": 9.188983523632135,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -25410,7 +25690,8 @@
       1
      ],
      "intensity": 10.004505686948384,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -25459,7 +25740,8 @@
       0.3
      ],
      "intensity": 9.291216758019402,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -25508,7 +25790,8 @@
       0.08
      ],
      "intensity": 5.168243823999984,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -25557,7 +25840,8 @@
       1
      ],
      "intensity": 6.354504176188602,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -25606,7 +25890,8 @@
       0.3
      ],
      "intensity": 7.6335076714242325,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -25655,7 +25940,8 @@
       0.45
      ],
      "intensity": 5.347225303497589,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -25704,7 +25990,8 @@
       1
      ],
      "intensity": 7.483025520802384,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -25753,7 +26040,8 @@
       0.3
      ],
      "intensity": 9.741572836299621,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -25802,7 +26090,8 @@
       0.08
      ],
      "intensity": 7.692032577642689,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -25851,7 +26140,8 @@
       1
      ],
      "intensity": 5.495914377385551,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -25900,7 +26190,8 @@
       0.3
      ],
      "intensity": 7.740637002167006,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -25949,7 +26240,8 @@
       0.45
      ],
      "intensity": 6.434133086071454,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -25998,7 +26290,8 @@
       1
      ],
      "intensity": 8.074361864997977,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -26047,7 +26340,8 @@
       0.3
      ],
      "intensity": 9.823844342701793,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -26096,7 +26390,8 @@
       0.08
      ],
      "intensity": 6.288127305580721,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -26145,7 +26440,8 @@
       1
      ],
      "intensity": 8.379863776283667,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -26194,7 +26490,8 @@
       0.3
      ],
      "intensity": 7.31798118272774,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -26243,7 +26540,8 @@
       0.45
      ],
      "intensity": 5.063214860100445,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -26292,7 +26590,8 @@
       1
      ],
      "intensity": 8.800961305990867,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -26341,7 +26640,8 @@
       0.3
      ],
      "intensity": 9.625092023935785,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -26390,7 +26690,8 @@
       0.08
      ],
      "intensity": 9.494136919327342,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -26439,7 +26740,8 @@
       1
      ],
      "intensity": 6.946673229453024,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -26488,7 +26790,8 @@
       0.3
      ],
      "intensity": 8.605758276243185,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -26537,7 +26840,8 @@
       0.45
      ],
      "intensity": 8.022600330522557,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -26586,7 +26890,8 @@
       1
      ],
      "intensity": 8.529437373202663,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -26635,7 +26940,8 @@
       0.3
      ],
      "intensity": 8.726055007165309,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -26684,7 +26990,8 @@
       0.08
      ],
      "intensity": 8.109400956937607,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -26733,7 +27040,8 @@
       1
      ],
      "intensity": 9.4899926291016,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -26782,7 +27090,8 @@
       0.3
      ],
      "intensity": 10.301039025915212,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -26831,7 +27140,8 @@
       0.45
      ],
      "intensity": 5.793656650640653,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -26880,7 +27190,8 @@
       1
      ],
      "intensity": 5.8961728114287455,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -26929,7 +27240,8 @@
       0.3
      ],
      "intensity": 8.595426437876377,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -26978,7 +27290,8 @@
       0.08
      ],
      "intensity": 8.839150223302529,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -27027,7 +27340,8 @@
       1
      ],
      "intensity": 7.606149391167877,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -27076,7 +27390,8 @@
       0.3
      ],
      "intensity": 5.232676777806388,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -27125,7 +27440,8 @@
       0.45
      ],
      "intensity": 8.393579790318142,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -27174,7 +27490,8 @@
       1
      ],
      "intensity": 8.212101870895587,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -27223,7 +27540,8 @@
       0.3
      ],
      "intensity": 9.38024685860244,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -27272,7 +27590,8 @@
       0.08
      ],
      "intensity": 8.217125050466546,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -27321,7 +27640,8 @@
       1
      ],
      "intensity": 6.447655828078282,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -27370,7 +27690,8 @@
       0.3
      ],
      "intensity": 8.574207360990265,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -27419,7 +27740,8 @@
       0.45
      ],
      "intensity": 5.124122797858278,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -27468,7 +27790,8 @@
       1
      ],
      "intensity": 6.197151069867118,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -27517,7 +27840,8 @@
       0.3
      ],
      "intensity": 8.2247425037085,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -27566,7 +27890,8 @@
       0.08
      ],
      "intensity": 9.032965107113611,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -27615,7 +27940,8 @@
       1
      ],
      "intensity": 5.487743591324618,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -27664,7 +27990,8 @@
       0.3
      ],
      "intensity": 8.389016808648826,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -27713,7 +28040,8 @@
       0.45
      ],
      "intensity": 8.974811060065242,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -27762,7 +28090,8 @@
       1
      ],
      "intensity": 9.466852234291078,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -27811,7 +28140,8 @@
       0.3
      ],
      "intensity": 8.579484421381459,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -27860,7 +28190,8 @@
       0.08
      ],
      "intensity": 9.168119574780874,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -27909,7 +28240,8 @@
       1
      ],
      "intensity": 10.93767490184516,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -27958,7 +28290,8 @@
       0.3
      ],
      "intensity": 8.43816254602708,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -28007,7 +28340,8 @@
       0.45
      ],
      "intensity": 5.511015336664631,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -28056,7 +28390,8 @@
       1
      ],
      "intensity": 5.472149182538803,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -28105,7 +28440,8 @@
       0.3
      ],
      "intensity": 10.368165953095495,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -28154,7 +28490,8 @@
       0.08
      ],
      "intensity": 8.664991209468798,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -28203,7 +28540,8 @@
       1
      ],
      "intensity": 10.595199660928571,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -28252,7 +28590,8 @@
       0.3
      ],
      "intensity": 8.86690552979153,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -28301,7 +28640,8 @@
       0.45
      ],
      "intensity": 6.117165758822541,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -28350,7 +28690,8 @@
       1
      ],
      "intensity": 9.46727648346512,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -28399,7 +28740,8 @@
       0.3
      ],
      "intensity": 8.150706322069045,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -28448,7 +28790,8 @@
       0.08
      ],
      "intensity": 9.656952724306324,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -28497,7 +28840,8 @@
       1
      ],
      "intensity": 7.302073042859705,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -28546,7 +28890,8 @@
       0.3
      ],
      "intensity": 10.984038437463731,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -28595,7 +28940,8 @@
       0.45
      ],
      "intensity": 5.909434951120009,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -28644,7 +28990,8 @@
       1
      ],
      "intensity": 10.198869787310414,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -28693,7 +29040,8 @@
       0.3
      ],
      "intensity": 7.360694129204459,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -28742,7 +29090,8 @@
       0.08
      ],
      "intensity": 7.113472917117596,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -28791,7 +29140,8 @@
       1
      ],
      "intensity": 5.053331310303743,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -28840,7 +29190,8 @@
       0.3
      ],
      "intensity": 5.462821691126092,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -28889,7 +29240,8 @@
       0.45
      ],
      "intensity": 8.49949950952756,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -28938,7 +29290,8 @@
       1
      ],
      "intensity": 8.44859629636014,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -28987,7 +29340,8 @@
       0.3
      ],
      "intensity": 10.538062403997653,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -29036,7 +29390,8 @@
       0.08
      ],
      "intensity": 8.385676022021517,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -29085,7 +29440,8 @@
       1
      ],
      "intensity": 8.812052228625436,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -29134,7 +29490,8 @@
       0.3
      ],
      "intensity": 6.3249631402285384,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -29183,7 +29540,8 @@
       0.45
      ],
      "intensity": 9.071308622452335,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -29232,7 +29590,8 @@
       1
      ],
      "intensity": 5.55964023218839,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -29281,7 +29640,8 @@
       0.3
      ],
      "intensity": 10.918681933916261,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -29330,7 +29690,8 @@
       0.08
      ],
      "intensity": 8.773964024869137,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -29379,7 +29740,8 @@
       1
      ],
      "intensity": 7.070599892508267,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -29428,7 +29790,8 @@
       0.3
      ],
      "intensity": 5.189847829101705,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -29477,7 +29840,8 @@
       0.45
      ],
      "intensity": 9.057126028639697,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -29526,7 +29890,8 @@
       1
      ],
      "intensity": 8.58174469736824,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -29575,7 +29940,8 @@
       0.3
      ],
      "intensity": 6.115969022709657,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -29624,7 +29990,8 @@
       0.08
      ],
      "intensity": 6.050787454918163,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -29673,7 +30040,8 @@
       1
      ],
      "intensity": 6.853709538001299,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -29722,7 +30090,8 @@
       0.3
      ],
      "intensity": 9.522613618828691,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -29771,7 +30140,8 @@
       0.45
      ],
      "intensity": 7.0617590294289645,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -29820,7 +30190,8 @@
       1
      ],
      "intensity": 9.032765034116515,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -29869,7 +30240,8 @@
       0.3
      ],
      "intensity": 10.331747228051547,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -29918,7 +30290,8 @@
       0.08
      ],
      "intensity": 8.73966475264548,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -29967,7 +30340,8 @@
       1
      ],
      "intensity": 7.4536890088681105,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -30016,7 +30390,8 @@
       0.3
      ],
      "intensity": 10.702505722987008,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -30065,7 +30440,8 @@
       0.45
      ],
      "intensity": 7.230726252999199,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -30114,7 +30490,8 @@
       1
      ],
      "intensity": 6.899014719968126,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -30163,7 +30540,8 @@
       0.3
      ],
      "intensity": 10.362119204451979,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -30212,7 +30590,8 @@
       0.08
      ],
      "intensity": 7.420996452125327,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -30261,7 +30640,8 @@
       1
      ],
      "intensity": 9.793378838088831,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -30310,7 +30690,8 @@
       0.3
      ],
      "intensity": 7.326896598956384,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -30359,7 +30740,8 @@
       0.45
      ],
      "intensity": 10.639505376052627,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -30408,7 +30790,8 @@
       1
      ],
      "intensity": 7.963002283045734,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -30457,7 +30840,8 @@
       0.3
      ],
      "intensity": 6.650243054843068,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -30506,7 +30890,8 @@
       0.08
      ],
      "intensity": 6.237338985225868,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -30555,7 +30940,8 @@
       1
      ],
      "intensity": 9.44468397427449,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -30604,7 +30990,8 @@
       0.3
      ],
      "intensity": 7.730818513350793,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -30653,7 +31040,8 @@
       0.45
      ],
      "intensity": 9.724838221798489,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -30702,7 +31090,8 @@
       1
      ],
      "intensity": 8.861735339899504,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -30751,7 +31140,8 @@
       0.3
      ],
      "intensity": 6.231861633479365,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -30800,7 +31190,8 @@
       0.08
      ],
      "intensity": 7.708841893832208,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -30849,7 +31240,8 @@
       1
      ],
      "intensity": 6.842691910634878,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -30898,7 +31290,8 @@
       0.3
      ],
      "intensity": 7.226373298669387,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -30947,7 +31340,8 @@
       0.45
      ],
      "intensity": 10.347130452612147,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -30996,7 +31390,8 @@
       1
      ],
      "intensity": 8.948263201863842,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -31045,7 +31440,8 @@
       0.3
      ],
      "intensity": 9.54585162950854,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -31094,7 +31490,8 @@
       0.08
      ],
      "intensity": 7.191977755768552,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -31143,7 +31540,8 @@
       1
      ],
      "intensity": 8.66203172186961,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -31192,7 +31590,8 @@
       0.3
      ],
      "intensity": 10.483235246022273,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -31241,7 +31640,8 @@
       0.45
      ],
      "intensity": 8.286866104523025,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -31290,7 +31690,8 @@
       1
      ],
      "intensity": 9.364923934044196,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -31339,7 +31740,8 @@
       0.3
      ],
      "intensity": 6.249776698172628,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -31388,7 +31790,8 @@
       0.08
      ],
      "intensity": 10.412238034320232,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -31437,7 +31840,8 @@
       1
      ],
      "intensity": 9.052525712950438,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -31486,7 +31890,8 @@
       0.3
      ],
      "intensity": 5.680338825810864,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -31535,7 +31940,8 @@
       0.45
      ],
      "intensity": 8.243490196377657,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -31584,7 +31990,8 @@
       1
      ],
      "intensity": 6.054235909257014,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -31633,7 +32040,8 @@
       0.3
      ],
      "intensity": 7.673683267290005,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -31682,7 +32090,8 @@
       0.08
      ],
      "intensity": 9.37882865433717,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -31731,7 +32140,8 @@
       1
      ],
      "intensity": 5.262607581055737,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -31780,7 +32190,8 @@
       0.3
      ],
      "intensity": 5.634644207271209,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -31829,7 +32240,8 @@
       0.45
      ],
      "intensity": 10.296939239833332,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -31878,7 +32290,8 @@
       1
      ],
      "intensity": 7.065949646867031,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -31927,7 +32340,8 @@
       0.3
      ],
      "intensity": 5.680568635043355,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -31976,7 +32390,8 @@
       0.08
      ],
      "intensity": 9.865263945823758,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -32025,7 +32440,8 @@
       1
      ],
      "intensity": 10.628578519531278,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -32074,7 +32490,8 @@
       0.3
      ],
      "intensity": 6.139117556294792,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -32123,7 +32540,8 @@
       0.45
      ],
      "intensity": 9.268609321357793,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -32172,7 +32590,8 @@
       1
      ],
      "intensity": 10.185273247218358,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -32221,7 +32640,8 @@
       0.3
      ],
      "intensity": 5.932103189785586,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -32270,7 +32690,8 @@
       0.08
      ],
      "intensity": 6.019767575773169,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -32319,7 +32740,8 @@
       1
      ],
      "intensity": 8.365390373628069,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -32368,7 +32790,8 @@
       0.3
      ],
      "intensity": 10.801805007701986,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -32417,7 +32840,8 @@
       0.45
      ],
      "intensity": 8.027878814089679,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -32466,7 +32890,8 @@
       1
      ],
      "intensity": 5.207694832113652,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -32515,7 +32940,8 @@
       0.3
      ],
      "intensity": 10.020010066533857,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -32564,7 +32990,8 @@
       0.08
      ],
      "intensity": 9.720781968779214,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -32613,7 +33040,8 @@
       1
      ],
      "intensity": 8.87349995298298,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -32662,7 +33090,8 @@
       0.3
      ],
      "intensity": 5.784881621785502,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -32711,7 +33140,8 @@
       0.45
      ],
      "intensity": 5.6642662437119204,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -32760,7 +33190,8 @@
       1
      ],
      "intensity": 10.964460180620911,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -32809,7 +33240,8 @@
       0.3
      ],
      "intensity": 8.625207213602147,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -32858,7 +33290,8 @@
       0.08
      ],
      "intensity": 7.252707115080754,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -32907,7 +33340,8 @@
       1
      ],
      "intensity": 5.577665363826852,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -32956,7 +33390,8 @@
       0.3
      ],
      "intensity": 6.158015423167875,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -33005,7 +33440,8 @@
       0.45
      ],
      "intensity": 8.59668775534015,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -33054,7 +33490,8 @@
       1
      ],
      "intensity": 9.98821109665621,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -33103,7 +33540,8 @@
       0.3
      ],
      "intensity": 9.885019844555957,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -33152,7 +33590,8 @@
       0.08
      ],
      "intensity": 7.901035351629124,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -33201,7 +33640,8 @@
       1
      ],
      "intensity": 10.619052425265377,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -33250,7 +33690,8 @@
       0.3
      ],
      "intensity": 8.231236413492281,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -33299,7 +33740,8 @@
       0.45
      ],
      "intensity": 8.875953103571621,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -33348,7 +33790,8 @@
       1
      ],
      "intensity": 6.354179760647434,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -33397,7 +33840,8 @@
       0.3
      ],
      "intensity": 5.5288964416170145,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -33446,7 +33890,8 @@
       0.08
      ],
      "intensity": 5.468430799881457,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -33495,7 +33940,8 @@
       1
      ],
      "intensity": 9.655900327396834,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -33544,7 +33990,8 @@
       0.3
      ],
      "intensity": 6.090859362824721,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -33593,7 +34040,8 @@
       0.45
      ],
      "intensity": 9.570547215660842,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -33642,7 +34090,8 @@
       1
      ],
      "intensity": 9.715875218739233,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -33691,7 +34140,8 @@
       0.3
      ],
      "intensity": 6.345150670271413,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -33740,7 +34190,8 @@
       0.08
      ],
      "intensity": 6.0696841459517605,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -33789,7 +34240,8 @@
       1
      ],
      "intensity": 7.900437383319843,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -33838,7 +34290,8 @@
       0.3
      ],
      "intensity": 8.023447983268225,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -33887,7 +34340,8 @@
       0.45
      ],
      "intensity": 6.012761680032402,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -33936,7 +34390,8 @@
       1
      ],
      "intensity": 8.466796393563735,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -33985,7 +34440,8 @@
       0.3
      ],
      "intensity": 7.545452673176406,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -34034,7 +34490,8 @@
       0.08
      ],
      "intensity": 7.945629333097391,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -34083,7 +34540,8 @@
       1
      ],
      "intensity": 10.782420645622036,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -34132,7 +34590,8 @@
       0.3
      ],
      "intensity": 6.049019363305211,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -34181,7 +34640,8 @@
       0.45
      ],
      "intensity": 6.963624564728241,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -34230,7 +34690,8 @@
       1
      ],
      "intensity": 7.73873075681495,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -34279,7 +34740,8 @@
       0.3
      ],
      "intensity": 9.867366288350281,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -34328,7 +34790,8 @@
       0.08
      ],
      "intensity": 9.648869376173536,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -34377,7 +34840,8 @@
       1
      ],
      "intensity": 5.243688183538982,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -34426,7 +34890,8 @@
       0.3
      ],
      "intensity": 6.018276441508746,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -34475,7 +34940,8 @@
       0.45
      ],
      "intensity": 6.962607216269278,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -34524,7 +34990,8 @@
       1
      ],
      "intensity": 6.6421681918144335,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -34573,7 +35040,8 @@
       0.3
      ],
      "intensity": 10.77070718292916,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -34622,7 +35090,8 @@
       0.08
      ],
      "intensity": 10.96502030000769,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -34671,7 +35140,8 @@
       1
      ],
      "intensity": 7.155482896784148,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -34720,7 +35190,8 @@
       0.3
      ],
      "intensity": 8.52470798443101,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -34769,7 +35240,8 @@
       0.45
      ],
      "intensity": 6.4949194795552545,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -34818,7 +35290,8 @@
       1
      ],
      "intensity": 5.490944043066905,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -34867,7 +35340,8 @@
       0.3
      ],
      "intensity": 9.227741333193656,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -34916,7 +35390,8 @@
       0.08
      ],
      "intensity": 6.697334389661817,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -34965,7 +35440,8 @@
       1
      ],
      "intensity": 10.71222205858244,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -35014,7 +35490,8 @@
       0.3
      ],
      "intensity": 10.225582701248909,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -35063,7 +35540,8 @@
       0.45
      ],
      "intensity": 9.509377687751687,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -35112,7 +35590,8 @@
       1
      ],
      "intensity": 9.103472867580567,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -35161,7 +35640,8 @@
       0.3
      ],
      "intensity": 10.210318968473805,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -35210,7 +35690,8 @@
       0.08
      ],
      "intensity": 7.996612728426825,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -35259,7 +35740,8 @@
       1
      ],
      "intensity": 7.005984222416715,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -35308,7 +35790,8 @@
       0.3
      ],
      "intensity": 8.979438310491416,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -35357,7 +35840,8 @@
       0.45
      ],
      "intensity": 10.192874443792496,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -35406,7 +35890,8 @@
       1
      ],
      "intensity": 6.93502117465813,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -35455,7 +35940,8 @@
       0.3
      ],
      "intensity": 5.590150565109601,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -35504,7 +35990,8 @@
       0.08
      ],
      "intensity": 6.616663717500439,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -35553,7 +36040,8 @@
       1
      ],
      "intensity": 9.271066109429228,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -35602,7 +36090,8 @@
       0.3
      ],
      "intensity": 5.61027690396197,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -35651,7 +36140,8 @@
       0.45
      ],
      "intensity": 9.282065880857493,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -35700,7 +36190,8 @@
       1
      ],
      "intensity": 10.800417435756364,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -35749,7 +36240,8 @@
       0.3
      ],
      "intensity": 7.944600816965939,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -35798,7 +36290,8 @@
       0.08
      ],
      "intensity": 6.362121148984179,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -35847,7 +36340,8 @@
       1
      ],
      "intensity": 9.792340162787768,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -35896,7 +36390,8 @@
       0.3
      ],
      "intensity": 10.857241653932942,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -35945,7 +36440,8 @@
       0.45
      ],
      "intensity": 8.61546620560537,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -35994,7 +36490,8 @@
       1
      ],
      "intensity": 5.551372020066881,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -36043,7 +36540,8 @@
       0.3
      ],
      "intensity": 8.191889196893252,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -36092,7 +36590,8 @@
       0.08
      ],
      "intensity": 8.951945162229922,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",
@@ -36141,7 +36640,8 @@
       1
      ],
      "intensity": 7.411011343497594,
-     "range": 4.2
+     "range": 4.2,
+     "castShadows": false
     },
     "Script": {
      "file": "scripts/orbit.lua",

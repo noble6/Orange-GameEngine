@@ -303,7 +303,19 @@ void Editor::buildLines() {
         const Collider* c = s.get<Collider>(e);
         if (c == nullptr) return;
         const Vec3 center = p + rotate(q, c->offset * k);
-        if (c->shape == Collider::Box) {
+        const MeshRenderer* renderer = s.get<MeshRenderer>(e);
+        const CollisionMesh* mesh = c->shape == Collider::Mesh && renderer != nullptr ? world_.assets.collision(renderer->mesh) : nullptr;
+        if (mesh != nullptr) {
+            const Mat4 m = composeTransform(p, q, k);
+            const std::size_t every = mesh->triangles().size() / 6000 + 1;  // Enough to read the shape of a huge mesh.
+            for (std::size_t i = 0; i < mesh->triangles().size(); i += every) {
+                const CollisionMesh::Triangle& t = mesh->triangles()[i];
+                const Vec3 v[3] = {transformPoint(m, t.v[0]), transformPoint(m, t.v[1]), transformPoint(m, t.v[2])};
+                for (int edge = 0; edge < 3; ++edge) lines_.line(v[edge], v[(edge + 1) % 3], green);
+            }
+            return;
+        }
+        if (c->shape == Collider::Box || c->shape == Collider::Mesh) {
             const Vec3 h = c->size * 0.5f;
             lines_.box(composeTransform(center, q, k), -h, h, green);
         } else if (c->shape == Collider::Sphere) {

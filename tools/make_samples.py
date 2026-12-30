@@ -51,8 +51,8 @@ class Scene:
         parts.update(more)
         return self.add(name, position, rotation, size, parent, **parts)
 
-    def light(self, name, position, color, intensity, reach, parent=None, **more):
-        return self.add(name, position, parent=parent, Light={"type": "Point", "color": color, "intensity": intensity, "range": reach}, **more)
+    def light(self, name, position, color, intensity, reach, parent=None, shadows=True, **more):
+        return self.add(name, position, parent=parent, Light={"type": "Point", "color": color, "intensity": intensity, "range": reach, **({} if shadows else {"castShadows": False})}, **more)
 
     def save(self, path, prefab=False):
         document = {"version": 1}
@@ -392,7 +392,7 @@ def lights():
     group = s.group("Lights")
     for i in range(500):
         c = colors[i % len(colors)]
-        s.light("Light", (0, 1, 0), c, 5 + r.random() * 6, 4.2, group,
+        s.light("Light", (0, 1, 0), c, 5 + r.random() * 6, 4.2, group, False,
                 Script=script("orbit", center=[round(r.uniform(-36, 36), 2), round(0.8 + r.random() * 1.6, 2), round(r.uniform(-36, 36), 2)], radius=round(1.5 + r.random() * 3, 2),
                               speed=round(r.uniform(15, 55) * r.choice((-1, 1)), 1), phase=round(r.random() * 360, 1), wobble=0.4))
     s.add("Camera", (0, 14, 30), (-25, 0, 0), Camera={"fov": 58}, Script=script("fly_camera", tour=True, tour_radius=27, tour_height=13, tour_target=[0, 0, 0]))

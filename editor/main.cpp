@@ -21,6 +21,7 @@ int main(int argc, char** argv) {
     long frames = 0;
     bool offscreen = false;
     bool selfTest = false;
+    bool hub = false;
     AppOptions options;
     options.title = "Orange Editor";
     options.docking = true;
@@ -37,12 +38,14 @@ int main(int argc, char** argv) {
         if (value("--run=", text)) run.push_back(text);
         else if (value("--frames=", text)) frames = std::atol(text.c_str());
         else if (value("--size=", text)) std::sscanf(text.c_str(), "%ux%u", &options.width, &options.height);
+        else if (a == "--hub") hub = true;
         else if (a == "--offscreen") offscreen = true;
         else if (a == "--selftest") selfTest = offscreen = true;
         else if (a[0] == '-') {
             std::puts(
                 "orange_editor [project] [options]\n"
                 "  --scene=FILE       open this scene\n"
+                "  --hub              start with the project list. The default without a project\n"
                 "  --selftest         check editing, undo, play mode and saving, then exit\n"
                 "  --offscreen        render without a window (use with --frames)\n"
                 "  --frames=N         exit after N frames\n"
@@ -72,12 +75,14 @@ int main(int argc, char** argv) {
             SDL_free(path);
         }
         Editor editor(app, settings);
-        if (project.empty()) project = ORANGE_DEFAULT_PROJECT;
+        if (project.empty() && !offscreen) hub = true;
+        if (project.empty()) project = editor.lastProject();
         if (!editor.openProject(project)) {
             app.shutdown();
             return 1;
         }
         if (!scene.empty() && !editor.openScene(scene)) code = 1;
+        if (hub) editor.openHub();
         if (selfTest) {
             code = editor.selfTest();
         } else {

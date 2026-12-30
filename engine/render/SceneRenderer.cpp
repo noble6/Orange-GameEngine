@@ -151,6 +151,24 @@ std::uint32_t mipCount(std::uint32_t w, std::uint32_t h) {
 
 }  // namespace
 
+void RenderSettings::load(const Json& json) {
+    if (!json.is_object()) return;
+    JsonReader r{json};
+    reflect(r);
+    renderScale = std::clamp(renderScale, 0.25f, 2.0f);
+    lodPixelError = std::clamp(lodPixelError, 0.25f, 16.0f);
+    budgetMs = std::clamp(budgetMs, 0.5f, 1000.0f);
+    localShadowUpdates = std::clamp(localShadowUpdates, 1, 16);
+    shadowResolution = shadowResolution <= 1024 ? 1024 : (shadowResolution <= 2048 ? 2048 : 4096);
+}
+
+Json RenderSettings::save() {
+    Json json;
+    JsonWriter w{json};
+    reflect(w);
+    return json;
+}
+
 void RenderSettings::loadEnvironment() {
     shadows = envFlag("TPS_SHADOWS", shadows);
     ambientOcclusion = envFlag("TPS_SSAO", ambientOcclusion);

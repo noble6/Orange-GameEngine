@@ -3,6 +3,7 @@
 
 #include <imgui.h>
 #include <ImGuizmo.h>
+#include <stb_image_write.h>
 
 #include "editor/Editor.h"
 #include "engine/core/Log.h"
@@ -146,6 +147,102 @@ int Editor::selfTest() {
     check(fs::exists(fs::path(message) / "project" / "project.json") && fs::exists(fs::path(message) / "Self_Test") && !fs::exists(fs::path(message) / "project" / "build"), "the export is complete");
     const std::string command = "\"" + (fs::path(message) / "Self_Test").string() + "\" --headless --frames=30 > /dev/null 2>&1";
     check(std::system(command.c_str()) == 0, "the exported game runs");
+
+    // The scene check finds planted problems, and its fixes are ordinary undo steps.
+    const auto finding = [&](const char* code) -> const Finding* {
+        for (const Finding& f : audit_.findings) {
+            if (f.code == code) return &f;
+        }
+        return nullptr;
+    };
+    runAudit();
+    check(audit_.findings.empty(), "a clean scene has no findings");
+    std::ofstream(root / "materials" / "a.mat") << R"({"albedoMap": "textures/big.png"})";
+    std::ofstream(root / "materials" / "b.mat") << R"({"albedoMap": "textures/big.png"})";
+    {
+        std::vector<unsigned char> pixels(1024 * 1024 * 3);
+        for (std::size_t i = 0; i < pixels.size(); ++i) pixels[i] = static_cast<unsigned char>((i / 3 % 1024 / 8 + i / 3 / 1024 / 8) * 2);
+        stbi_write_png((root / "textures" / "big.png").string().c_str(), 1024, 1024, 3, pixels.data(), 1024 * 3);
+    }
+    undo_.clear();
+    createEntity("Problems", [&](Entity parent) {
+        for (int i = 0; i < 12; ++i) {
+            const Entity e = s.create("Pebble", parent);
+            s.transform(e).scale = Vec3{0.1f, 0.1f, 0.1f};
+            s.add<MeshRenderer>(e).material = i % 2 == 0 ? "materials/a.mat" : "materials/b.mat";
+        }
+        s.add<Light>(s.create("Too wide", parent)).range = 400;
+        s.add<MeshRenderer>(s.create("Lost", parent)).mesh = "models/lost.obj";
+    });
+    frames(2);
+    runAudit();
+    check(audit_.errors() == 1 && finding("missing-file") != nullptr, "a missing file is an error");
+    for (const char* code : {"tiny-shadows", "light-range", "same-material"}) {
+        const Finding* f = finding(code);
+        check(f != nullptr && f->fix != nullptr, code);
+        if (f == nullptr) continue;
+        const Json broken = s.save();
+        fixFinding(Finding(*f));
+        const Json fixed = s.save();
+        check(fixed != broken && finding(code) == nullptr, "the fix removes the finding");
+        runAction("Undo");
+        check(s.save() == broken, "a fix can be undone");
+        runAction("Redo");
+        check(s.save() == fixed, "a fix can be redone");
+        runAudit();
+    }
+    if (fs::exists(fs::path(App::executableDirectory()) / "orange_texcomp")) {
+        const Finding* f = finding("raw-texture");
+        check(f != nullptr, "an uncompressed texture is found");
+        if (f != nullptr) fixFinding(Finding(*f));
+        frames(4);
+        check(fs::exists(root / "textures" / "big.ogt") && finding("raw-texture") == nullptr, "compressing a texture updates its materials");
+    }
+
+    // Measuring leaves the settings alone, fitting changes them only when the budget asks for it.
+    RenderSettings& settings = app_.renderer.settings;
+    settings.bloom = true;
+    const Json quality = settings.save();
+    showPanel("Optimizer");
+    startMeasuring();
+    for (int i = 0; i < 2000 && experimentStep_ >= 0; ++i) frames(1);
+    check(experimentStep_ < 0 && settings.save() == quality, "measuring restores the settings");
+    fitBudget();
+    check(settings.save() == quality, "nothing changes when the budget is met");
+    // Lavapipe and other software devices may report no usable time, so plant the numbers.
+    measuredBase_ = 10;
+    for (Experiment& e : experiments_) {
+        e.saving = 1;
+        e.noise = 0;
+    }
+    settings.budgetMs = 9;
+    fitBudget();
+    check(settings.lodPixelError == 2 && settings.shadowResolution == 1024 && settings.bloom && settings.shadows, "the least visible savings go first");
+    project_.render = settings.save();
+    check(project_.save(), "save the quality settings");
+    settings = RenderSettings{};
+
+    // Every template opens and runs.
+    saveScene("scenes/main.scene");
+    openHub();
+    frames(3);
+    check(hub_ && templates_.size() >= 4, "the hub lists the templates");
+    hub_ = false;
+    for (const Template& t : std::vector<Template>(templates_)) {
+        if (t.id.empty()) continue;
+        check(createProject(root / t.id, "Copy of " + t.id, t.id), ("create from template " + t.id).c_str());
+        check(project_.name == "Copy of " + t.id && s.entityCount() > 10, "the template has contents");
+        runAudit();
+        check(audit_.findings.empty(), "the template passes the scene check");
+        const Json fresh = s.save();
+        play();
+        frames(60);
+        check(world_.scripts.errors() == 0, "the template runs without script errors");
+        stop();
+        frames(2);
+        check(s.save() == fresh, "the template is unchanged after playing");
+    }
+    check(openProject(root) && settings.shadowResolution == 1024, "quality settings come back with the project");
 
     // Open every panel and debug view once.
     for (auto& [name, visible] : panels_) visible = true;

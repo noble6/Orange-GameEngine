@@ -12,6 +12,7 @@
 #include "engine/core/Log.h"
 #include "engine/graphics/RenderGraph.h"
 #include "engine/runtime/Project.h"
+#include "engine/runtime/SceneAudit.h"
 #include "engine/runtime/World.h"
 
 namespace fs = std::filesystem;
@@ -436,6 +437,22 @@ void testAnimation() {
     CHECK(near(m.rows[1] * 2 + m.rows[3], -1, 0.01f) && near(m.rows[5] * 2 + m.rows[7], 1, 0.01f));
 }
 
+void testAudit() {
+    // The shipped scenes have no broken references.
+    for (const char* project : {ORANGE_DEFAULT_PROJECT, ORANGE_TEMPLATES "/third_person", ORANGE_TEMPLATES "/first_person", ORANGE_TEMPLATES "/top_down"}) {
+        for (const fs::directory_entry& e : fs::directory_iterator(fs::path(project) / "scenes")) {
+            World w;
+            w.assets.setRoot(project);
+            CHECK(w.scene.loadFile(e.path().string()));
+            CHECK(auditScene(w.scene, w.assets).errors() == 0);
+        }
+    }
+    World w;
+    w.scene.add<MeshRenderer>(w.scene.create("A")).mesh = "models/nowhere.glb";
+    w.scene.add<Script>(w.scene.create("B")).file = "scripts/nowhere.lua";
+    CHECK(auditScene(w.scene, w.assets).errors() == 2);
+}
+
 void testDeterminism() {
     int errors = 0;
     const std::vector<Vec3> a = runArena(7, 1800, errors);
@@ -464,7 +481,7 @@ void testFrameRate() {
 }
 
 const std::pair<const char*, void (*)()> kTests[] = {{"scene", testScene}, {"serialization", testSerialization}, {"physics", testPhysics}, {"characters", testCharacters}, {"mesh_colliders", testMeshColliders}, {"animation", testAnimation}, {"scripts", testScripts}, {"assets", testAssets}, {"textures", testTextures},
-                                                     {"render_graph", testRenderGraph}, {"determinism", testDeterminism}, {"frame_rate", testFrameRate}};
+                                                     {"render_graph", testRenderGraph}, {"audit", testAudit}, {"determinism", testDeterminism}, {"frame_rate", testFrameRate}};
 
 }  // namespace
 
