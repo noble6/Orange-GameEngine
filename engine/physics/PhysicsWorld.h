@@ -44,6 +44,8 @@ public:
     void start(Scene& scene, AssetLibrary* assets = nullptr);
     void stop();
     void step(Scene& scene, float dt);
+    // Gives new bodies and joints their place now, not with the next step.
+    void refresh(Scene& scene) { sync(scene); }
 
     bool raycast(const Vec3& origin, const Vec3& direction, float maxDistance, RayHit& hit, Entity ignore = kNoEntity) const;
     void overlapSphere(const Vec3& center, float radius, std::vector<Entity>& out) const;
@@ -54,6 +56,9 @@ public:
     void setAngularVelocity(Entity e, const Vec3& velocity);
     void applyImpulse(Entity e, const Vec3& impulse, const Vec3* point = nullptr);
     void teleport(Scene& scene, Entity e);
+    // For tests and debugging: degrees between the axes of a joint, and meters between its two ends.
+    float jointLean(Entity e) const;
+    float jointGap(Entity e) const;
 
     // Slides a CharacterController by (velocity * dt), resolving collisions.
     void moveCharacter(Scene& scene, Entity e, float dt);
@@ -71,6 +76,7 @@ private:
         Vec3 meshScale{1, 1, 1};
         bool trigger = false;
         bool character = false;
+        int group = 0;  // Bodies of one group pass through each other. 0 is none.
         bool lockRotation = false;
         Vec3 half{0.5f, 0.5f, 0.5f};
         float radius = 0.5f;      // Sphere and capsule.
@@ -97,6 +103,7 @@ private:
         Vec3 startPosition{};
         Quat startRotation{};
         int island = 0;
+        Vec3 inertia[3];  // The inverse, in world space. Kept up to date while solving.
     };
 
     struct JointState {
@@ -163,6 +170,8 @@ private:
     const Body* bodyOf(Entity e) const;
     static bool rayBody(const Body& body, const Vec3& origin, const Vec3& direction, float maxDistance, RayHit& hit);
     static Vec3 applyInverseInertia(const Body& b, const Vec3& v);
+    static void cacheInertia(Body& b);
+    static Vec3 inverseInertia(const Body& b, const Vec3& v) { return b.inertia[0] * v.x + b.inertia[1] * v.y + b.inertia[2] * v.z; }
     void wake(Body& b) const;
 
     std::vector<Body> bodies_;

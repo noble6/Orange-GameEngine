@@ -4,6 +4,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "engine/anim/Ragdoll.h"
 #include "engine/anim/Sequence.h"
 #include "engine/assets/AssetLibrary.h"
 #include "engine/audio/AudioEngine.h"
@@ -37,6 +38,7 @@ public:
     static constexpr float kTick = 1.0f / 60.0f;
 
     World() : scripts(*this) {
+        animation.ragdolls = &ragdolls;
         scene.prefabs = [this](const std::string& file) { return prefabEntities(file); };
     }
 
@@ -78,6 +80,7 @@ public:
     ScatterSystem scatters;
     NavSystem navigation;
     SequenceSystem sequences;
+    RagdollSystem ragdolls;
     Input input;
     ScriptEngine scripts;
 

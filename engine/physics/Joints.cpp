@@ -70,7 +70,7 @@ void PhysicsWorld::syncJoints(Scene& scene) {
         if (known != old.end()) {
             const int bodyA = j.a;
             const int bodyB = j.b;
-            const bool changed = known->def.motorSpeed != def.motorSpeed || known->def.motorTorque != def.motorTorque || known->def.limited != def.limited || known->def.lowerAngle != def.lowerAngle ||
+            const bool changed = known->def.motorSpeed != def.motorSpeed || known->def.motorTorque != def.motorTorque || known->def.limited != def.limited || known->def.swing != def.swing || known->def.friction != def.friction || known->def.lowerAngle != def.lowerAngle ||
                                  known->def.upperAngle != def.upperAngle || known->def.length != def.length || known->def.frequency != def.frequency;
             j = *known;
             j.a = bodyA;
@@ -119,9 +119,9 @@ void PhysicsWorld::warmStartJoints() {
         const Vec3 rB = rotate(b.rotation, j.anchorB);
         const Vec3 turn = j.angular + rotate(a.rotation, j.axisA) * (j.motor + j.lower - j.upper);
         a.velocity -= j.linear * a.invMass;
-        a.angular -= applyInverseInertia(a, cross(rA, j.linear) + turn);
+        a.angular -= inverseInertia(a, cross(rA, j.linear) + turn);
         b.velocity += j.linear * b.invMass;
-        b.angular += applyInverseInertia(b, cross(rB, j.linear) + turn);
+        b.angular += inverseInertia(b, cross(rB, j.linear) + turn);
     }
 }
 
@@ -134,13 +134,13 @@ void PhysicsWorld::solveJoints(float h, bool useBias, float biasRate, float mass
         Body& b = bodies_[static_cast<std::size_t>(j.b)];
         Body& a = j.a >= 0 ? bodies_[static_cast<std::size_t>(j.a)] : ground_;
         const auto twist = [&](const Vec3& impulse) {
-            a.angular -= applyInverseInertia(a, impulse);
-            b.angular += applyInverseInertia(b, impulse);
+            a.angular -= inverseInertia(a, impulse);
+            b.angular += inverseInertia(b, impulse);
         };
 
         if (j.def.type == Joint::Hinge) {
             const Vec3 axis = rotate(a.rotation, j.axisA);
-            const float mass = dot(axis, applyInverseInertia(a, axis)) + dot(axis, applyInverseInertia(b, axis));
+            const float mass = dot(axis, inverseInertia(a, axis)) + dot(axis, inverseInertia(b, axis));
             const float inverse = mass > 0 ? 1.0f / mass : 0.0f;
             const auto spin = [&] { return dot(b.angular - a.angular, axis); };
             if (j.def.motorTorque > 0) {
@@ -185,7 +185,7 @@ void PhysicsWorld::solveJoints(float h, bool useBias, float biasRate, float mass
             Vec3 kept = j.angular;
             j.angular = Vec3{};
             for (const Vec3& t : {u, v}) {
-                const float m = dot(t, applyInverseInertia(a, t)) + dot(t, applyInverseInertia(b, t));
+                const float m = dot(t, inverseInertia(a, t)) + dot(t, inverseInertia(b, t));
                 if (m <= 0) continue;
                 const float had = dot(kept, t);
                 const float impulse = -(dot(b.angular - a.angular, t) + (useBias ? biasRate * dot(error, t) : 0.0f)) * ms / m - is * had;
@@ -197,13 +197,52 @@ void PhysicsWorld::solveJoints(float h, bool useBias, float biasRate, float mass
             Mat3 k;
             for (int i = 0; i < 3; ++i) {
                 const Vec3 e{i == 0 ? 1.0f : 0.0f, i == 1 ? 1.0f : 0.0f, i == 2 ? 1.0f : 0.0f};
-                k.c[i] = applyInverseInertia(a, e) + applyInverseInertia(b, e);
+                k.c[i] = inverseInertia(a, e) + inverseInertia(b, e);
             }
             const Vec3 impulse = solve3(k, b.angular - a.angular + (useBias ? error * biasRate : Vec3{})) * -ms - j.angular * is;
             twist(impulse);
             j.angular += impulse;
+        } else if (j.def.type == Joint::Ball && j.def.limited) {
+            if (j.def.friction > 0) {
+                const Vec3 spin = b.angular - a.angular;
+                const Vec3 n = normalizedOrZero(spin);
+                const float k = dot(n, inverseInertia(a, n)) + dot(n, inverseInertia(b, n));
+                if (k > 0) twist(n * -std::min(length(spin) / k, j.def.friction * h));
+            }
+            j.motor = 0;
+            // One sided: pushes back once the room is used up. rate is how fast the room grows.
+            const auto stop = [&](const Vec3& n, float room, float had) {
+                const float k = dot(n, inverseInertia(a, n)) + dot(n, inverseInertia(b, n));
+                if (k <= 0) return 0.0f;
+                float bias = 0;
+                float m = 1;
+                float soft = 0;
+                if (room > 0) bias = room * invH;
+                else if (useBias) {
+                    bias = std::max(biasRate * room, -4.0f);
+                    m = massScale;
+                    soft = impulseScale;
+                }
+                const float total = std::max(0.0f, had - m / k * (dot(b.angular - a.angular, n) + bias) - soft * had);
+                twist(n * (total - had));
+                return total;
+            };
+            const Vec3 from = rotate(a.rotation, j.axisA);
+            const Vec3 to = rotate(b.rotation, j.axisB);
+            // Around n the lean gets smaller.
+            const Vec3 n = normalizedOrZero(cross(to, from));
+            const float had = std::max(dot(j.angular, n), 0.0f);
+            twist(n * had - j.angular);  // What the warm start pushed in a direction that no longer fits.
+            j.angular = n * (lengthSquared(n) > 0.5f ? stop(n, radians(j.def.swing) - std::acos(std::clamp(dot(from, to), -1.0f, 1.0f)), had) : 0.0f);
+            const Quat d = conjugate(a.rotation * j.reference) * b.rotation;
+            float angle = 2 * std::atan2(dot(Vec3{d.x, d.y, d.z}, j.axisB), d.w);
+            if (angle > kPi) angle -= 2 * kPi;
+            if (angle < -kPi) angle += 2 * kPi;
+            j.lower = stop(from, angle - radians(j.def.lowerAngle), j.lower);
+            j.upper = stop(-from, radians(j.def.upperAngle) - angle, j.upper);
         } else {
             j.angular = Vec3{};
+            j.motor = j.lower = j.upper = 0;
         }
 
         const Vec3 rA = rotate(a.rotation, j.anchorA);
@@ -212,16 +251,16 @@ void PhysicsWorld::solveJoints(float h, bool useBias, float biasRate, float mass
         const Vec3 speed = b.velocity + cross(b.angular, rB) - a.velocity - cross(a.angular, rA);
         const auto pull = [&](const Vec3& impulse) {
             a.velocity -= impulse * a.invMass;
-            a.angular -= applyInverseInertia(a, cross(rA, impulse));
+            a.angular -= inverseInertia(a, cross(rA, impulse));
             b.velocity += impulse * b.invMass;
-            b.angular += applyInverseInertia(b, cross(rB, impulse));
+            b.angular += inverseInertia(b, cross(rB, impulse));
         };
         if (j.def.type == Joint::Distance) {
             const float distance = length(error);
             const Vec3 n = distance > 1e-6f ? error * (1.0f / distance) : Vec3{0, -1, 0};
             const Vec3 ra = cross(rA, n);
             const Vec3 rb = cross(rB, n);
-            const float k = a.invMass + b.invMass + dot(ra, applyInverseInertia(a, ra)) + dot(rb, applyInverseInertia(b, rb));
+            const float k = a.invMass + b.invMass + dot(ra, inverseInertia(a, ra)) + dot(rb, inverseInertia(b, rb));
             if (k <= 0) continue;
             const float c = distance - (j.def.length > 0 ? j.def.length : j.restLength);
             const float had = dot(j.linear, n);
@@ -241,7 +280,7 @@ void PhysicsWorld::solveJoints(float h, bool useBias, float biasRate, float mass
             Mat3 k;
             for (int i = 0; i < 3; ++i) {
                 const Vec3 e{i == 0 ? 1.0f : 0.0f, i == 1 ? 1.0f : 0.0f, i == 2 ? 1.0f : 0.0f};
-                k.c[i] = e * (a.invMass + b.invMass) + cross(applyInverseInertia(a, cross(rA, e)), rA) + cross(applyInverseInertia(b, cross(rB, e)), rB);
+                k.c[i] = e * (a.invMass + b.invMass) + cross(inverseInertia(a, cross(rA, e)), rA) + cross(inverseInertia(b, cross(rB, e)), rB);
             }
             const Vec3 impulse = solve3(k, speed + (useBias ? error * biasRate : Vec3{})) * -ms - j.linear * is;
             pull(impulse);
@@ -249,6 +288,25 @@ void PhysicsWorld::solveJoints(float h, bool useBias, float biasRate, float mass
         }
         if (j.def.breakForce > 0) j.peak = std::max(j.peak, length(j.linear) * invH);
     }
+}
+
+float PhysicsWorld::jointLean(Entity e) const {
+    for (const JointState& j : joints_) {
+        if (j.entity != e) continue;
+        const Body& a = j.a >= 0 ? bodies_[static_cast<std::size_t>(j.a)] : ground_;
+        return degrees(std::acos(std::clamp(dot(rotate(a.rotation, j.axisA), rotate(bodies_[static_cast<std::size_t>(j.b)].rotation, j.axisB)), -1.0f, 1.0f)));
+    }
+    return 0;
+}
+
+float PhysicsWorld::jointGap(Entity e) const {
+    for (const JointState& j : joints_) {
+        if (j.entity != e) continue;
+        const Body& a = j.a >= 0 ? bodies_[static_cast<std::size_t>(j.a)] : ground_;
+        const Body& b = bodies_[static_cast<std::size_t>(j.b)];
+        return length(b.position + rotate(b.rotation, j.anchorB) - a.position - rotate(a.rotation, j.anchorA));
+    }
+    return 0;
 }
 
 void PhysicsWorld::breakJoints(Scene& scene) {

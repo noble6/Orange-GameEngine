@@ -1,4 +1,5 @@
 #include "engine/anim/Animation.h"
+#include "engine/anim/Ragdoll.h"
 
 #include <cgltf.h>
 
@@ -18,9 +19,13 @@ Quat blendRotation(const Quat& a, Quat b, float t) {
     return normalized(Quat{mathLerp(a.x, b.x, t), mathLerp(a.y, b.y, t), mathLerp(a.z, b.z, t), mathLerp(a.w, b.w, t)});
 }
 
+}  // namespace
+
 BonePose blendPose(const BonePose& a, const BonePose& b, float t) {
     return BonePose{mathLerp(a.position, b.position, t), blendRotation(a.rotation, b.rotation, t), mathLerp(a.scale, b.scale, t)};
 }
+
+namespace {
 
 BonePose sampleTrack(const AnimationClip::Track& track, float time) {
     const float at = std::max(time, 0.0f) * AnimationClip::kRate;
@@ -319,7 +324,17 @@ void AnimationSystem::advanceGraph(Entity e, Animator& a, const AnimGraph& graph
     a.finished = !p.layers.empty() && p.layers[0].finished;
 }
 
-void AnimationSystem::pose(AssetLibrary& assets, const Animator& a, const Rig& rig, float lag, std::vector<Mat4>& out) {
+void AnimationSystem::pose(Scene& scene, AssetLibrary& assets, Entity e, const Rig& rig, float lag, bool shown, std::vector<Mat4>& out) {
+    posePlain(assets, *scene.get<Animator>(e), rig, lag, out);
+    if (ragdolls != nullptr) ragdolls->apply(scene, rig, e, shown, out);
+}
+
+void AnimationSystem::poseOf(Scene& scene, AssetLibrary& assets, Entity animator, float lag, std::vector<Mat4>& out) {
+    const Rig* rig = assets.rig(scene.get<Animator>(animator)->rig);
+    if (rig != nullptr) pose(scene, assets, animator, *rig, lag, false, out);
+}
+
+void AnimationSystem::posePlain(AssetLibrary& assets, const Animator& a, const Rig& rig, float lag, std::vector<Mat4>& out) {
     if (!a.playing) lag = 0;
     lag *= a.speed;
     const AnimGraph* graph = assets.animGraph(a.graph);
@@ -412,7 +427,7 @@ void AnimationSystem::advance(Scene& scene, AssetLibrary& assets, float dt) {
         if (b.node < 0 || b.node >= static_cast<int>(rig->nodes.size()) || rig->nodes[static_cast<std::size_t>(b.node)].name != b.bone) b.node = rig->findNode(b.bone);
         if (b.node < 0) continue;
         auto [it, fresh] = poses.try_emplace(parent);
-        if (fresh) pose(assets, *a, *rig, 0, it->second);
+        if (fresh) pose(scene, assets, parent, *rig, 0, false, it->second);
         Transform& t = scene.transform(e);
         decomposeTransform(it->second[static_cast<std::size_t>(b.node)], t.position, t.rotation, t.scale);
         scene.markDirty(e);
@@ -467,7 +482,7 @@ void AnimationSystem::buildPalettes(Scene& scene, AssetLibrary& assets, const Ve
         if (!scene.activeInHierarchy(e)) continue;
         slot.stamp = frame_;
         ++posesBuilt_;
-        pose(assets, a, *rig, lag, scratch_);
+        pose(scene, assets, e, *rig, lag, true, scratch_);
         for (std::uint32_t j = 0; j < slot.count; ++j) {
             const Rig::Joint& joint = rig->joints[j];
             const Mat4 p = scratch_[static_cast<std::size_t>(joint.node)] * joint.inverseBind;
@@ -490,8 +505,8 @@ bool AnimationSystem::boneTransform(Scene& scene, AssetLibrary& assets, Entity e
     const int node = rig != nullptr ? rig->findNode(bone) : -1;
     if (node < 0) return false;
     std::vector<Mat4> nodes;
-    pose(assets, *a, *rig, 0, nodes);
     scene.updateTransforms();
+    pose(scene, assets, e, *rig, 0, false, nodes);
     world = scene.transform(e).world * nodes[static_cast<std::size_t>(node)];
     return true;
 }

@@ -867,6 +867,88 @@ void testScatter() {
     }
 }
 
+// Going limp in the middle of a run, coming to rest, and getting up again.
+void testRagdoll() {
+    const auto fall = [](bool print) {
+        World w;
+        w.assets.setRoot(fs::path(ORANGE_PROJECTS) / "templates" / "third_person");
+        Scene& s = w.scene;
+        const Entity floor = s.create("Floor");
+        s.add<Collider>(floor).size = Vec3{60, 1, 60};
+        s.transform(floor).position = Vec3{0, -0.5f, 0};
+        s.markDirty(floor);
+        const Entity ledge = s.create("Ledge");
+        s.add<Collider>(ledge).size = Vec3{2, 0.8f, 1};
+        s.transform(ledge).position = Vec3{0, 0.4f, -2.5f};
+        s.markDirty(ledge);
+        const Entity hero = s.create("Hero");
+        s.add<CharacterController>(hero);
+        const Entity body = s.create("Body", hero);
+        s.add<Animator>(body).rig = "models/character.glb";
+        s.get<Animator>(body)->clip = "Run";
+        CHECK(w.assets.rig("models/character.glb") != nullptr);
+        for (const MeshAsset& m : w.assets.meshes()) {
+            if (!m.skin.empty()) s.add<MeshRenderer>(s.create("Skin", body)).mesh = m.name;
+        }
+        w.startPlay();
+        for (int i = 0; i < 30; ++i) w.tick();
+        const auto bone = [&](const char* name) {
+            Mat4 m;
+            CHECK(w.animation.boneTransform(s, w.assets, body, name, m));
+            return translationOf(m);
+        };
+        const Vec3 head = bone("Head");
+        const Vec3 hand = bone("Hand.L");
+        const Vec3 foot = bone("Foot.R");
+        RagdollOptions options;
+        options.velocity = Vec3{0, 1, -6};
+        CHECK(w.ragdolls.start(s, w.assets, w.physics, w.animation, body, options));
+        CHECK((length(bone("Head") - head) < 1e-3f) && (length(bone("Hand.L") - hand) < 1e-3f) && (length(bone("Foot.R") - foot) < 1e-3f));  // Nothing jumps.
+        const std::size_t parts = s.pool<Joint>().size();
+        CHECK(parts >= 9 && parts <= 15);
+        float mass = 0;
+        for (const RigidBody& b : s.pool<RigidBody>().data()) mass += b.mass;
+        CHECK(near(mass, 70, 0.5f));
+        float gap = 0;   // How far joints are pulled apart.
+        float lean = 0;  // How far past its limit any joint went.
+        int asleep = -1;
+        for (int i = 0; i < 600; ++i) {
+            w.tick();
+            for (std::size_t k = 0; k < s.pool<Joint>().size(); ++k) {
+                const Entity e = s.pool<Joint>().entities()[k];
+                const Joint& j = s.pool<Joint>().data()[k];
+                lean = std::max(lean, w.physics.jointLean(e) - j.swing);
+                gap = std::max(gap, w.physics.jointGap(e));
+            }
+            if (asleep < 0 && w.physics.stats().awake == 0) asleep = i;
+        }
+        if (print) std::printf("  %zu joints, gap %.3f m, %.1f degrees past the limits, at rest after %d ticks\n", parts, static_cast<double>(gap), static_cast<double>(lean), asleep);
+        CHECK(gap < 0.05f && lean < 25 && asleep > 0);
+        const Vec3 lying = bone("Head");
+        CHECK(lying.y > 0.02f && lying.y < 1.1f && std::isfinite(lying.x) && lying.z < -0.5f);
+        const Vec3 where = translationOf(s.transform(hero).world);
+        CHECK(std::fabs(where.y) < 0.9f && length(where - bone("Hips")) < 1.2f);  // The character came along.
+        // Up again: the pose blends, the parts are gone.
+        w.ragdolls.stop(s, w.assets, w.animation, body, 0.5f);
+        CHECK((length(bone("Head") - lying) < 0.02f) && s.pool<Joint>().size() == 0);
+        for (int i = 0; i < 40; ++i) {
+            w.physics.moveCharacter(s, hero, 1.0f / 60);
+            w.tick();
+        }
+        CHECK(bone("Head").y > where.y + 1.2f && s.get<CharacterController>(hero)->grounded);
+        // Gone together.
+        CHECK(w.ragdolls.start(s, w.assets, w.physics, w.animation, body, options));
+        w.requestDestroy(hero);
+        w.tick();
+        w.tick();
+        CHECK(s.pool<Joint>().size() == 0 && s.pool<RigidBody>().size() == 0);
+        return lying;
+    };
+    const Vec3 one = fall(true);
+    const Vec3 two = fall(false);
+    CHECK(one.x == two.x && one.y == two.y && one.z == two.z);
+}
+
 // The graph of the third person template: states, mixes, layers, triggers and changes of mind.
 void testAnimationGraph() {
     World w;
@@ -1414,7 +1496,7 @@ void testNavigation() {
     }
 }
 
-const std::pair<const char*, void (*)()> kTests[] = {{"scene", testScene}, {"prefabs", testPrefabs}, {"serialization", testSerialization}, {"physics", testPhysics}, {"characters", testCharacters}, {"mesh_colliders", testMeshColliders}, {"animation", testAnimation}, {"animation_graph", testAnimationGraph}, {"terrain", testTerrain}, {"scatter", testScatter}, {"decals", testDecals}, {"water", testWater}, {"sequence", testSequence}, {"navigation", testNavigation}, {"joints", testJoints}, {"scripts", testScripts}, {"script_kit", testScriptKit}, {"assets", testAssets}, {"textures", testTextures},
+const std::pair<const char*, void (*)()> kTests[] = {{"scene", testScene}, {"prefabs", testPrefabs}, {"serialization", testSerialization}, {"physics", testPhysics}, {"characters", testCharacters}, {"mesh_colliders", testMeshColliders}, {"animation", testAnimation}, {"animation_graph", testAnimationGraph}, {"terrain", testTerrain}, {"scatter", testScatter}, {"decals", testDecals}, {"water", testWater}, {"sequence", testSequence}, {"ragdoll", testRagdoll}, {"navigation", testNavigation}, {"joints", testJoints}, {"scripts", testScripts}, {"script_kit", testScriptKit}, {"assets", testAssets}, {"textures", testTextures},
                                                      {"render_graph", testRenderGraph}, {"audit", testAudit}, {"determinism", testDeterminism}, {"frame_rate", testFrameRate}};
 
 }  // namespace

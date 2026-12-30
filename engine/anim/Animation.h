@@ -14,6 +14,9 @@ struct cgltf_data;
 namespace orange {
 
 class AssetLibrary;
+class RagdollSystem;
+
+BonePose blendPose(const BonePose& a, const BonePose& b, float t);
 
 // Keys are baked to a fixed rate on import. Sampling is then an index and one blend, with no key search.
 struct AnimationClip {
@@ -74,6 +77,10 @@ public:
     // Moments marked in states that were passed in the last advance().
     const std::vector<std::pair<Entity, std::string>>& events() const { return events_; }
 
+    // Every node relative to the model, as it was lag seconds before the last tick.
+    void poseOf(Scene& scene, AssetLibrary& assets, Entity animator, float lag, std::vector<Mat4>& out);
+    const RagdollSystem* ragdolls = nullptr;
+
     static Entity animatorOf(Scene& scene, Entity e);
     int posesBuilt() const { return posesBuilt_; }
     std::uint64_t layoutVersion() const { return layout_; }
@@ -95,7 +102,8 @@ private:
     static bool poseState(const AnimGraph::State& state, const std::vector<int>& clips, const AnimPlayback& p, float phase, const Rig& rig, std::vector<BonePose>& out);
     // How much a layer counts right now, with its pose in out.
     float poseLayer(const AnimGraph& graph, const Binding& b, const Rig& rig, const AnimPlayback& p, std::size_t layer, float lag, std::vector<BonePose>& out) const;
-    void pose(AssetLibrary& assets, const Animator& a, const Rig& rig, float lag, std::vector<Mat4>& out);
+    void pose(Scene& scene, AssetLibrary& assets, Entity e, const Rig& rig, float lag, bool shown, std::vector<Mat4>& out);
+    void posePlain(AssetLibrary& assets, const Animator& a, const Rig& rig, float lag, std::vector<Mat4>& out);
     std::map<std::pair<const AnimGraph*, const Rig*>, Binding> bindings_;
     std::vector<std::pair<Entity, std::string>> events_;
 

@@ -31,3 +31,19 @@ end
 ```
 
 The Third Person template comes with a finished graph.
+
+## Ragdolls
+
+```lua
+Ragdoll.start(entity, {velocity = vec3(0, 2, -5), mass = 70})
+Ragdoll.stop(entity, 0.7)          -- blends back into the animation over 0.7 seconds
+Ragdoll.active(entity)
+Ragdoll.part(entity, "Head"):impulse(vec3(0, 0, -20))
+Ragdoll.owner(hit.entity)          -- whose arm a ray has hit
+```
+
+Any animated character can go limp, there is nothing to set up. The parts get their size from the skin. How far each joint bends is taken from the clips of the character: a knee that only ever bends backwards will not bend forwards in a fall. So a character with a few lively clips falls better than one that only stands.
+
+`entity` is the character, or its model. The parts go on moving as the animation did, plus `velocity`. While it lies there, a CharacterController follows the body, so cameras and scripts on it keep working. The parts are ordinary bodies: they float, set off triggers and go to sleep.
+
+Ball joints of your own can use the same limits: Limited, Swing, the two twist angles and Friction.

@@ -651,6 +651,74 @@ int sequenceTime(lua_State* L) {
     return 1;
 }
 
+// The entity itself, the model below it, or the one it is part of.
+Entity animatorNear(lua_State* L) {
+    Scene& scene = worldOf(L).scene;
+    const Entity e = toEntity(L, 1);
+    std::vector<Entity> stack{e};
+    while (!stack.empty()) {
+        const Entity c = stack.back();
+        stack.pop_back();
+        if (scene.get<Animator>(c) != nullptr) return c;
+        const std::vector<Entity>& children = scene.transform(c).children;
+        stack.insert(stack.end(), children.rbegin(), children.rend());
+    }
+    const Entity above = AnimationSystem::animatorOf(scene, e);
+    if (above == kNoEntity) luaL_error(L, "the entity has no Animator");
+    return above;
+}
+
+// Ragdoll.start(entity, {mass, velocity})
+int ragdollStart(lua_State* L) {
+    World& w = worldOf(L);
+    const Entity e = animatorNear(L);
+    RagdollOptions options;
+    if (lua_istable(L, 2)) {
+        lua_getfield(L, 2, "mass");
+        options.mass = std::max(static_cast<float>(luaL_optnumber(L, -1, 70)), 0.1f);
+        lua_getfield(L, 2, "velocity");
+        if (!lua_isnil(L, -1)) options.velocity = toVec3(L, lua_gettop(L));
+        lua_pop(L, 2);
+    }
+    lua_pushboolean(L, w.ragdolls.active(e) || w.ragdolls.start(w.scene, w.assets, w.physics, w.animation, e, options));
+    return 1;
+}
+
+int ragdollStop(lua_State* L) {
+    World& w = worldOf(L);
+    w.ragdolls.stop(w.scene, w.assets, w.animation, animatorNear(L), static_cast<float>(luaL_optnumber(L, 2, 0.6)));
+    return 0;
+}
+
+int ragdollActive(lua_State* L) {
+    lua_pushboolean(L, worldOf(L).ragdolls.active(animatorNear(L)));
+    return 1;
+}
+
+// The body of a bone, to push it or to ask how fast it is.
+int ragdollPart(lua_State* L) {
+    World& w = worldOf(L);
+    const Entity part = w.ragdolls.part(w.scene, w.assets, animatorNear(L), luaL_optstring(L, 2, ""));
+    if (part == kNoEntity) lua_pushnil(L);
+    else pushEntity(L, part);
+    return 1;
+}
+
+// Whose body a part belongs to, as after a raycast. The character if there is one, otherwise the model.
+int ragdollOwner(lua_State* L) {
+    World& w = worldOf(L);
+    Entity e = w.ragdolls.ownerOf(toEntity(L, 1));
+    if (e == kNoEntity) {
+        lua_pushnil(L);
+        return 1;
+    }
+    for (Entity p = e; w.scene.valid(p); p = w.scene.transform(p).parent) {
+        if (w.scene.get<CharacterController>(p) != nullptr) e = p;
+    }
+    pushEntity(L, e);
+    return 1;
+}
+
 // Height and normal of the surface at a time that matches what is drawn, or nil.
 int waterHeight(lua_State* L) {
     World& world = worldOf(L);
@@ -1436,6 +1504,7 @@ void ScriptEngine::start(unsigned seed) {
     setFunctions(L, "Physics", {{"raycast", physicsRaycast}, {"overlap_sphere", physicsOverlap}});
     setFunctions(L, "Nav", {{"path", navPath}, {"nearest", navNearest}, {"random", navRandom}, {"clear", navClear}, {"rebuild", navRebuild}});
     setFunctions(L, "Terrain", {{"ground", terrainGround}});
+    setFunctions(L, "Ragdoll", {{"start", ragdollStart}, {"stop", ragdollStop}, {"active", ragdollActive}, {"part", ragdollPart}, {"owner", ragdollOwner}});
     setFunctions(L, "Sequence", {{"play", sequencePlay}, {"stop", sequenceStop}, {"skip", sequenceSkip}, {"time", sequenceTime}});
     setFunctions(L, "Water", {{"height", waterHeight}, {"depth", waterDepth}});
     setFunctions(L, "Audio", {{"play", audioPlay}, {"volume", audioVolume}});

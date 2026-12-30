@@ -149,6 +149,8 @@ struct Collider {
     Vec3 offset{};
     bool trigger = false;
 
+    int group = 0;  // Colliders of one group ignore each other.
+
     template <class V>
     void reflect(V& v) {
         v.field("shape", shape, choice(kShapes, "Mesh uses the triangles of the MeshRenderer. Dynamic bodies use its bounding box instead"));
@@ -170,6 +172,8 @@ struct Joint {
     Vec3 anchor{};
     Vec3 axis{0.0f, 1.0f, 0.0f};
     bool limited = false;
+    float swing = 45.0f;
+    float friction = 0.0f;
     float lowerAngle = -90.0f;
     float upperAngle = 90.0f;
     float motorSpeed = 0.0f;
@@ -187,8 +191,10 @@ struct Joint {
         v.field("type", type, choice(kTypes));
         v.field("connected", connected, tooltip("Name of the other body, siblings first. Empty: the parent, or the world"));
         v.field("anchor", anchor, tooltip("Where the bodies meet, in the space of this entity"));
-        v.field("axis", axis, tooltip("Hinge only, in the space of this entity"));
-        v.field("limited", limited, tooltip("Hinge only"));
+        v.field("axis", axis, tooltip("Of a hinge, or the direction that the limits of a ball are measured from, in the space of this entity"));
+        v.field("limited", limited, tooltip("Hinge and ball. The friction of a ball needs it as well"));
+        v.field("swing", swing, range(0.0f, 180.0f, 0.5f, "Ball only. How far it may lean away from its axis. The angles below limit its twist"));
+        v.field("friction", friction, range(0.0f, 1e6f, 0.05f, "Ball only. Torque that resists turning"));
         v.field("lowerAngle", lowerAngle, range(-180.0f, 180.0f, 0.5f));
         v.field("upperAngle", upperAngle, range(-180.0f, 180.0f, 0.5f));
         v.field("motorSpeed", motorSpeed, range(-7200.0f, 7200.0f, 1.0f, "Hinge only, degrees per second"));
@@ -212,6 +218,7 @@ struct CharacterController {
     Vec3 velocity{};
     bool grounded = false;
     float submerged = 0.0f;  // Share of the height that is under water.
+    bool limp = false;       // A ragdoll moves it.
 
     template <class V>
     void reflect(V& v) {

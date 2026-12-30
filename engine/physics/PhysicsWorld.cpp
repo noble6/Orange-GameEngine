@@ -91,6 +91,17 @@ Vec3 PhysicsWorld::applyInverseInertia(const Body& b, const Vec3& v) {
     return rotate(b.rotation, rotate(conjugate(b.rotation), v) * b.invInertia);
 }
 
+void PhysicsWorld::cacheInertia(Body& b) {
+    if (b.invMass == 0) return;  // Stays zero.
+    const Vec3 x = rotate(b.rotation, Vec3{1, 0, 0});
+    const Vec3 y = rotate(b.rotation, Vec3{0, 1, 0});
+    const Vec3 z = rotate(b.rotation, Vec3{0, 0, 1});
+    const Vec3 k = b.invInertia;
+    b.inertia[0] = x * (x.x * k.x) + y * (y.x * k.y) + z * (z.x * k.z);
+    b.inertia[1] = x * (x.y * k.x) + y * (y.y * k.y) + z * (z.y * k.z);
+    b.inertia[2] = x * (x.z * k.x) + y * (y.z * k.y) + z * (z.z * k.z);
+}
+
 void PhysicsWorld::wake(Body& b) const {
     if (b.type == RigidBody::Dynamic) {
         b.asleep = false;
@@ -178,6 +189,7 @@ void PhysicsWorld::buildBody(Scene& scene, Entity e, Body& body) const {
         body.type = rb != nullptr ? rb->type : static_cast<int>(RigidBody::Static);
         body.shape = col->shape;
         body.trigger = col->trigger;
+        body.group = col->group;
         body.offset = col->offset * scale;
         body.half = maxVec(col->size * scale * 0.5f, Vec3{0.001f, 0.001f, 0.001f});
         if (body.shape == Collider::Mesh) {
@@ -301,7 +313,9 @@ void PhysicsWorld::sync(Scene& scene) {
         if (t.solid && assets_ != nullptr && assets_->terrain(t.file) != nullptr) addBody(scene.pool<Terrain>().entities()[i]);
     }
     for (const Entity e : scene.pool<Collider>().entities()) addBody(e);
-    for (const Entity e : scene.pool<CharacterController>().entities()) addBody(e);
+    for (const Entity e : scene.pool<CharacterController>().entities()) {
+        if (!scene.get<CharacterController>(e)->limp) addBody(e);
+    }
 
     // Something a sleeping body rested on may be gone.
     for (const auto& [e, i] : oldIndex) {
@@ -369,6 +383,7 @@ void PhysicsWorld::broadphase() {
             }
             const bool dynamic = b.type == RigidBody::Dynamic || o.type == RigidBody::Dynamic;
             if (!dynamic && !b.trigger && !o.trigger) continue;
+            if (b.group != 0 && b.group == o.group) continue;
             if (!unlinked_.empty() && std::binary_search(unlinked_.begin(), unlinked_.end(), pairKey(b.entity, o.entity))) continue;
             pairs_.emplace_back(std::min(i, j), std::max(i, j));
         }
@@ -719,6 +734,7 @@ void PhysicsWorld::solve(float dt, const Vec3& gravity) {
         b.startPosition = b.position;
         b.startRotation = b.rotation;
         b.deltaPosition = Vec3{};
+        cacheInertia(b);
     }
 
     const auto active = [&](const Manifold& m) {
@@ -731,9 +747,9 @@ void PhysicsWorld::solve(float dt, const Vec3& gravity) {
     };
     const auto applyAt = [](Body& a, Body& b, const ContactPoint& p, const Vec3& impulse) {
         a.velocity -= impulse * a.invMass;
-        a.angular -= applyInverseInertia(a, cross(p.rA, impulse));
+        a.angular -= inverseInertia(a, cross(p.rA, impulse));
         b.velocity += impulse * b.invMass;
-        b.angular += applyInverseInertia(b, cross(p.rB, impulse));
+        b.angular += inverseInertia(b, cross(p.rB, impulse));
     };
 
     std::vector<int> live;
@@ -756,7 +772,7 @@ void PhysicsWorld::solve(float dt, const Vec3& gravity) {
             const auto effective = [&](const Vec3& n) {
                 const Vec3 ra = cross(p.rA, n);
                 const Vec3 rb = cross(p.rB, n);
-                const float k = a.invMass + b.invMass + dot(ra, applyInverseInertia(a, ra)) + dot(rb, applyInverseInertia(b, rb));
+                const float k = a.invMass + b.invMass + dot(ra, inverseInertia(a, ra)) + dot(rb, inverseInertia(b, rb));
                 return k > 0 ? 1.0f / k : 0.0f;
             };
             p.normalMass = effective(m.normal);
@@ -839,6 +855,7 @@ void PhysicsWorld::solve(float dt, const Vec3& gravity) {
             const Quat dq = w * b.rotation;
             b.rotation = normalized(Quat{b.rotation.x + dq.x, b.rotation.y + dq.y, b.rotation.z + dq.z, b.rotation.w + dq.w});
             b.position = b.startPosition + b.deltaPosition;
+            cacheInertia(b);
         }
         solveJoints(h, false, 0, 1, 0);
         solveContacts(false);

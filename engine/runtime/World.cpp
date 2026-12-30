@@ -37,6 +37,7 @@ void World::stopPlay() {
     playing_ = false;
     scripts.stop();
     sequences.clear();
+    ragdolls.clear();
     saves.flush();
     physics.stop();
     navigation.stop();
@@ -246,6 +247,7 @@ void World::tick() {
         ORANGE_PROFILE("physics");
         physics.time = time;
         physics.step(scene, kTick);
+        ragdolls.follow(scene, kTick);
     }
     animation.advance(scene, assets, kTick);
     {
