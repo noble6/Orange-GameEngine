@@ -52,11 +52,13 @@ void Editor::buildExperiments() {
     using R = RenderSettings;
     experiments_ = {
         {"Occlusion culling", "Skips objects hidden behind others", 0, [](R& r) { r.occlusionCulling = false; }, [](const R& r) { return r.occlusionCulling; }},
+        {"Temporal, scale 0.8", "Rebuilds the picture from 64% of the pixels", 1, [](R& r) { r.renderScale = 0.8f; }, [](const R& r) { return r.antialiasing && r.temporal && r.renderScale > 0.85f; }},
         {"Detail error 2 px", "Simplified meshes a little earlier", 1, [](R& r) { r.lodPixelError = 2; }, [](const R& r) { return r.lodPixelError < 2; }},
         {"Shadow map 1024", "Softer sun shadow edges", 2, [](R& r) { r.shadowResolution = 1024; }, [](const R& r) { return r.shadows && r.shadowResolution > 1024; }},
         {"Bloom", "Glow around bright things", 3, [](R& r) { r.bloom = false; }, [](const R& r) { return r.bloom; }},
         {"Local light shadows", "Shadows of point and spot lights", 4, [](R& r) { r.localShadows = false; }, [](const R& r) { return r.shadows && r.localShadows; }},
         {"Ambient occlusion", "Soft shading in corners", 5, [](R& r) { r.ambientOcclusion = false; }, [](const R& r) { return r.ambientOcclusion; }},
+        {"Bounce light", "Light that surfaces pass on, and darker interiors", 6, [](R& r) { r.bounceLight = false; }, [](const R& r) { return r.bounceLight; }},
         {"Render scale 0.85", "72% of the pixels", 6, [](R& r) { r.renderScale *= 0.85f; }, [](const R& r) { return r.renderScale > 0.6f; }},
         {"Antialiasing", "Smooth edges", 7, [](R& r) { r.antialiasing = false; }, [](const R& r) { return r.antialiasing; }},
         {"Sun shadows", "All shadows, sun and lamps", 8, [](R& r) { r.shadows = false; }, [](const R& r) { return r.shadows; }},
@@ -84,6 +86,7 @@ void Editor::updateMeasuring() {
     if (experimentFrame_ == 0) {
         RenderSettings next = experimentBase_;
         if (experimentStep_ % 2 == 1) experiments_[static_cast<std::size_t>(experimentStep_ / 2)].apply(next);
+        next.dynamicResolution = false;  // It would hide the difference.
         app_.renderer.settings = next;
     } else if (experimentFrame_ > kSettleFrames) {
         experimentSamples_.push_back(app_.renderer.stats().gpuMs);

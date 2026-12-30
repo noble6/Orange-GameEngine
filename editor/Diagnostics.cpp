@@ -315,6 +315,7 @@ void Editor::drawRenderSettings() {
     ImGui::Checkbox("Ambient occlusion", &r.ambientOcclusion);
     ImGui::Checkbox("Bloom", &r.bloom);
     ImGui::Checkbox("Fog", &r.fog);
+    ImGui::Checkbox("Bounce light", &r.bounceLight);
     ImGui::Checkbox("Antialiasing", &r.antialiasing);
     ImGui::BeginDisabled(!r.antialiasing);
     ImGui::Checkbox("Temporal", &r.temporal);

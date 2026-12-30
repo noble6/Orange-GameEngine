@@ -132,6 +132,19 @@ Surface evaluateSurface(Material m, vec3 world, vec3 normal, vec2 uv) {
     return s;
 }
 
+#include "bounce.glsl"
+layout(set = 1, binding = 5) uniform sampler3D bounceVolume;
+
+// How much the probes count here. Fades to 0 where the grid ends.
+float probeWeight(vec3 world) {
+    if (g.bounceParams.y == 0) return 0;
+    vec3 p = (world - g.bounceGrid.xyz) / g.bounceGrid.w;
+    vec3 edge = min(p, BOUNCE_CELLS - p);
+    return clamp((min(edge.x, min(edge.y, edge.z)) - 1) / 3, 0, 1);
+}
+
+Probe probeNear(vec3 world, vec3 n) { return fetchProbe(bounceVolume, g.bounceGrid.xyz, world + n * g.bounceGrid.w * 0.6); }
+
 vec3 shade(Surface s, vec3 geometric, vec3 world, vec2 frag, float ao, out uint lightCount) {
     vec3 v = normalize(g.eye.xyz - world);
     vec3 n = s.normal;
@@ -163,17 +176,27 @@ vec3 shade(Surface s, vec3 geometric, vec3 world, vec2 frag, float ao, out uint 
         if (power > 0) color += brdf(n, v, l, diffuse, f0, s.roughness) * light.color.rgb * power;
     }
 
-    // Ambient from the analytic sky: hemisphere irradiance plus a rough mirror direction.
+    // Ambient light from the probes near the camera, and from the plain sky further away.
     float occlusion = ao * s.occlusion;
-    vec3 up = mix(g.skyHorizon.rgb, g.skyTop.rgb, 0.45);
-    vec3 irradiance = mix(g.ground.rgb * 0.6, up, n.y * 0.5 + 0.5) * g.skyTop.w;
+    vec3 irradiance = skyLight(n);
     vec3 r = reflect(-v, n);
-    vec3 mirror = mix(skyColor(r), mix(g.ground.rgb * 0.6, up, r.y * 0.5 + 0.5) * g.skyTop.w, s.roughness * (2 - s.roughness));
+    vec3 rough = skyLight(r), mirror = skyColor(r) * g.skyHorizon.w;
+    float near = probeWeight(world);
+    if (near > 0) {
+        Probe probe = probeNear(world, n);
+        irradiance = mix(irradiance, probeLight(probe, n), near);
+        vec3 along = probeLight(probe, r);
+        // The sky is reflected only as far as it can be seen from here.
+        const vec3 weight = vec3(0.2126, 0.7152, 0.0722);
+        mirror *= mix(1, clamp(dot(along, weight) / max(dot(rough, weight), 1e-4), 0, 1), near);
+        rough = mix(rough, along, near);
+    }
+    mirror = mix(mirror, rough, s.roughness * (2 - s.roughness));
     float nv = max(dot(n, v), 0);
     vec4 k = s.roughness * vec4(-1, -0.0275, -0.572, 0.022) + vec4(1, 0.0425, 1.04, -0.04);
     float a004 = min(k.x * k.x, exp2(-9.28 * nv)) * k.x + k.y;
     vec2 ab = vec2(-1.04, 1.04) * a004 + k.zw;
     float specOcclusion = clamp(pow(nv + occlusion, exp2(-16 * s.roughness - 1)) - 1 + occlusion, 0, 1);
-    color += (diffuse * irradiance * occlusion + mirror * (f0 * ab.x + ab.y) * specOcclusion) * g.skyHorizon.w;
+    color += diffuse * irradiance * occlusion + mirror * (f0 * ab.x + ab.y) * specOcclusion;
     return color;
 }

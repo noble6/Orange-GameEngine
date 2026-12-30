@@ -562,9 +562,9 @@ bool VulkanContext::createImage(const ImageDesc& d, GpuImage& out) {
     out.mips = d.mips;
     out.layers = d.layers;
     VkImageCreateInfo ci{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
-    ci.imageType = VK_IMAGE_TYPE_2D;
+    ci.imageType = d.depth > 1 ? VK_IMAGE_TYPE_3D : VK_IMAGE_TYPE_2D;
     ci.format = d.format;
-    ci.extent = {d.width, d.height, 1};
+    ci.extent = {d.width, d.height, d.depth};
     ci.mipLevels = d.mips;
     ci.arrayLayers = d.layers;
     ci.samples = VK_SAMPLE_COUNT_1_BIT;
@@ -597,7 +597,7 @@ bool VulkanContext::createImage(const ImageDesc& d, GpuImage& out) {
         vkCreateImageView(device, &v, nullptr, &view);
         return view;
     };
-    out.view = makeView(0, d.mips, 0, d.layers, d.layers > 1 ? VK_IMAGE_VIEW_TYPE_2D_ARRAY : VK_IMAGE_VIEW_TYPE_2D);
+    out.view = makeView(0, d.mips, 0, d.layers, d.depth > 1 ? VK_IMAGE_VIEW_TYPE_3D : d.layers > 1 ? VK_IMAGE_VIEW_TYPE_2D_ARRAY : VK_IMAGE_VIEW_TYPE_2D);
     for (std::uint32_t i = 0; d.mipViews && i < d.mips; ++i) out.mipViews.push_back(makeView(i, 1, 0, 1, VK_IMAGE_VIEW_TYPE_2D));
     for (std::uint32_t i = 0; d.layerViews && i < d.layers; ++i) out.layerViews.push_back(makeView(0, 1, i, 1, VK_IMAGE_VIEW_TYPE_2D));
     return true;

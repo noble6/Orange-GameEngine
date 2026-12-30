@@ -39,6 +39,7 @@ void main() {
         case 5: color = heat(float(count) / 16.0) * form; break;
         case 6: color = tint[min(cascadeFor(inWorld), 4)] * (0.3 + 0.7 * sunShadow(inWorld, normalize(inNormal))) * form; break;
         case 7: color = tint[min(inLod, 4u)] * form; break;
+        case 9: color = mix(skyLight(s.normal), probeLight(probeNear(inWorld, s.normal), s.normal), probeWeight(inWorld)); break;
         default: break;
     }
     outColor = vec4(color, 1);

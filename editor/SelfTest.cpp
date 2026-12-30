@@ -219,31 +219,131 @@ int Editor::selfTest() {
     check(s.save() == named, "renaming back restores the scene");
 
     // Cached sun shadows look like shadows that are drawn every frame, also after the camera moved.
-    const auto picture = [&](bool caching) {
+    struct Picture {
+        int w = 0;
+        int h = 0;
+        std::vector<unsigned char> rgb;
+        // Average color of a part, given in fractions of the picture.
+        std::array<double, 3> color(double x0, double y0, double x1, double y1) const {
+            std::array<double, 3> sum{};
+            double n = 0;
+            for (int y = static_cast<int>(y0 * h); y < static_cast<int>(y1 * h); ++y) {
+                for (int x = static_cast<int>(x0 * w); x < static_cast<int>(x1 * w); ++x, ++n) {
+                    for (std::size_t c = 0; c < 3; ++c) sum[c] += rgb[static_cast<std::size_t>(y * w + x) * 3 + c];
+                }
+            }
+            for (double& c : sum) c /= std::max(n, 1.0);
+            return sum;
+        }
+        // Share of the values that are clearly different.
+        double difference(const Picture& other, int tolerance = 24) const {
+            if (rgb.empty() || rgb.size() != other.rgb.size()) return 1;
+            std::size_t wrong = 0;
+            for (std::size_t i = 0; i < rgb.size(); ++i) wrong += std::abs(rgb[i] - other.rgb[i]) > tolerance;
+            return static_cast<double>(wrong) / static_cast<double>(rgb.size());
+        }
+    };
+    const auto shoot = [&] {
+        const std::string file = (root / "picture.png").string();
+        app_.screenshot(file);
+        Picture p;
+        int n = 0;
+        unsigned char* data = stbi_load(file.c_str(), &p.w, &p.h, &n, 3);
+        if (data != nullptr) p.rgb.assign(data, data + p.w * p.h * 3);
+        stbi_image_free(data);
+        return p;
+    };
+    const auto shadowed = [&](bool caching) {
         app_.renderer.settings.shadowCaching = caching;
         const Vec3 home = camera.position;
         for (int i = 0; i < 30; ++i) {
             camera.position = home + Vec3{static_cast<float>(i) * 0.05f, 0, 0};
             frames(1);
         }
-        const std::string file = (root / "picture.png").string();
-        app_.screenshot(file);
+        const Picture p = shoot();
         camera.position = home;
-        int w = 0;
-        int h = 0;
-        int n = 0;
-        unsigned char* data = stbi_load(file.c_str(), &w, &h, &n, 3);
-        std::vector<unsigned char> pixels(data, data + (data != nullptr ? w * h * 3 : 0));
-        stbi_image_free(data);
-        return pixels;
+        return p;
     };
-    const std::vector<unsigned char> cached = picture(true);
-    const std::vector<unsigned char> drawn = picture(false);
+    const Picture cached = shadowed(true);
+    const double wrong = cached.difference(shadowed(false));
     app_.renderer.settings.shadowCaching = true;
-    std::size_t wrong = 0;
-    for (std::size_t i = 0; i < std::min(cached.size(), drawn.size()); ++i) wrong += std::abs(cached[i] - drawn[i]) > 24;
-    std::printf("shadow cache: %zu of %zu values differ\n", wrong, drawn.size());
-    check(!drawn.empty() && cached.size() == drawn.size() && wrong < drawn.size() / 200, "cached shadows match");
+    std::printf("shadow cache: %.3f%% differs\n", wrong * 100);
+    check(wrong < 0.005, "cached shadows match");
+
+    // Temporal antialiasing shows the same picture as the plain one, also right after the camera jumped.
+    {
+        RenderSettings& r = app_.renderer.settings;
+        frames(40);
+        const Picture settled = shoot();
+        r.temporal = false;
+        frames(3);
+        const double plain = settled.difference(shoot());
+        r.temporal = true;
+        const Vec3 home = camera.position;
+        camera.position = home + Vec3{40, 5, 0};
+        frames(10);
+        camera.position = home;
+        frames(3);
+        const double jump = settled.difference(shoot());
+        r.renderScale = 0.5f;
+        frames(40);
+        const Picture small = shoot();
+        const double half = settled.difference(small);
+        std::printf("temporal: %.3f%% differs from plain, %.3f%% after a jump, %.3f%% at half scale\n", plain * 100, jump * 100, half * 100);
+        check(plain < 0.02 && jump < 0.02, "temporal antialiasing matches");
+        check(small.w == settled.w && half < 0.05, "temporal upscaling keeps the size and the picture");
+        // Four times the pixels against the smallest budget there is. Without GPU timers it must do nothing.
+        r.renderScale = 2;
+        frames(8);
+        const double heavy = app_.renderer.stats().gpuMs;
+        r.budgetMs = 0.5f;
+        r.dynamicResolution = true;
+        frames(120);
+        const float lowered = app_.renderer.stats().renderScale;
+        std::printf("dynamic resolution: %.2f after %.2f ms, now %.2f ms\n", static_cast<double>(lowered), heavy, app_.renderer.stats().gpuMs);
+        check(heavy > 0.6 ? lowered < 1.95f : heavy > 0.45 || lowered > 1.95f, "dynamic resolution follows the budget");
+        r.dynamicResolution = false;
+        frames(2);
+        check(app_.renderer.stats().renderScale > 1.99f, "and lets go of it");
+        r = RenderSettings{};
+    }
+
+    // A closed room that the sun enters from one side: without bounced light its ceiling is black.
+    {
+        const Json opened = s.save();
+        const Vec3 home = camera.position;
+        const float yaw = std::exchange(camera.yaw, 0.0f);
+        const float pitch = std::exchange(camera.pitch, 0.0f);
+        std::ofstream(root / "materials" / "white.mat") << R"({"baseColor":[0.9,0.9,0.9,1],"roughness":1})";
+        std::ofstream(root / "materials" / "red.mat") << R"({"baseColor":[0.9,0.05,0.05,1],"roughness":1})";
+        const auto block = [](const char* name, const char* material, Json position, Json scale) {
+            return Json{{"name", name}, {"components", {{"Transform", {{"position", position}, {"scale", scale}}}, {"MeshRenderer", {{"mesh", "builtin:cube"}, {"material", material}}}}}};
+        };
+        Json room{{"version", 1}, {"environment", {{"skyIntensity", 0}, {"fogDensity", 0}, {"bounceDistance", 12}, {"bloom", 0}, {"exposure", 2}}}};
+        room["entities"] = {block("Floor", "materials/white.mat", {0, -0.25, 0}, {8, 0.5, 8}), block("Ceiling", "materials/white.mat", {0, 5.25, -2}, {9, 0.5, 4}),
+                            block("Left", "materials/red.mat", {-4.25, 2.5, 0}, {0.5, 6, 8}), block("Right", "materials/white.mat", {4.25, 2.5, 0}, {0.5, 6, 8}),
+                            block("Back", "materials/white.mat", {0, 2.5, -4.25}, {9, 6, 0.5}),
+                            Json{{"name", "Sun"}, {"components", {{"Transform", {{"rotation", {-0.4617, 0, 0, 0.887}}}}, {"Light", {{"type", "Directional"}, {"intensity", 4}}}}}}};
+        s.load(room);
+        camera.position = {0, 2.5f, 3.5f};
+        app_.renderer.settings.bounceLight = false;
+        frames(6);
+        const auto dark = shoot().color(0.4, 0.35, 0.6, 0.45);
+        app_.renderer.settings.bounceLight = true;
+        frames(300);
+        const Picture lit = shoot();
+        const auto wall = lit.color(0.4, 0.35, 0.6, 0.45);
+        const auto left = lit.color(0.3, 0.4, 0.36, 0.5);
+        std::printf("bounce light: back wall %.0f, was %.0f; next to the red wall %.0f %.0f %.0f\n", wall[1], dark[1], left[0], left[1], left[2]);
+        check(dark[1] < 12 && wall[1] > 50, "light bounces into a room");
+        check(left[0] > left[1] * 1.1 && wall[0] < wall[1] * 1.15 + 20, "and carries the color of the walls");
+        s.load(opened);
+        camera.position = home;
+        camera.yaw = yaw;
+        camera.pitch = pitch;
+        app_.renderer.settings = RenderSettings{};
+        frames(4);
+    }
 
     // Measuring leaves the settings alone, fitting changes them only when the budget asks for it.
     RenderSettings& settings = app_.renderer.settings;
@@ -264,7 +364,7 @@ int Editor::selfTest() {
     }
     settings.budgetMs = 9;
     fitBudget();
-    check(settings.lodPixelError == 2 && settings.shadowResolution == 1024 && settings.bloom && settings.shadows, "the least visible savings go first");
+    check(settings.renderScale < 0.9f && settings.lodPixelError == 2 && settings.shadowResolution > 1024 && settings.bloom && settings.shadows, "the least visible savings go first");
     project_.render = settings.save();
     check(project_.save(), "save the quality settings");
     settings = RenderSettings{};
@@ -289,7 +389,7 @@ int Editor::selfTest() {
         frames(2);
         check(s.save() == fresh, "the template is unchanged after playing");
     }
-    check(openProject(root) && settings.shadowResolution == 1024, "quality settings come back with the project");
+    check(openProject(root) && settings.lodPixelError == 2, "quality settings come back with the project");
 
     // A session that ends before the panels are arranged leaves no layout, and a broken one repairs itself.
     const auto arranged = [] {

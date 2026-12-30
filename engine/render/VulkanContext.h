@@ -38,6 +38,7 @@ struct ImageDesc {
     VkFormat format = VK_FORMAT_R8G8B8A8_UNORM;
     std::uint32_t width = 1;
     std::uint32_t height = 1;
+    std::uint32_t depth = 1;  // More than one makes a volume.
     std::uint32_t mips = 1;
     std::uint32_t layers = 1;
     VkImageUsageFlags usage = VK_IMAGE_USAGE_SAMPLED_BIT;

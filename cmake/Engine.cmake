@@ -73,6 +73,7 @@ file(MAKE_DIRECTORY ${ORANGE_SHADER_DIR})
 file(STRINGS ${PROJECT_SOURCE_DIR}/shaders/variants.txt ORANGE_SHADER_VARIANTS REGEX "^[a-z]")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/shaders/variants.txt)
 set(ORANGE_SPIRV)
+file(GLOB ORANGE_SHADER_INCLUDES CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/shaders/*.glsl)
 foreach(line ${ORANGE_SHADER_VARIANTS})
     separate_arguments(parts UNIX_COMMAND "${line}")
     list(GET parts 0 output)
@@ -80,7 +81,7 @@ foreach(line ${ORANGE_SHADER_VARIANTS})
     list(REMOVE_AT parts 0 1)
     add_custom_command(OUTPUT ${ORANGE_SHADER_DIR}/${output}.spv
         COMMAND ${ORANGE_GLSLC} --target-env=vulkan1.3 -O ${parts} ${PROJECT_SOURCE_DIR}/shaders/${source} -o ${ORANGE_SHADER_DIR}/${output}.spv
-        DEPENDS shaders/${source} shaders/common.glsl shaders/lighting.glsl
+        DEPENDS shaders/${source} ${ORANGE_SHADER_INCLUDES}
         COMMENT "Shader ${output}")
     list(APPEND ORANGE_SPIRV ${ORANGE_SHADER_DIR}/${output}.spv)
 endforeach()

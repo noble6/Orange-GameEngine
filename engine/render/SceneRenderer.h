@@ -14,12 +14,13 @@
 
 namespace orange {
 
-enum class DebugView { Lit, Albedo, Normals, Material, Occlusion, Lights, Cascades, Lods, Overdraw, Count };
+enum class DebugView { Lit, Albedo, Normals, Material, Occlusion, Lights, Cascades, Lods, Overdraw, Bounce, Count };
 extern const char* const kDebugViewNames[static_cast<int>(DebugView::Count)];
 
 struct RenderSettings {
     bool shadows = true;
     bool ambientOcclusion = true;
+    bool bounceLight = true;       // Light that surfaces pass on to each other, from probes around the camera.
     bool bloom = true;
     bool antialiasing = true;
     bool temporal = true;          // Smooth edges over several frames, and rebuild full resolution below render scale 1.
@@ -46,6 +47,7 @@ struct RenderSettings {
         v.field("shadows", shadows);
         v.field("localShadows", localShadows);
         v.field("ambientOcclusion", ambientOcclusion);
+        v.field("bounceLight", bounceLight);
         v.field("bloom", bloom);
         v.field("antialiasing", antialiasing);
         v.field("temporal", temporal);
@@ -130,12 +132,12 @@ public:
     RenderSettings settings;
 
 private:
-    enum ImageId { Depth, HiZ, Shadow, ShadowAtlas, AoRaw, Ao, Hdr, Bloom, Selection, Ldr, Velocity, Resolved, History, ImageCount };
-    enum BufferId { Instances, Meshes, Materials, Lights, Visible, DrawArgs, Visibility, Clusters, Stats, Particles, Palettes, ShadowViews, PastRows, PastPalettes, Lines, ArgsTemplate, StatsReadback, GlobalsBuffer, BufferCount };
+    enum ImageId { Depth, HiZ, Shadow, ShadowAtlas, AoRaw, Ao, Hdr, Bloom, Selection, Ldr, Velocity, Resolved, History, SunView, SunViewDepth, BounceVolume, ImageCount };
+    enum BufferId { Instances, Meshes, Materials, Lights, Visible, DrawArgs, Visibility, Clusters, Stats, BounceCells, Particles, Palettes, ShadowViews, PastRows, PastPalettes, Lines, ArgsTemplate, StatsReadback, GlobalsBuffer, BufferCount };
     enum PipelineId {
-        CullPipe, HizPipe, ClusterPipe, SsaoPipe, TemporalPipe, BloomPipe,
+        CullPipe, HizPipe, ClusterPipe, SsaoPipe, TemporalPipe, BouncePipe, BouncePublishPipe, BloomPipe,
         DepthPipe, SkinDepthPipe, ShadowPipe, SkinShadowPipe, LocalShadowPipe, SkinLocalShadowPipe,
-        LightingPipe, SkinLightingPipe, LampLightingPipe, SkinLampLightingPipe, VelocityPipe, SkinVelocityPipe, OverdrawPipe, SkyPipe, TransparentPipe, ParticlePipe, MaskPipe, PostPipe, GridPipe, LinePipe,
+        LightingPipe, SkinLightingPipe, LampLightingPipe, SkinLampLightingPipe, VelocityPipe, SkinVelocityPipe, SunViewPipe, SkinSunViewPipe, VoxelPipe, SkinVoxelPipe, OverdrawPipe, SkyPipe, TransparentPipe, ParticlePipe, MaskPipe, PostPipe, GridPipe, LinePipe,
         PipelineCount
     };
     struct Frame {
@@ -294,6 +296,32 @@ private:
     };
     void planSunShadows(const RenderView& view, const Vec3& toSun, float distance, float* splits);
     std::array<Cascade, 4> cascades_{};
+
+    // The probe grid follows the camera in steps. After a change every probe is updated a number of times, an
+    // eighth of them per frame. Then it costs nothing until something changes.
+    void planBounceLight(const Environment& env, const RenderView& view, const Vec3& toSun, const Vec3& sunColor);
+    struct Bounce {
+        Mat4 matrix{};
+        Mat4 inverse{};
+        Vec4 scale{};
+        Vec3 corner{};
+        float cell = 0;
+        float sampleArea = 0;
+        Vec3 toSun{};
+        Vec3 published{};            // Corner of the grid in the texture.
+        std::array<float, 16> light{};  // Sky and sun that the probes were traced with.
+        std::uint64_t materials = 0;
+        int sweep = 0;               // Times every probe was updated since the last change.
+        int phase = 0;
+        int age = 0;
+        bool dirty = true;
+        bool valid = false;
+        bool enabled = false;
+        bool usable = false;         // The texture holds light.
+        bool draw = false;           // Build the voxels again.
+        bool fresh = false;          // Some probes have no light yet.
+        bool gather = false;
+    } bounce_;
     bool anyCascade_ = false;
     bool sunShadows_ = false;
 

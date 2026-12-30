@@ -352,6 +352,8 @@ struct Environment {
     float bloom = 0.06f;
     float aoStrength = 1.0f;
     float aoRadius = 0.6f;
+    float bounce = 1.0f;
+    float bounceDistance = 32.0f;
     float vignette = 0.25f;
     float saturation = 1.05f;
     float shadowDistance = 90.0f;
@@ -371,6 +373,8 @@ struct Environment {
         v.field("bloom", bloom, range(0.0f, 1.0f, 0.002f));
         v.field("aoStrength", aoStrength, range(0.0f, 4.0f, 0.01f));
         v.field("aoRadius", aoRadius, range(0.05f, 5.0f, 0.01f));
+        v.field("bounce", bounce, range(0.0f, 4.0f, 0.01f, "Sunlight that surfaces reflect onto each other"));
+        v.field("bounceDistance", bounceDistance, range(8.0f, 200.0f, 0.5f, "How far from the camera light bounces. Smaller is more precise"));
         v.field("vignette", vignette, range(0.0f, 1.0f, 0.01f));
         v.field("saturation", saturation, range(0.0f, 2.0f, 0.01f));
         v.field("shadowDistance", shadowDistance, range(5.0f, 1000.0f, 0.5f));

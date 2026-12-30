@@ -2,6 +2,8 @@
 
 #define LOD_COUNT 5
 #define CASCADES 4
+#define SUN_VIEWS 5        // The cascades and the view that bounce light starts from.
+#define BOUNCE_CELLS 32
 #define CLUSTER_X 16
 #define CLUSTER_Y 9
 #define CLUSTER_Z 24
@@ -59,8 +61,8 @@ struct ShadowView {
 layout(set = 0, binding = 0, std140) uniform Globals {
     mat4 view, proj, viewProj, invViewProj;
     vec4 frustum[6];
-    mat4 cascade[CASCADES];
-    vec4 cascadeScale[CASCADES];   // clip units per world unit on x, y, z; w: world size of one texel
+    mat4 cascade[SUN_VIEWS];
+    vec4 cascadeScale[SUN_VIEWS];   // clip units per world unit on x, y, z; w: world size of one texel
     vec4 cascadeSplits;
     vec4 eye;                      // w: time
     vec4 viewport;                 // size, 1 / size
@@ -79,6 +81,9 @@ layout(set = 0, binding = 0, std140) uniform Globals {
     mat4 cleanViewProj, previousViewProj, invCleanViewProj;  // Without the sub-pixel offset. previous: last frame.
     vec4 jitter;                   // xy: offset of this frame in uv, z: texture detail bias
     vec4 target;                   // output size, 1 / size
+    mat4 bounceInverse;            // From the sun view back to the world.
+    vec4 bounceGrid;               // corner, cell size
+    vec4 bounceParams;             // strength, 1 if ready, area of one sample
     uvec4 counts;                  // instances, lights, meshes, debug mode
 } g;
 

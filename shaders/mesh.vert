@@ -72,7 +72,16 @@ void main() {
 #elif defined(CLEAN)
     gl_Position = g.cleanViewProj * vec4(world, 1);
 #else
+#ifdef VOXEL
+    // The grid seen along one axis, without perspective.
+    vec3 q = (world - g.bounceGrid.xyz) / (g.bounceGrid.w * BOUNCE_CELLS);
+    q = pc.mode == 0 ? q.yzx : (pc.mode == 1 ? q.xzy : q);
+    gl_Position = vec4(q.xy * 2 - 1, q.z, 1);
+#elif defined(SUNVIEW)
+    gl_Position = g.cascade[pc.pass] * vec4(world, 1);
+#else
     gl_Position = g.viewProj * vec4(world, 1);
+#endif
 #ifdef VELOCITY
     PastRows was = past[id];
     vec4 h = vec4(before, 1);

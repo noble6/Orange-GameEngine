@@ -16,6 +16,14 @@ skin_local_shadow.vert mesh.vert         -DSKINNED -DLOCAL_SHADOW
 mesh_velocity.vert     mesh.vert         -DVELOCITY -DDEPTH_ONLY
 skin_velocity.vert     mesh.vert         -DVELOCITY -DDEPTH_ONLY -DSKINNED
 velocity.frag          velocity.frag
+mesh_sunview.vert      mesh.vert         -DSUNVIEW
+skin_sunview.vert      mesh.vert         -DSUNVIEW -DSKINNED
+sunview.frag           sunview.frag
+mesh_voxel.vert        mesh.vert         -DVOXEL
+skin_voxel.vert        mesh.vert         -DVOXEL -DSKINNED
+voxel.frag             voxel.frag
+bounce.comp            bounce.comp
+bounce_publish.comp    bounce.comp       -DPUBLISH
 mask.vert              mesh.vert         -DCLEAN -DDEPTH_ONLY -DSKINNED
 mesh.frag              mesh.frag
 mesh_lamps.frag        mesh.frag         -DLOCAL_SHADOWS

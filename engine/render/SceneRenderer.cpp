@@ -12,13 +12,18 @@
 namespace orange {
 
 const char* const kDebugViewNames[] = {"Lit",           "Albedo",          "Normals", "Roughness / metallic", "Ambient occlusion",
-                                       "Light count", "Shadow cascades", "LOD level", "Overdraw"};
+                                       "Light count", "Shadow cascades", "LOD level", "Overdraw", "Bounce light"};
 
 namespace {
 
 constexpr std::uint32_t kCascades = 4;
 constexpr std::uint32_t kVelocityPass = 2 + kCascades;
-constexpr std::uint32_t kLocalPass = kVelocityPass + 1;  // Early, late, one per cascade, moving objects, then local shadow views.
+constexpr std::uint32_t kSunViewPass = kVelocityPass + 1;
+constexpr std::uint32_t kLocalPass = kSunViewPass + 1;  // Early, late, one per cascade, moving objects, sun view, then local shadow views.
+constexpr std::uint32_t kBounceCells = 32;
+constexpr std::uint32_t kVoxelCells = 64;
+constexpr std::uint32_t kSunViewSize = 512;
+constexpr VkFormat kSunViewFormat = VK_FORMAT_R32G32B32A32_UINT;
 constexpr std::uint32_t kMoved = 4;  // Instance flag, FLAG_MOVED in common.glsl.
 constexpr std::uint32_t kMaxLocalUpdates = 16;
 constexpr std::uint32_t kPasses = kLocalPass + kMaxLocalUpdates;
@@ -36,12 +41,14 @@ constexpr VkFormat kShadowFormat = VK_FORMAT_D16_UNORM;
 struct GpuGlobals {
     Mat4 view, proj, viewProj, invViewProj;
     Vec4 frustum[6];
-    Mat4 cascade[kCascades];
-    Vec4 cascadeScale[kCascades];
+    Mat4 cascade[kCascades + 1];
+    Vec4 cascadeScale[kCascades + 1];
     float cascadeSplits[4];
     Vec4 eye, viewport, sunDirection, sunColor, skyTop, skyHorizon, ground, fogColor, fogParams, post, ao, lod, cluster, hiz;
     Mat4 cleanViewProj, previousViewProj, invCleanViewProj;
     Vec4 jitter, target;
+    Mat4 bounceInverse;
+    Vec4 bounceGrid, bounceParams;
     std::uint32_t counts[4];
 };
 
@@ -94,8 +101,10 @@ bool envFlag(const char* name, bool fallback) {
     return v == nullptr || v[0] == '\0' ? fallback : (v[0] != '0' && v[0] != 'n' && v[0] != 'f');
 }
 
+constexpr int kSunViewDepthId = 14;  // SceneRenderer::SunViewDepth, checked in initialize().
+
 bool isDepth(int id) {
-    return id == 0 || id == 2 || id == 3;
+    return id == 0 || id == 2 || id == 3 || id == kSunViewDepthId;
 }
 
 struct StateInfo {
@@ -325,6 +334,8 @@ bool SceneRenderer::createPipelines(std::array<VkPipeline, PipelineCount>& out) 
     compute(ClusterPipe, "clusters.comp");
     compute(SsaoPipe, "ssao.comp");
     compute(TemporalPipe, "temporal.comp");
+    compute(BouncePipe, "bounce.comp");
+    compute(BouncePublishPipe, "bounce_publish.comp");
     compute(BloomPipe, "bloom.comp");
     const VkCompareOp closer = VK_COMPARE_OP_GREATER_OR_EQUAL;
     for (const bool skin : {false, true}) {
@@ -337,6 +348,10 @@ bool SceneRenderer::createPipelines(std::array<VkPipeline, PipelineCount>& out) 
     }
     graphics(VelocityPipe, {"mesh_velocity.vert", "velocity.frag", VertexKind::Mesh, VK_FORMAT_R16G16_SFLOAT, kDepthFormat, false, VK_COMPARE_OP_EQUAL, Blend::Off, VK_CULL_MODE_BACK_BIT});
     graphics(SkinVelocityPipe, {"skin_velocity.vert", "velocity.frag", VertexKind::Mesh, VK_FORMAT_R16G16_SFLOAT, kDepthFormat, false, VK_COMPARE_OP_EQUAL, Blend::Off, VK_CULL_MODE_BACK_BIT});
+    graphics(SunViewPipe, {"mesh_sunview.vert", "sunview.frag", VertexKind::Mesh, kSunViewFormat, kShadowFormat, true, VK_COMPARE_OP_LESS_OR_EQUAL, Blend::Off, VK_CULL_MODE_NONE});
+    graphics(SkinSunViewPipe, {"skin_sunview.vert", "sunview.frag", VertexKind::Mesh, kSunViewFormat, kShadowFormat, true, VK_COMPARE_OP_LESS_OR_EQUAL, Blend::Off, VK_CULL_MODE_NONE});
+    graphics(VoxelPipe, {"mesh_voxel.vert", "voxel.frag", VertexKind::Mesh});
+    graphics(SkinVoxelPipe, {"skin_voxel.vert", "voxel.frag", VertexKind::Mesh});
     graphics(OverdrawPipe, {"skin.vert", "mesh_overdraw.frag", VertexKind::Mesh, kHdrFormat, kDepthFormat, false, VK_COMPARE_OP_ALWAYS, Blend::Add, VK_CULL_MODE_BACK_BIT});
     graphics(SkyPipe, {"fullscreen.vert", "sky.frag", VertexKind::None, kHdrFormat, kDepthFormat, false, VK_COMPARE_OP_EQUAL});
     graphics(TransparentPipe, {"skin.vert", "mesh_transparent.frag", VertexKind::Mesh, kHdrFormat, kDepthFormat, false, closer, Blend::Premultiplied, VK_CULL_MODE_BACK_BIT});
@@ -402,7 +417,7 @@ bool SceneRenderer::initialize(VulkanContext& context, AssetLibrary& assets, con
     const VkShaderStageFlags all = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT;
     bindings.push_back({0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, all, nullptr});
     for (std::uint32_t b = 1; b <= 10; ++b) bindings.push_back({b, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, all, nullptr});
-    for (std::uint32_t b = 12; b <= 16; ++b) bindings.push_back({b, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, all, nullptr});
+    for (std::uint32_t b = 12; b <= 17; ++b) bindings.push_back({b, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, all, nullptr});
     bindings.push_back({11, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, kMaxTextures, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr});
     std::vector<VkDescriptorBindingFlags> flags(bindings.size(), 0);
     flags.back() = VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT;
@@ -417,10 +432,12 @@ bool SceneRenderer::initialize(VulkanContext& context, AssetLibrary& assets, con
                                                          {1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, all, nullptr},
                                                          {2, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, all, nullptr},
                                                          {3, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, all, nullptr},
-                                                         {4, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr}};
+                                                         {4, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr},
+                                                         {5, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, all, nullptr},
+                                                         {6, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, all, nullptr}};
     VkDescriptorSetLayoutCreateInfo pi{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
     pi.flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR;
-    pi.bindingCount = 5;
+    pi.bindingCount = 7;
     pi.pBindings = pushBindings;
     vkCreateDescriptorSetLayout(device, &pi, nullptr, &pushLayout_);
 
@@ -434,7 +451,7 @@ bool SceneRenderer::initialize(VulkanContext& context, AssetLibrary& assets, con
     vkCreatePipelineLayout(device, &pl, nullptr, &layout_);
 
     const VkDescriptorPoolSize sizes[] = {{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, kFramesInFlight},
-                                          {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 15 * kFramesInFlight},
+                                          {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 16 * kFramesInFlight},
                                           {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, kMaxTextures * kFramesInFlight}};
     VkDescriptorPoolCreateInfo dp{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
     dp.maxSets = kFramesInFlight;
@@ -458,9 +475,35 @@ bool SceneRenderer::initialize(VulkanContext& context, AssetLibrary& assets, con
             vkCreateQueryPool(device, &q, nullptr, &f.pixelQuery);
         }
     }
-    graphImages_ = {{"depth", Depth}, {"hiz", HiZ}, {"shadow_map", Shadow}, {"shadow_atlas", ShadowAtlas}, {"ao_raw", AoRaw}, {"ao", Ao}, {"hdr_color", Hdr}, {"bloom", Bloom}, {"selection_mask", Selection}, {"backbuffer", Ldr}, {"velocity", Velocity}, {"resolved", Resolved}, {"history", History}};
+    graphImages_ = {{"depth", Depth}, {"hiz", HiZ}, {"shadow_map", Shadow}, {"shadow_atlas", ShadowAtlas}, {"ao_raw", AoRaw}, {"ao", Ao}, {"hdr_color", Hdr}, {"bloom", Bloom}, {"selection_mask", Selection}, {"backbuffer", Ldr}, {"velocity", Velocity}, {"resolved", Resolved}, {"history", History}, {"sun_view", SunView}, {"sun_view_depth", SunViewDepth}, {"bounce_light", BounceVolume}};
+    static_assert(SunViewDepth == kSunViewDepthId);
     createShadowMap();
     createShadowAtlas();
+    ImageDesc view;
+    view.format = kSunViewFormat;
+    view.width = view.height = kSunViewSize;
+    view.usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+    vk_->createImage(view, images_[SunView]);
+    view.format = kShadowFormat;
+    view.usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
+    vk_->createImage(view, images_[SunViewDepth]);
+    ImageDesc volume;
+    volume.format = VK_FORMAT_R16G16B16A16_SFLOAT;
+    volume.width = volume.height = kBounceCells;
+    volume.depth = kBounceCells * 3;
+    volume.usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+    vk_->createImage(volume, images_[BounceVolume]);
+    // The lighting pass always binds it, also in scenes that never fill it.
+    vk_->immediate([&](VkCommandBuffer cmd) {
+        const StateInfo to = stateInfo(RenderResourceState::ShaderResource, false);
+        imageBarrier(cmd, images_[BounceVolume].handle, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_2_NONE, 0, VK_PIPELINE_STAGE_2_CLEAR_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
+        const VkClearColorValue black{};
+        const VkImageSubresourceRange whole{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+        vkCmdClearColorImage(cmd, images_[BounceVolume].handle, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &black, 1, &whole);
+        imageBarrier(cmd, images_[BounceVolume].handle, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, to.layout, VK_PIPELINE_STAGE_2_CLEAR_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, to.stage, to.access);
+        tracks_["bounce_light"].state = RenderResourceState::ShaderResource;
+        tracks_["bounce_light"].layout = to.layout;
+    });
     if (!createPipelines(pipelines_)) return false;
     resize(1280, 720);
     createTargets();
@@ -494,6 +537,7 @@ void SceneRenderer::shutdown() {
 void SceneRenderer::resize(std::uint32_t width, std::uint32_t height) {
     targetWidth_ = std::clamp(width, 16u, 8192u);
     targetHeight_ = std::clamp(height, 16u, 8192u);
+    createTargets();  // Now, because the interface refers to the output before render() runs.
 }
 
 // Moves in steps and waits for a stable measurement in between, because every change allocates new images.
@@ -533,7 +577,6 @@ void SceneRenderer::adjustResolution() {
 
 void SceneRenderer::createTargets() {
     temporal_ = settings.temporal && settings.antialiasing && settings.view == DebugView::Lit;
-    adjustResolution();
     stats_.renderScale = settings.renderScale * dynamicScale_;
     const auto scaled = [&](std::uint32_t v) { return std::clamp(static_cast<std::uint32_t>(std::lround(static_cast<float>(v) * settings.renderScale * dynamicScale_)), 16u, 8192u); };
     const std::uint32_t w = scaled(targetWidth_);
@@ -1102,6 +1145,62 @@ void SceneRenderer::gatherLights(World& world, Frame& frame) {
     if (!list.empty()) std::memcpy(frame.buffers[Lights].mapped, list.data(), list.size() * sizeof(GpuLight));
 }
 
+void SceneRenderer::planBounceLight(const Environment& env, const RenderView& view, const Vec3& toSun, const Vec3& sunColor) {
+    Bounce& b = bounce_;
+    b.draw = b.fresh = b.gather = false;
+    constexpr float kCells = static_cast<float>(kBounceCells);
+    constexpr float kStep = 4;  // Cells the grid moves by.
+    constexpr int kSweeps = 32;
+    const float cell = 2 * std::max(env.bounceDistance, 4.0f) / kCells;
+    const float step = cell * kStep;
+    // Most of the grid goes in front of the camera.
+    const Vec3 middle = view.camera.position + rotate(view.camera.rotation, Vec3{0, 0, -1}) * (cell * kCells * 0.25f);
+    const auto snap = [&](float v) { return std::round(v / step - kCells / kStep / 2) * step; };
+    const Vec3 corner{snap(middle.x), snap(middle.y), snap(middle.z)};
+    const Vec3 shift = corner - b.corner;
+    // A little slack keeps the grid from jumping back and forth.
+    const bool left = !b.valid || b.cell != cell || std::max({std::fabs(shift.x), std::fabs(shift.y), std::fabs(shift.z)}) > step * 1.5f;
+
+    const Vec3 center = b.corner + Vec3{1, 1, 1} * (cell * kCells / 2);
+    const float radius = cell * kCells * 0.8660254f;
+    // Things smaller than a cell hardly change the result.
+    for (std::size_t m = 0; m < movedCasters_.size() && !b.dirty; ++m) {
+        const float reach = radius + movedCasters_[m].radius;
+        b.dirty = movedCasters_[m].radius > cell * 0.75f && distanceSquared(movedCasters_[m].center, center) < reach * reach;
+    }
+    b.dirty = b.dirty || castersChanged_ || b.materials != assets_->materialVersion || lengthSquared(toSun - b.toSun) > 0;
+    const std::array<float, 16> light{env.skyTop.x, env.skyTop.y, env.skyTop.z, env.skyIntensity, env.skyHorizon.x, env.skyHorizon.y, env.skyHorizon.z, env.ambient,
+                                      env.ground.x, env.ground.y, env.ground.z, env.bounce, sunColor.x, sunColor.y, sunColor.z, 0};
+    // Switched off, it still notes what changed, so that switching it on again continues where it was.
+    b.enabled = settings.bounceLight && env.bounce > 0 && !instances_.empty();
+    if (!b.enabled) return;
+    if (light != b.light) b.sweep = 0;
+    b.light = light;
+
+    ++b.age;
+    if (left || (b.dirty && b.age >= 4)) {
+        if (!b.valid || b.cell != cell) b.usable = false;
+        b.sweep = b.dirty || !b.usable ? 0 : std::min(b.sweep, 8);
+        b.draw = b.valid = true;
+        b.fresh = left;
+        b.dirty = false;
+        b.age = 0;
+        b.cell = cell;
+        if (left) b.corner = corner;
+        b.toSun = toSun;
+        b.materials = assets_->materialVersion;
+        const Vec3 from = lengthSquared(toSun) > 0.5f ? toSun : Vec3{0, 1, 0};
+        const Mat4 rot = lookAt(Vec3{}, -from, std::fabs(from.y) > 0.99f ? Vec3{0, 0, 1} : Vec3{0, 1, 0});
+        const Vec3 c = transformPoint(rot, b.corner + Vec3{1, 1, 1} * (cell * kCells / 2));
+        const float texel = 2 * radius / static_cast<float>(kSunViewSize);
+        b.matrix = orthographic(c.x - radius, c.x + radius, c.y - radius, c.y + radius, -(c.z + radius + 60.0f), -(c.z - radius)) * rot;
+        b.inverse = inverse(b.matrix);
+        b.scale = Vec4{1 / radius, 1 / radius, 1 / (radius * 2 + 60.0f), texel};
+        b.sampleArea = texel * texel;
+    }
+    b.gather = b.draw || b.sweep < kSweeps;
+}
+
 // Fits the cascades to the view and decides which ones have to be drawn again. Cascades are spheres around
 // frustum slices, so their size does not depend on where the camera looks.
 void SceneRenderer::planSunShadows(const RenderView& view, const Vec3& toSun, float distance, float* splits) {
@@ -1250,12 +1349,18 @@ void SceneRenderer::fillGlobals(World& world, const RenderView& view, Frame& fra
     }
 
     const float zn = view.camera.nearPlane;
+    planBounceLight(env, view, Vec3{g.sunDirection.x, g.sunDirection.y, g.sunDirection.z}, Vec3{g.sunColor.x, g.sunColor.y, g.sunColor.z});
     planSunShadows(view, Vec3{g.sunDirection.x, g.sunDirection.y, g.sunDirection.z}, std::max(env.shadowDistance, zn * 4), g.cascadeSplits);
     for (std::uint32_t i = 0; i < kCascades; ++i) {
         g.cascade[i] = cascades_[i].matrix;
         g.cascadeScale[i] = cascades_[i].scale;
     }
 
+    g.cascade[kCascades] = bounce_.matrix;
+    g.cascadeScale[kCascades] = bounce_.scale;
+    g.bounceInverse = bounce_.inverse;
+    g.bounceGrid = Vec4{bounce_.corner.x, bounce_.corner.y, bounce_.corner.z, bounce_.cell};
+    g.bounceParams = Vec4{env.bounce, bounce_.enabled && bounce_.valid ? 1.0f : 0.0f, bounce_.sampleArea, 0};
     g.skyTop = color4(env.skyTop, env.skyIntensity);
     g.skyHorizon = color4(env.skyHorizon, env.ambient);
     g.ground = color4(env.ground, 0);
@@ -1308,8 +1413,8 @@ void SceneRenderer::updateDescriptors(Frame& frame) {
         frame.texturesWritten = static_cast<std::uint32_t>(textures_.size());
     }
     const VkDescriptorBufferInfo extra[] = {{skins_.handle, 0, VK_WHOLE_SIZE}, {frame.buffers[Palettes].handle, 0, VK_WHOLE_SIZE}, {frame.buffers[ShadowViews].handle, 0, VK_WHOLE_SIZE},
-                                            {frame.buffers[PastRows].handle, 0, VK_WHOLE_SIZE}, {frame.buffers[PastPalettes].handle, 0, VK_WHOLE_SIZE}};
-    for (std::uint32_t i = 0; i < 5; ++i) {
+                                            {frame.buffers[PastRows].handle, 0, VK_WHOLE_SIZE}, {frame.buffers[PastPalettes].handle, 0, VK_WHOLE_SIZE}, {shared_[BounceCells].handle, 0, VK_WHOLE_SIZE}};
+    for (std::uint32_t i = 0; i < 6; ++i) {
         VkWriteDescriptorSet w{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
         w.dstSet = frame.set;
         w.dstBinding = 12 + i;
@@ -1372,8 +1477,8 @@ void SceneRenderer::push(VkCommandBuffer cmd, const Push& data) {
 }
 
 void SceneRenderer::pushImages(VkCommandBuffer cmd, bool compute, std::initializer_list<std::tuple<std::uint32_t, VkImageView, VkImageLayout, VkSampler>> sampled, VkImageView storage) {
-    VkDescriptorImageInfo infos[5];
-    VkWriteDescriptorSet writes[5];
+    VkDescriptorImageInfo infos[7];
+    VkWriteDescriptorSet writes[7];
     std::uint32_t n = 0;
     for (const auto& [binding, view, layout, sampler] : sampled) {
         infos[n] = {sampler, view, layout};
@@ -1477,7 +1582,7 @@ void SceneRenderer::barriersFor(VkCommandBuffer cmd, const CompiledRenderPass& p
             m.dstStageMask = to.stage;
             m.dstAccessMask = to.access;
             // First use in a frame: old contents are not needed, so let the driver drop them, except for images that are caches.
-            const bool keep = it->second == ShadowAtlas || it->second == Shadow || it->second == History;
+            const bool keep = it->second == ShadowAtlas || it->second == Shadow || it->second == History || it->second == BounceVolume;
             m.oldLayout = b.stateBefore == RenderResourceState::Undefined && !keep ? VK_IMAGE_LAYOUT_UNDEFINED : track.layout;
             m.newLayout = to.layout;
             m.srcQueueFamilyIndex = m.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
@@ -1506,7 +1611,7 @@ void SceneRenderer::barriersFor(VkCommandBuffer cmd, const CompiledRenderPass& p
 void SceneRenderer::buildGraph(bool selection, bool hasTransparent) {
     const bool ao = settings.ambientOcclusion;
     const bool bloom = settings.bloom && settings.view == DebugView::Lit;
-    const std::uint64_t key = (selection ? 1u : 0u) | (hasTransparent ? 2u : 0u) | (ao ? 4u : 0u) | (bloom ? 8u : 0u) | (anyCascade_ ? 16u : 0u) | (shadowUpdates_.empty() ? 0u : 32u) | (temporal_ ? 64u : 0u) | (movers_.empty() ? 0u : 128u);
+    const std::uint64_t key = (selection ? 1u : 0u) | (hasTransparent ? 2u : 0u) | (ao ? 4u : 0u) | (bloom ? 8u : 0u) | (anyCascade_ ? 16u : 0u) | (shadowUpdates_.empty() ? 0u : 32u) | (temporal_ ? 64u : 0u) | (movers_.empty() ? 0u : 128u) | (bounce_.draw ? 256u : 0u) | (bounce_.gather ? 512u : 0u);
     if (key == graphKey_) return;
     graphKey_ = key;
 
@@ -1524,11 +1629,14 @@ void SceneRenderer::buildGraph(bool selection, bool hasTransparent) {
     n.push_back({"depth_late", true, {"cull_late"}, {read("draw_args", S::IndirectArgument), read("visible_list", S::ShaderResource), modify("depth", S::DepthStencilTarget)}});
     n.push_back({"shadows", anyCascade_, {"depth_late"}, {read("draw_args", S::IndirectArgument), read("visible_list", S::ShaderResource), modify("shadow_map", S::DepthStencilTarget)}});
     n.push_back({"local_shadows", !shadowUpdates_.empty(), {"depth_late"}, {read("draw_args", S::IndirectArgument), read("visible_list", S::ShaderResource), modify("shadow_atlas", S::DepthStencilTarget)}});
+    n.push_back({"sun_view", bounce_.draw, {"cull_late"}, {read("draw_args", S::IndirectArgument), read("visible_list", S::ShaderResource), write("sun_view", S::RenderTarget), write("sun_view_depth", S::DepthStencilTarget)}});
+    n.push_back({"bounce_gather", bounce_.gather, {"sun_view"}, {read("sun_view", S::ShaderResource), read("bounce_light", S::ShaderResource), write("bounce_cells", S::UnorderedAccess)}});
+    n.push_back({"bounce_light", bounce_.gather, {"bounce_gather"}, {read("bounce_cells", S::ShaderResource), write("bounce_light", S::UnorderedAccess)}});
     n.push_back({"light_clusters", true, {"cull_late"}, {write("clusters", S::UnorderedAccess), modify("gpu_stats", S::UnorderedAccess)}});
     n.push_back({"ambient_occlusion", ao, {"depth_late"}, {read("depth", S::ShaderResource), write("ao_raw", S::UnorderedAccess)}});
     n.push_back({"occlusion_blur", ao, {"ambient_occlusion"}, {read("depth", S::ShaderResource), read("ao_raw", S::ShaderResource), write("ao", S::UnorderedAccess)}});
-    n.push_back({"lighting", true, {"shadows", "local_shadows", "light_clusters", "occlusion_blur"}, {read("draw_args", S::IndirectArgument), read("visible_list", S::ShaderResource), read("depth", S::DepthStencilRead), read("shadow_map", S::ShaderResource), read("shadow_atlas", S::ShaderResource), read("ao", S::ShaderResource), read("clusters", S::ShaderResource), write("hdr_color", S::RenderTarget)}});
-    n.push_back({"transparent", hasTransparent, {"lighting"}, {read("depth", S::DepthStencilRead), read("shadow_map", S::ShaderResource), read("shadow_atlas", S::ShaderResource), read("clusters", S::ShaderResource), modify("hdr_color", S::RenderTarget)}});
+    n.push_back({"lighting", true, {"shadows", "local_shadows", "light_clusters", "occlusion_blur", "bounce_light"}, {read("bounce_light", S::ShaderResource), read("draw_args", S::IndirectArgument), read("visible_list", S::ShaderResource), read("depth", S::DepthStencilRead), read("shadow_map", S::ShaderResource), read("shadow_atlas", S::ShaderResource), read("ao", S::ShaderResource), read("clusters", S::ShaderResource), write("hdr_color", S::RenderTarget)}});
+    n.push_back({"transparent", hasTransparent, {"lighting"}, {read("bounce_light", S::ShaderResource), read("depth", S::DepthStencilRead), read("shadow_map", S::ShaderResource), read("shadow_atlas", S::ShaderResource), read("clusters", S::ShaderResource), modify("hdr_color", S::RenderTarget)}});
     const char* const picture = temporal_ ? "resolved" : "hdr_color";
     n.push_back({"velocity", temporal_ && !movers_.empty(), {"lighting"}, {read("draw_args", S::IndirectArgument), read("visible_list", S::ShaderResource), read("depth", S::DepthStencilRead), write("velocity", S::RenderTarget)}});
     n.push_back({"temporal", temporal_, {"transparent", "velocity"}, {read("hdr_color", S::ShaderResource), read("depth", S::ShaderResource), read("velocity", S::ShaderResource), read("history", S::ShaderResource), write("resolved", S::UnorderedAccess)}});
@@ -1544,6 +1652,7 @@ void SceneRenderer::render(VkCommandBuffer cmd, World& world, const RenderView& 
     const auto started = std::chrono::steady_clock::now();
     Frame& frame = frames_[vk_->frameIndex];
 
+    adjustResolution();
     createTargets();
     if (images_[Shadow].width != static_cast<std::uint32_t>(settings.shadowResolution)) createShadowMap();
     ensure(frame.buffers[StatsReadback], sizeof(GpuStats), 0, true, true);
@@ -1585,6 +1694,7 @@ void SceneRenderer::render(VkCommandBuffer cmd, World& world, const RenderView& 
     if (ensure(shared_[Visibility], instanceCapacity * 4, storage, false)) resetVisibility_ = true;
     ensure(shared_[Clusters], kClusterWords * 4, storage, false);
     ensure(shared_[Stats], sizeof(GpuStats), storage, false);
+    ensure(shared_[BounceCells], settings.bounceLight ? (VkDeviceSize{kVoxelCells} * kVoxelCells * kVoxelCells * 13 + kVoxelCells * kVoxelCells * kVoxelCells / 32 + kBounceCells * kBounceCells * kBounceCells * 13) * 4 : 1024, storage, false);
     ensure(frame.buffers[ArgsTemplate], argsBytes, 0, true);
 
     // One indirect command per mesh, LOD and pass. The culling shader only fills in instance counts.
@@ -1685,6 +1795,7 @@ void SceneRenderer::render(VkCommandBuffer cmd, World& world, const RenderView& 
         for (std::uint32_t c = 0; c < kCascades; ++c) {
             if (cascades_[c].draw) dispatchCull(cmd, 2, c, 2 + c);
         }
+        if (bounce_.draw) dispatchCull(cmd, 2, kCascades, kSunViewPass);
         if (temporal_ && !movers_.empty()) {
             memoryBarrier(cmd, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_WRITE_BIT, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT);
             dispatchCull(cmd, 4, 0, kVelocityPass);
@@ -1746,7 +1857,7 @@ void SceneRenderer::render(VkCommandBuffer cmd, World& world, const RenderView& 
     executors_["ambient_occlusion"] = [&](VkCommandBuffer) { occlusionPass(0, AoRaw); };
     executors_["occlusion_blur"] = [&](VkCommandBuffer) { occlusionPass(1, Ao); };
     const auto bindLightingInputs = [&] {
-        pushImages(cmd, false, {{0, images_[Shadow].view, depthRead, shadowSampler_}, {1, images_[Ao].view, readOnly, linearClamp_}, {2, images_[Depth].view, depthRead, nearestClamp_}, {3, images_[ShadowAtlas].view, depthRead, shadowSampler_}});
+        pushImages(cmd, false, {{0, images_[Shadow].view, depthRead, shadowSampler_}, {1, images_[Ao].view, readOnly, linearClamp_}, {2, images_[Depth].view, depthRead, nearestClamp_}, {3, images_[ShadowAtlas].view, depthRead, shadowSampler_}, {5, images_[BounceVolume].view, readOnly, linearClamp_}});
     };
     executors_["lighting"] = [&](VkCommandBuffer) {
         if (vk_->pipelineStatistics) vkCmdBeginQuery(cmd, frame.pixelQuery, 0, 0);
@@ -1786,6 +1897,66 @@ void SceneRenderer::render(VkCommandBuffer cmd, World& world, const RenderView& 
             vkCmdDraw(cmd, 6, static_cast<std::uint32_t>(particles_.size()), 0, 0);
         }
         vkCmdEndRendering(cmd);
+    };
+    // Voxels: base color, light, sums of light (6) and glow (3), light direction, glow. Then masks and probes. The
+    // sums and the base color have to start at zero.
+    executors_["sun_view"] = [&](VkCommandBuffer) {
+        constexpr std::uint32_t kVoxels = kVoxelCells * kVoxelCells * kVoxelCells;
+        memoryBarrier(cmd, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_WRITE_BIT, VK_PIPELINE_STAGE_2_CLEAR_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
+        vkCmdFillBuffer(cmd, shared_[BounceCells].handle, 0, VkDeviceSize{kVoxels} * 11 * 4, 0);
+        memoryBarrier(cmd, VK_PIPELINE_STAGE_2_CLEAR_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT);
+        bindGeometry(cmd);
+        beginPass(cmd, kSunViewSize, kSunViewSize, images_[SunView].view, true, images_[SunViewDepth].view, true, true, false);
+        Push p;
+        p.pass = kCascades;
+        push(cmd, p);
+        if (lengthSquared(bounce_.toSun) > 0.5f) drawBatches(cmd, SunViewPipe, SkinSunViewPipe, kSunViewPass);
+        vkCmdEndRendering(cmd);
+        beginPass(cmd, kVoxelCells * 4, kVoxelCells * 4, VK_NULL_HANDLE, false, VK_NULL_HANDLE, false, false);
+        for (std::uint32_t axis = 0; axis < 3; ++axis) {
+            p.mode = axis;
+            push(cmd, p);
+            drawBatches(cmd, VoxelPipe, SkinVoxelPipe, kSunViewPass);
+        }
+        vkCmdEndRendering(cmd);
+        memoryBarrier(cmd, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_WRITE_BIT, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT);
+    };
+    const auto bounce = [&](std::uint32_t mode, std::uint32_t count, const Vec4& data, const Vec4& data2) {
+        Push p;
+        p.mode = mode;
+        std::memcpy(p.data, &data, sizeof p.data);
+        std::memcpy(p.data2, &data2, sizeof p.data2);
+        push(cmd, p);
+        vkCmdDispatch(cmd, count / 64, 1, 1);
+        memoryBarrier(cmd, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_WRITE_BIT, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT);
+    };
+    executors_["bounce_gather"] = [&, bounce](VkCommandBuffer) {
+        constexpr std::uint32_t kProbes = kBounceCells * kBounceCells * kBounceCells;
+        Bounce& b = bounce_;
+        bind(cmd, BouncePipe);
+        pushImages(cmd, true, {{0, images_[SunView].view, readOnly, nearestClamp_}, {5, images_[BounceVolume].view, readOnly, linearClamp_}});
+        if (b.draw) {
+            bounce(0, kSunViewSize * kSunViewSize, {}, {});
+            bounce(1, kVoxelCells * kVoxelCells * kVoxelCells / 64, {}, {});
+        }
+        const Vec4 before{b.published.x, b.published.y, b.published.z, b.usable ? 1.0f : 0.0f};
+        if (b.fresh) bounce(2, kProbes, before, Vec4{1, 0, 0, 1});
+        // React quickly with fixed directions, which cannot flicker. Then average over many directions.
+        const bool settle = b.sweep >= 8;
+        const float blend = settle ? 1.0f / static_cast<float>(b.sweep - 3) : 0.3f;
+        const float turn = settle ? std::fmod(static_cast<float>(b.sweep) * 2.618034f, 6.2f) + 0.01f : 0.0f;
+        bounce(2, kProbes / 8, before, Vec4{blend, turn, static_cast<float>(b.phase), 0});
+        if (++b.phase == 8) {
+            b.phase = 0;
+            ++b.sweep;
+        }
+    };
+    executors_["bounce_light"] = [&, bounce](VkCommandBuffer) {
+        bind(cmd, BouncePublishPipe);
+        pushImages(cmd, true, {}, images_[BounceVolume].view);
+        bounce(3, kBounceCells * kBounceCells * kBounceCells * 3, {}, {});
+        bounce_.published = bounce_.corner;
+        bounce_.usable = true;
     };
     executors_["velocity"] = [&](VkCommandBuffer) {
         beginPass(cmd, width_, height_, images_[Velocity].view, true, images_[Depth].view, false, false, true, 100.0f);
