@@ -556,6 +556,46 @@ int Editor::selfTest() {
     check(bare > 0.02, "the picture has shadows");
     check(wrong < noise * 1.5 + 0.001, "cached shadows match");
 
+    // Grass grows where a layer that has some is painted, and nowhere else.
+    {
+        const Json blocks = s.save();
+        s.clear();
+        const Entity sun = s.create("Sun");
+        s.transform(sun).rotation = fromEuler(Vec3{-45, 35, 0});
+        s.add<Light>(sun).type = Light::Directional;
+        s.get<Light>(sun)->intensity = 3;
+        const Entity land = createTerrain(64, 1, nullptr);
+        camera.position = Vec3{0, 1.6f, 6};
+        camera.pitch = -20;
+        frames(20);
+        TerrainAsset* t = editedTerrain(nullptr);
+        const Picture grown = shoot();
+        app_.renderer.settings.grass = false;
+        frames(20);
+        const Picture bald = shoot();
+        app_.renderer.settings.grass = true;
+        brush_.radius = 60;
+        brush_.layer = 1;
+        sculpting_ = false;
+        for (int i = 0; i < 40; ++i) brushAt(*t, land, Vec3{}, TerrainBrush::Paint, 0.1f);
+        frames(20);
+        const Picture soil = shoot();
+        app_.renderer.settings.grass = false;
+        frames(20);
+        const double none = soil.difference(shoot());
+        app_.renderer.settings.grass = true;
+        const double grass = grown.difference(bald);
+        std::printf("grass: changes %.1f%% of the picture, %.3f%% on soil\n", grass * 100, none * 100);
+        check(grass > 0.05, "grass grows on its layer");
+        check(none < 0.002, "no grass on other layers");
+        s.load(blocks);
+        undo_.clear();
+        dirtyTerrains_.clear();
+        camera.position = Vec3{0, 6, 12};
+        camera.pitch = -25;
+        frames(3);
+    }
+
     // Temporal antialiasing shows the same picture as the plain one, also right after the camera jumped.
     {
         RenderSettings& r = app_.renderer.settings;

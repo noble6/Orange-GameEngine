@@ -1,6 +1,9 @@
 #version 460
 #include "common.glsl"
 #include "lighting.glsl"
+#ifdef GRASS
+#include "grass.glsl"
+#endif
 layout(location = 0) in vec3 inWorld;
 layout(location = 1) in vec3 inNormal;
 layout(location = 2) in vec2 inUv;
@@ -17,14 +20,36 @@ void main() {
 #ifdef OVERDRAW
     outColor = vec4(1.0 / 12.0, 0, 0, 0);
 #else
+    float ao = 1;
+#ifdef GRASS
+    Material m = materials[inInstance];
+    vec3 root = m.baseColor.rgb * textureLod(textures[nonuniformEXT(m.albedoMap)], inWorld.xz * m.params.w, 5).rgb;
+    Surface s;
+    // From afar a field takes on the color of the ground that is drawn beyond it.
+    float far = clamp(length(inWorld - g.eye.xyz) / form.w, 0, 1);
+    s.albedo = mix(root * 0.6, mix(m.grassColor.rgb * inUv.y, root * 1.15, far * 0.85), smoothstep(0.0, 0.9, inUv.x));
+    s.normal = normalize(inNormal);
+    s.emissive = vec3(0);
+    s.roughness = 0.62;
+    s.metallic = 0;
+    s.occlusion = mix(mix(0.3, 0.8, far), 1.0, inUv.x);
+    s.alpha = 1;
+#else
     Instance inst = instances[inInstance];
     Surface s = evaluateSurface(materials[inst.material], inWorld, inNormal, inUv);
-    float ao = 1;
+#endif
 #ifndef TRANSPARENT
     if (g.ao.z > 0) ao = mix(1.0, textureLod(aoMap, gl_FragCoord.xy * g.viewport.zw, 0).r, 1.0);
 #endif
     uint count;
     vec3 color = shade(s, inNormal, inWorld, gl_FragCoord.xy, ao, count);
+#ifdef GRASS
+    // Leaves let light through when the sun is behind them.
+    if (g.sunDirection.w > 0) {
+        float through = pow(max(dot(normalize(inWorld - g.eye.xyz), g.sunDirection.xyz), 0), 4) * inUv.x * 0.16;
+        if (through > 0.01) color += s.albedo * g.sunColor.rgb * through * sunShadow(inWorld, s.normal);
+    }
+#endif
     color = applyFog(color, inWorld);
 #ifdef TRANSPARENT
     outColor = vec4(color * s.alpha, s.alpha);

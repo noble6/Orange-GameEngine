@@ -42,6 +42,7 @@ struct Material {
     vec4 emissive;   // rgb already multiplied by strength
     vec4 params;     // metallic, roughness, normal strength, uv scale
     uint albedoMap, normalMap, ormMap, flags;  // flags: 1 = world space UV, 2 = terrain, see terrain.glsl
+    vec4 grassColor;
 };
 
 struct GpuLight {

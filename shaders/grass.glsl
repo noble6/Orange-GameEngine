@@ -1,0 +1,27 @@
+// Grass that grows from the painted layers of a terrain. Shared by the pass that places it and the ones that draw it.
+#define GRASS_LEVELS 3
+#define GRASS_TILE 4.0      // Meters.
+#define GRASS_BLOCKS 48     // Groups of 64 places in a tile.
+
+struct Blade {
+    vec3 root;
+    uint size;     // Height and width as halves.
+    uint lean;     // Direction and bend as halves.
+    uint normal;   // Of the ground, x and z as halves.
+    uint material;
+    float tint;
+};
+
+struct GrassLayer {
+    vec4 shape;    // height, density, width, material
+};
+
+layout(set = 0, binding = 18, std430) readonly buffer GrassPlan {
+    vec4 map;      // World x and z of the first point, points per meter in x and z.
+    vec4 form;     // Points per side, world height of zero, height scale, how far grass grows from the camera.
+    vec4 wind;     // Direction, strength, time.
+    vec4 benders[8];  // Characters that push grass aside. xyz and reach.
+    GrassLayer layers[4];
+    uvec4 grassCounts;  // benders, jobs
+    uvec4 jobs[];  // Tile x and z, block, unused.
+};

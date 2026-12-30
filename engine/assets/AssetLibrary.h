@@ -83,6 +83,10 @@ struct MaterialAsset {
     float uvScale = 1.0f;
     bool worldUv = false;
     bool transparent = false;
+    float grassHeight = 0;  // Grows where a terrain is painted with this material.
+    float grassDensity = 0.6f;
+    float grassWidth = 0.02f;
+    Vec3 grassColor{0.36f, 0.5f, 0.16f};
     // Terrain, made by TerrainSystem. baseColor then maps world x and z into the weights.
     bool terrain = false;
     int weights = 0;
@@ -103,6 +107,10 @@ struct MaterialAsset {
         v.field("uvScale", uvScale, range(0.001f, 1000.0f, 0.01f));
         v.field("worldUv", worldUv, range(0, 0, 0, "Project textures from world space, handy for scaled boxes"));
         v.field("transparent", transparent, range(0, 0, 0, "Sorted alpha blending using the base color alpha"));
+        v.field("grassHeight", grassHeight, range(0.0f, 4.0f, 0.005f, "In meters. Grass grows where a terrain is painted with this material"));
+        v.field("grassDensity", grassDensity, range(0.0f, 1.0f, 0.005f, "1 is 192 blades per square meter"));
+        v.field("grassWidth", grassWidth, range(0.005f, 0.5f, 0.0005f));
+        v.field("grassColor", grassColor, kind(FieldKind::Color));
     }
 };
 

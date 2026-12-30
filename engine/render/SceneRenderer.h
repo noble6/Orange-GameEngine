@@ -24,6 +24,9 @@ struct RenderSettings {
     bool reflections = true;       // Smooth surfaces mirror what is on screen. Needs temporal.
     bool bloom = true;
     bool antialiasing = true;
+    bool grass = true;
+    float grassDistance = 90.0f;
+    float grassDensity = 1.0f;
     bool temporal = true;          // Smooth edges over several frames, and rebuild full resolution below render scale 1.
     bool fog = true;
     bool occlusionCulling = true;
@@ -52,6 +55,9 @@ struct RenderSettings {
         v.field("reflections", reflections);
         v.field("bloom", bloom);
         v.field("antialiasing", antialiasing);
+        v.field("grass", grass);
+        v.field("grassDistance", grassDistance, range(10.0f, 400.0f));
+        v.field("grassDensity", grassDensity, range(0.05f, 1.0f));
         v.field("temporal", temporal);
         v.field("fog", fog);
         v.field("renderScale", renderScale, range(0.25f, 2.0f));
@@ -135,12 +141,12 @@ public:
 
 private:
     enum ImageId { Depth, HiZ, Shadow, ShadowAtlas, AoRaw, Ao, Hdr, Bloom, Selection, Ldr, Velocity, Resolved, History, SunView, SunViewDepth, BounceVolume, ImageCount };
-    enum BufferId { Instances, Meshes, Materials, Lights, Visible, DrawArgs, Visibility, Clusters, Stats, BounceCells, Particles, Palettes, ShadowViews, PastRows, PastPalettes, Lines, ArgsTemplate, StatsReadback, GlobalsBuffer, BufferCount };
+    enum BufferId { Instances, Meshes, Materials, Lights, Visible, DrawArgs, Visibility, Clusters, Stats, BounceCells, Blades, GrassArgs, GrassPlan, Ground, GrassArgsTemplate, Particles, Palettes, ShadowViews, PastRows, PastPalettes, Lines, ArgsTemplate, StatsReadback, GlobalsBuffer, BufferCount };
     enum PipelineId {
-        CullPipe, HizPipe, ClusterPipe, SsaoPipe, TemporalPipe, BouncePipe, BouncePublishPipe, BloomPipe,
+        CullPipe, HizPipe, ClusterPipe, SsaoPipe, TemporalPipe, BouncePipe, BouncePublishPipe, BloomPipe, GrassPlacePipe,
         DepthPipe, SkinDepthPipe, ShadowPipe, SkinShadowPipe, LocalShadowPipe, SkinLocalShadowPipe,
         LightingPipe, SkinLightingPipe, LampLightingPipe, SkinLampLightingPipe, VelocityPipe, SkinVelocityPipe, SunViewPipe, SkinSunViewPipe, VoxelPipe, SkinVoxelPipe, OverdrawPipe, SkyPipe, TransparentPipe, ParticlePipe, MaskPipe, PostPipe, GridPipe, LinePipe,
-        PipelineCount
+        GrassDepthPipe, GrassPipe, GrassLampPipe, PipelineCount
     };
     struct Frame {
         GpuBuffer buffers[BufferCount];  // Host visible, one set per frame in flight.
@@ -157,6 +163,8 @@ private:
         std::size_t meshCount = 0;
         std::uint64_t meshVersion = 0;
         std::uint64_t screenPixels = 0;
+        const void* groundOf = nullptr;
+        std::uint64_t groundVersion = 0;
     };
     struct Push {
         std::uint32_t mode = 0;
@@ -191,6 +199,10 @@ private:
     void writeInstance(Scene& scene, std::size_t slot);
     void fillGlobals(World& world, const RenderView& view, Frame& frame);
     void gatherLights(World& world, Frame& frame);
+    void planGrass(World& world, const RenderView& view, Frame& frame);
+    std::vector<std::array<std::uint32_t, 4>> grassPlan_;
+    std::uint32_t grassJobs_ = 0;  // Groups of places near the camera this frame. 0 when nothing grows.
+    std::array<Vec4, 5> cullPlanes_{};
     void planLocalShadows(World& world, const RenderView& view, Frame& frame);
     void createShadowAtlas();
     void noteMoved(std::size_t slot);

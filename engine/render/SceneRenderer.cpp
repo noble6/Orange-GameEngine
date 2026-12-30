@@ -70,6 +70,7 @@ struct GpuMaterial {
     float emissive[4];
     float params[4];
     std::uint32_t maps[4];
+    float grassColor[4];
 };
 
 struct GpuLight {
@@ -253,6 +254,7 @@ bool SceneRenderer::createPipelines(std::array<VkPipeline, PipelineCount>& out) 
         Blend blend = Blend::Off;
         VkCullModeFlags cull = VK_CULL_MODE_NONE;
         bool shadow = false;
+        bool strip = false;
     };
     const auto graphics = [&](PipelineId id, const Desc& d) {
         VkPipelineShaderStageCreateInfo stages[2]{};
@@ -277,7 +279,7 @@ bool SceneRenderer::createPipelines(std::array<VkPipeline, PipelineCount>& out) 
             vi.pVertexAttributeDescriptions = d.input == VertexKind::Mesh ? meshAttributes : lineAttributes;
         }
         VkPipelineInputAssemblyStateCreateInfo ia{VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};
-        ia.topology = d.input == VertexKind::Line ? VK_PRIMITIVE_TOPOLOGY_LINE_LIST : VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+        ia.topology = d.input == VertexKind::Line ? VK_PRIMITIVE_TOPOLOGY_LINE_LIST : (d.strip ? VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP : VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST);
         VkPipelineViewportStateCreateInfo vp{VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO};
         vp.viewportCount = vp.scissorCount = 1;
         VkPipelineRasterizationStateCreateInfo rs{VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO};
@@ -337,6 +339,7 @@ bool SceneRenderer::createPipelines(std::array<VkPipeline, PipelineCount>& out) 
     compute(BouncePipe, "bounce.comp");
     compute(BouncePublishPipe, "bounce_publish.comp");
     compute(BloomPipe, "bloom.comp");
+    compute(GrassPlacePipe, "grass.comp");
     const VkCompareOp closer = VK_COMPARE_OP_GREATER_OR_EQUAL;
     for (const bool skin : {false, true}) {
         graphics(skin ? SkinDepthPipe : DepthPipe, {skin ? "skin_depth.vert" : "mesh_depth.vert", nullptr, VertexKind::Mesh, VK_FORMAT_UNDEFINED, kDepthFormat, true, closer, Blend::Off, VK_CULL_MODE_BACK_BIT});
@@ -346,6 +349,9 @@ bool SceneRenderer::createPipelines(std::array<VkPipeline, PipelineCount>& out) 
         graphics(skin ? SkinLightingPipe : LightingPipe, {skin ? "skin.vert" : "mesh.vert", "mesh.frag", VertexKind::Mesh, kHdrFormat, kDepthFormat, false, VK_COMPARE_OP_EQUAL, Blend::Off, VK_CULL_MODE_BACK_BIT});
         graphics(skin ? SkinLampLightingPipe : LampLightingPipe, {skin ? "skin.vert" : "mesh.vert", "mesh_lamps.frag", VertexKind::Mesh, kHdrFormat, kDepthFormat, false, VK_COMPARE_OP_EQUAL, Blend::Off, VK_CULL_MODE_BACK_BIT});
     }
+    graphics(GrassDepthPipe, {"grass_depth.vert", nullptr, VertexKind::None, VK_FORMAT_UNDEFINED, kDepthFormat, true, closer, Blend::Off, VK_CULL_MODE_NONE, false, true});
+    graphics(GrassPipe, {"grass.vert", "grass.frag", VertexKind::None, kHdrFormat, kDepthFormat, false, VK_COMPARE_OP_EQUAL, Blend::Off, VK_CULL_MODE_NONE, false, true});
+    graphics(GrassLampPipe, {"grass.vert", "grass_lamps.frag", VertexKind::None, kHdrFormat, kDepthFormat, false, VK_COMPARE_OP_EQUAL, Blend::Off, VK_CULL_MODE_NONE, false, true});
     graphics(VelocityPipe, {"mesh_velocity.vert", "velocity.frag", VertexKind::Mesh, VK_FORMAT_R16G16_SFLOAT, kDepthFormat, false, VK_COMPARE_OP_EQUAL, Blend::Off, VK_CULL_MODE_BACK_BIT});
     graphics(SkinVelocityPipe, {"skin_velocity.vert", "velocity.frag", VertexKind::Mesh, VK_FORMAT_R16G16_SFLOAT, kDepthFormat, false, VK_COMPARE_OP_EQUAL, Blend::Off, VK_CULL_MODE_BACK_BIT});
     graphics(SunViewPipe, {"mesh_sunview.vert", "sunview.frag", VertexKind::Mesh, kSunViewFormat, kShadowFormat, true, VK_COMPARE_OP_LESS_OR_EQUAL, Blend::Off, VK_CULL_MODE_NONE});
@@ -417,7 +423,7 @@ bool SceneRenderer::initialize(VulkanContext& context, AssetLibrary& assets, con
     const VkShaderStageFlags all = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT;
     bindings.push_back({0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, all, nullptr});
     for (std::uint32_t b = 1; b <= 10; ++b) bindings.push_back({b, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, all, nullptr});
-    for (std::uint32_t b = 12; b <= 17; ++b) bindings.push_back({b, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, all, nullptr});
+    for (std::uint32_t b = 12; b <= 21; ++b) bindings.push_back({b, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, all, nullptr});
     bindings.push_back({11, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, kMaxTextures, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr});
     std::vector<VkDescriptorBindingFlags> flags(bindings.size(), 0);
     flags.back() = VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT;
@@ -451,7 +457,7 @@ bool SceneRenderer::initialize(VulkanContext& context, AssetLibrary& assets, con
     vkCreatePipelineLayout(device, &pl, nullptr, &layout_);
 
     const VkDescriptorPoolSize sizes[] = {{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, kFramesInFlight},
-                                          {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 16 * kFramesInFlight},
+                                          {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 20 * kFramesInFlight},
                                           {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, kMaxTextures * kFramesInFlight}};
     VkDescriptorPoolCreateInfo dp{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
     dp.maxSets = kFramesInFlight;
@@ -496,11 +502,11 @@ bool SceneRenderer::initialize(VulkanContext& context, AssetLibrary& assets, con
     // The lighting pass always binds it, also in scenes that never fill it.
     vk_->immediate([&](VkCommandBuffer cmd) {
         const StateInfo to = stateInfo(RenderResourceState::ShaderResource, false);
-        imageBarrier(cmd, images_[BounceVolume].handle, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_2_NONE, 0, VK_PIPELINE_STAGE_2_CLEAR_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
+        imageBarrier(cmd, images_[BounceVolume].handle, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_2_NONE, 0, VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
         const VkClearColorValue black{};
         const VkImageSubresourceRange whole{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
         vkCmdClearColorImage(cmd, images_[BounceVolume].handle, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &black, 1, &whole);
-        imageBarrier(cmd, images_[BounceVolume].handle, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, to.layout, VK_PIPELINE_STAGE_2_CLEAR_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, to.stage, to.access);
+        imageBarrier(cmd, images_[BounceVolume].handle, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, to.layout, VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, to.stage, to.access);
         tracks_["bounce_light"].state = RenderResourceState::ShaderResource;
         tracks_["bounce_light"].layout = to.layout;
     });
@@ -796,11 +802,12 @@ void SceneRenderer::syncMaterials(Frame& frame) {
             if (m.terrain) {
                 g = GpuMaterial{{m.baseColor.x, m.baseColor.y, m.baseColor.z, m.baseColor.w}, {0, 0, 0, 0},
                                 {static_cast<float>(m.layers[0]), static_cast<float>(m.layers[1]), static_cast<float>(m.layers[2]), static_cast<float>(m.layers[3])},
-                                {static_cast<std::uint32_t>(m.weights), 1, 0, 2}};
+                                {static_cast<std::uint32_t>(m.weights), 1, 0, 2}, {}};
                 continue;
             }
             const Vec4 base = color4(Vec3{m.baseColor.x, m.baseColor.y, m.baseColor.z}, m.baseColor.w);
             const Vec4 emissive = color4(m.emissive, 0);
+            const Vec4 grass = color4(m.grassColor, 0);
             const auto map = [&](const std::string& name, bool srgb, std::uint32_t fallback) {
                 const std::uint32_t id = name.empty() ? fallback : static_cast<std::uint32_t>(assets_->texture(name, srgb));
                 return id < kMaxTextures ? id : fallback;
@@ -809,7 +816,7 @@ void SceneRenderer::syncMaterials(Frame& frame) {
             const GpuMaterial value{{base.x, base.y, base.z, base.w},
                                     {emissive.x * k, emissive.y * k, emissive.z * k, 0},
                                     {m.metallic, m.roughness, m.normalStrength, m.uvScale},
-                                    {map(m.albedoMap, true, 0), map(m.normalMap, false, 1), map(m.ormMap, false, 0), m.worldUv ? 1u : 0u}};
+                                    {map(m.albedoMap, true, 0), map(m.normalMap, false, 1), map(m.ormMap, false, 0), m.worldUv ? 1u : 0u}, {grass.x, grass.y, grass.z, 0}};
             g = value;
         }
         ensure(frame.buffers[Materials], packed.size() * sizeof(GpuMaterial), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true);
@@ -1350,6 +1357,7 @@ void SceneRenderer::fillGlobals(World& world, const RenderView& view, Frame& fra
     g.frustum[3] = plane(r3, r1, -1);
     g.frustum[4] = plane(r3, r2, -1);  // Reversed depth: near is w - z >= 0.
     g.frustum[5] = Vec4{0, 0, 0, 1};
+    std::copy(g.frustum, g.frustum + 5, cullPlanes_.begin());
     g.eye = Vec4{eye.x, eye.y, eye.z, static_cast<float>(world.time)};
     g.viewport = Vec4{static_cast<float>(width_), static_cast<float>(height_), 1.0f / static_cast<float>(width_), 1.0f / static_cast<float>(height_)};
 
@@ -1403,6 +1411,123 @@ void SceneRenderer::fillGlobals(World& world, const RenderView& view, Frame& fra
     std::memcpy(frame.buffers[GlobalsBuffer].mapped, &g, sizeof(g));
 }
 
+// Lists the parts of the ground near the camera that are in view. The placing itself happens on the GPU.
+void SceneRenderer::planGrass(World& world, const RenderView& view, Frame& frame) {
+    struct Plan {
+        Vec4 map, form, wind;
+        Vec4 benders[8];
+        struct {
+            Vec4 shape;
+        } layers[4];
+        std::uint32_t counts[4];
+    } plan{};
+    constexpr float kTile = 4.0f;  // As in grass.glsl.
+    constexpr std::uint32_t kBlocks = 48;
+    constexpr std::uint32_t kNear = 98304;
+    constexpr std::uint32_t kMiddle = 262144;
+    constexpr std::uint32_t kAll = 786432;
+    grassJobs_ = 0;
+    Scene& scene = world.scene;
+    const Vec3 eye = view.camera.position;
+    const float reach = settings.grassDistance;
+    std::vector<std::array<std::uint32_t, 4>>& jobs = grassPlan_;
+    jobs.clear();
+    const TerrainAsset* ground = nullptr;
+    Pool<Terrain>& terrains = scene.pool<Terrain>();
+    for (std::size_t i = 0; settings.grass && i < terrains.size() && ground == nullptr; ++i) {
+        const Terrain& t = terrains.data()[i];
+        const Entity e = terrains.entities()[i];
+        const TerrainAsset* asset = assets_->terrain(t.file);
+        if (asset == nullptr || !scene.activeInHierarchy(e)) continue;
+        const Mat4& w = scene.transform(e).world;
+        const float sx = w.m[0][0];
+        const float sz = w.m[2][2];
+        const float half = asset->size() * 0.5f;
+        if (sx <= 0 || sz <= 0 || std::fabs(eye.x - w.m[3][0]) > half * sx + reach || std::fabs(eye.z - w.m[3][2]) > half * sz + reach) continue;
+        const std::string* names[4] = {&t.ground, &t.soil, &t.rock, &t.top};
+        float densest = 0;
+        for (int l = 0; l < 4; ++l) {
+            const int id = assets_->material(names[l]->empty() ? "builtin:default" : *names[l]);
+            const MaterialAsset& m = assets_->materials()[static_cast<std::size_t>(id)];
+            const float density = m.grassHeight > 0 ? std::clamp(m.grassDensity * settings.grassDensity, 0.0f, 1.0f) : 0.0f;
+            plan.layers[l].shape = Vec4{density > 0 ? m.grassHeight : 0.0f, density, m.grassWidth, static_cast<float>(id)};
+            densest = std::max(densest, density);
+        }
+        if (densest <= 0) continue;
+        ground = asset;
+        plan.map = Vec4{w.m[3][0] - half * sx, w.m[3][2] - half * sz, 1 / (asset->cell * sx), 1 / (asset->cell * sz)};
+        plan.form = Vec4{static_cast<float>(asset->side()), w.m[3][1], w.m[1][1], reach};
+        const auto tileOf = [&](float v) { return static_cast<int>(std::floor(v / kTile)); };
+        for (int z = tileOf(std::max(eye.z - reach, plan.map.y)); z <= tileOf(std::min(eye.z + reach, w.m[3][2] + half * sz)); ++z) {
+            for (int x = tileOf(std::max(eye.x - reach, plan.map.x)); x <= tileOf(std::min(eye.x + reach, w.m[3][0] + half * sx)); ++x) {
+                Vec3 c{(static_cast<float>(x) + 0.5f) * kTile, 0, (static_cast<float>(z) + 0.5f) * kTile};
+                const float flat = std::hypot(c.x - eye.x, c.z - eye.z) - kTile;
+                if (flat > reach) continue;
+                // Off to the side at any height, as long as the camera does not look straight up or down.
+                if (std::any_of(cullPlanes_.begin(), cullPlanes_.begin() + 2, [&](const Vec4& p) { return std::fabs(p.y) < 0.05f && p.x * c.x + p.y * eye.y + p.z * c.z + p.w < -kTile - 0.05f * reach; })) continue;
+                const int cx = static_cast<int>((static_cast<float>(x) * kTile - plan.map.x) * plan.map.z);
+                const int cz = static_cast<int>((static_cast<float>(z) * kTile - plan.map.y) * plan.map.w);
+                const int span = static_cast<int>(kTile * std::max(plan.map.z, plan.map.w)) + 1;
+                const Vec2 range = asset->range(std::clamp(cx, 0, asset->cells - 1), std::clamp(cz, 0, asset->cells - 1), std::clamp(cx + span, 1, asset->cells), std::clamp(cz + span, 1, asset->cells));
+                c.y = plan.form.y + (range.x + range.y) * 0.5f * plan.form.z;
+                const float radius = std::hypot(kTile * 0.71f, (range.y - range.x) * 0.5f * plan.form.z) + 1.5f;
+                const float away = std::max(length(c - eye) - radius, 0.0f);
+                if (away > reach) continue;
+                if (std::any_of(cullPlanes_.begin(), cullPlanes_.end(), [&](const Vec4& p) { return p.x * c.x + p.y * c.y + p.z * c.z + p.w < -radius; })) continue;
+                // The same thinning as in the shader, for the nearest place of the tile.
+                const float keep = std::clamp(std::pow(8.0f / std::max(away, 8.0f), 1.3f), 0.03f, 1.0f);
+                const std::uint32_t blocks = std::min(kBlocks, static_cast<std::uint32_t>(std::ceil(static_cast<float>(kBlocks) * densest * keep)));
+                for (std::uint32_t b = 0; b < blocks; ++b) jobs.push_back({static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(z), b, 0});
+            }
+        }
+    }
+    if (jobs.size() > 65535) jobs.resize(65535);
+    grassJobs_ = static_cast<std::uint32_t>(jobs.size());
+
+    if (grassJobs_ > 0) {
+        const float turn = radians(scene.environment.windDirection);
+        plan.wind = Vec4{std::sin(turn), -std::cos(turn), scene.environment.windSpeed, static_cast<float>(std::fmod(world.time, 3600.0))};
+        // Whoever walks through it.
+        std::vector<std::pair<float, Vec4>> near;
+        const auto bend = [&](Entity e, float radius) {
+            const Mat4& w = scene.transform(e).display;
+            const Vec3 p{w.m[3][0], w.m[3][1], w.m[3][2]};
+            const float d = length(p - eye);
+            if (d < 40 && scene.activeInHierarchy(e)) near.emplace_back(d, Vec4{p.x, p.y, p.z, radius});
+        };
+        Pool<CharacterController>& walkers = scene.pool<CharacterController>();
+        for (std::size_t i = 0; i < walkers.size(); ++i) bend(walkers.entities()[i], walkers.data()[i].radius * 2.2f);
+        Pool<NavAgent>& agents = scene.pool<NavAgent>();
+        for (std::size_t i = 0; i < agents.size(); ++i) {
+            if (scene.get<CharacterController>(agents.entities()[i]) == nullptr) bend(agents.entities()[i], agents.data()[i].radius * 2.2f + agents.data()[i].lift);
+        }
+        std::sort(near.begin(), near.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+        for (std::size_t i = 0; i < std::min<std::size_t>(near.size(), 8); ++i) plan.benders[plan.counts[0]++] = near[i].second;
+        plan.counts[1] = grassJobs_;
+        if (frame.groundOf != ground || frame.groundVersion != ground->version) {
+            frame.groundOf = ground;
+            frame.groundVersion = ground->version;
+            const std::size_t points = ground->heights.size();
+            ensure(frame.buffers[Ground], points * 8, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true);
+            auto* out = static_cast<std::uint32_t*>(frame.buffers[Ground].mapped);
+            for (std::size_t i = 0; i < points; ++i) {
+                std::memcpy(out + i * 2, &ground->heights[i], 4);
+                out[i * 2 + 1] = ground->weights[i];
+            }
+        }
+    }
+    const VkBufferUsageFlags storage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
+    ensure(frame.buffers[Ground], 8, storage, true);
+    ensure(frame.buffers[GrassPlan], sizeof(Plan) + std::max<std::size_t>(jobs.size(), 1) * 16, storage, true);
+    std::memcpy(frame.buffers[GrassPlan].mapped, &plan, sizeof plan);
+    if (!jobs.empty()) std::memcpy(static_cast<std::uint8_t*>(frame.buffers[GrassPlan].mapped) + sizeof plan, jobs.data(), jobs.size() * 16);
+    ensure(shared_[Blades], VkDeviceSize{grassJobs_ > 0 ? kAll : 1u} * 32, storage, false);
+    ensure(shared_[GrassArgs], 64, storage | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT, false);
+    ensure(frame.buffers[GrassArgsTemplate], 64, 0, true);
+    const VkDrawIndirectCommand draws[3] = {{9, 0, 0, 0}, {5, 0, 0, kNear}, {3, 0, 0, kNear + kMiddle}};
+    std::memcpy(frame.buffers[GrassArgsTemplate].mapped, draws, sizeof draws);
+}
+
 void SceneRenderer::updateDescriptors(Frame& frame) {
     const VkBuffer buffers[11] = {frame.buffers[GlobalsBuffer].handle, frame.buffers[Instances].handle, frame.buffers[Meshes].handle, frame.buffers[Materials].handle,
                                   frame.buffers[Lights].handle, shared_[Visible].handle, shared_[DrawArgs].handle, shared_[Visibility].handle,
@@ -1433,8 +1558,9 @@ void SceneRenderer::updateDescriptors(Frame& frame) {
         frame.texturesWritten = static_cast<std::uint32_t>(textures_.size());
     }
     const VkDescriptorBufferInfo extra[] = {{skins_.handle, 0, VK_WHOLE_SIZE}, {frame.buffers[Palettes].handle, 0, VK_WHOLE_SIZE}, {frame.buffers[ShadowViews].handle, 0, VK_WHOLE_SIZE},
-                                            {frame.buffers[PastRows].handle, 0, VK_WHOLE_SIZE}, {frame.buffers[PastPalettes].handle, 0, VK_WHOLE_SIZE}, {shared_[BounceCells].handle, 0, VK_WHOLE_SIZE}};
-    for (std::uint32_t i = 0; i < 6; ++i) {
+                                            {frame.buffers[PastRows].handle, 0, VK_WHOLE_SIZE}, {frame.buffers[PastPalettes].handle, 0, VK_WHOLE_SIZE}, {shared_[BounceCells].handle, 0, VK_WHOLE_SIZE},
+                                            {frame.buffers[GrassPlan].handle, 0, VK_WHOLE_SIZE}, {frame.buffers[Ground].handle, 0, VK_WHOLE_SIZE}, {shared_[Blades].handle, 0, VK_WHOLE_SIZE}, {shared_[GrassArgs].handle, 0, VK_WHOLE_SIZE}};
+    for (std::uint32_t i = 0; i < std::size(extra); ++i) {
         VkWriteDescriptorSet w{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
         w.dstSet = frame.set;
         w.dstBinding = 12 + i;
@@ -1489,7 +1615,7 @@ void SceneRenderer::collectResults(Frame& frame) {
 }
 
 void SceneRenderer::bind(VkCommandBuffer cmd, PipelineId id) {
-    vkCmdBindPipeline(cmd, id <= BloomPipe ? VK_PIPELINE_BIND_POINT_COMPUTE : VK_PIPELINE_BIND_POINT_GRAPHICS, pipelines_[id]);
+    vkCmdBindPipeline(cmd, id <= GrassPlacePipe ? VK_PIPELINE_BIND_POINT_COMPUTE : VK_PIPELINE_BIND_POINT_GRAPHICS, pipelines_[id]);
 }
 
 void SceneRenderer::push(VkCommandBuffer cmd, const Push& data) {
@@ -1631,7 +1757,7 @@ void SceneRenderer::barriersFor(VkCommandBuffer cmd, const CompiledRenderPass& p
 void SceneRenderer::buildGraph(bool selection, bool hasTransparent) {
     const bool ao = settings.ambientOcclusion;
     const bool bloom = settings.bloom && settings.view == DebugView::Lit;
-    const std::uint64_t key = (selection ? 1u : 0u) | (hasTransparent ? 2u : 0u) | (ao ? 4u : 0u) | (bloom ? 8u : 0u) | (anyCascade_ ? 16u : 0u) | (shadowUpdates_.empty() ? 0u : 32u) | (temporal_ ? 64u : 0u) | (movers_.empty() ? 0u : 128u) | (bounce_.draw ? 256u : 0u) | (bounce_.gather ? 512u : 0u);
+    const std::uint64_t key = (selection ? 1u : 0u) | (hasTransparent ? 2u : 0u) | (ao ? 4u : 0u) | (bloom ? 8u : 0u) | (anyCascade_ ? 16u : 0u) | (shadowUpdates_.empty() ? 0u : 32u) | (temporal_ ? 64u : 0u) | (movers_.empty() ? 0u : 128u) | (bounce_.draw ? 256u : 0u) | (bounce_.gather ? 512u : 0u) | (grassJobs_ > 0 ? 1024u : 0u);
     if (key == graphKey_) return;
     graphKey_ = key;
 
@@ -1646,16 +1772,17 @@ void SceneRenderer::buildGraph(bool selection, bool hasTransparent) {
     n.push_back({"depth_early", true, {"cull_early"}, {read("draw_args", S::IndirectArgument), read("visible_list", S::ShaderResource), write("depth", S::DepthStencilTarget)}});
     n.push_back({"depth_pyramid", true, {"depth_early"}, {read("depth", S::ShaderResource), write("hiz", S::UnorderedAccess)}});
     n.push_back({"cull_late", true, {"depth_pyramid"}, {read("hiz", S::ShaderResource), modify("draw_args", S::UnorderedAccess), modify("visible_list", S::UnorderedAccess), modify("gpu_stats", S::UnorderedAccess), modify("visibility", S::UnorderedAccess)}});
-    n.push_back({"depth_late", true, {"cull_late"}, {read("draw_args", S::IndirectArgument), read("visible_list", S::ShaderResource), modify("depth", S::DepthStencilTarget)}});
+    n.push_back({"grass", grassJobs_ > 0, {"cull_late"}, {read("hiz", S::ShaderResource), write("grass_args", S::UnorderedAccess), write("grass_blades", S::UnorderedAccess), modify("gpu_stats", S::UnorderedAccess)}});
+    n.push_back({"depth_late", true, {"cull_late", "grass"}, {read("draw_args", S::IndirectArgument), read("visible_list", S::ShaderResource), read("grass_args", S::IndirectArgument), read("grass_blades", S::ShaderResource), modify("depth", S::DepthStencilTarget)}});
     n.push_back({"shadows", anyCascade_, {"depth_late"}, {read("draw_args", S::IndirectArgument), read("visible_list", S::ShaderResource), modify("shadow_map", S::DepthStencilTarget)}});
     n.push_back({"local_shadows", !shadowUpdates_.empty(), {"depth_late"}, {read("draw_args", S::IndirectArgument), read("visible_list", S::ShaderResource), modify("shadow_atlas", S::DepthStencilTarget)}});
     n.push_back({"sun_view", bounce_.draw, {"cull_late"}, {read("draw_args", S::IndirectArgument), read("visible_list", S::ShaderResource), write("sun_view", S::RenderTarget), write("sun_view_depth", S::DepthStencilTarget)}});
     n.push_back({"bounce_gather", bounce_.gather, {"sun_view"}, {read("sun_view", S::ShaderResource), read("bounce_light", S::ShaderResource), write("bounce_cells", S::UnorderedAccess)}});
     n.push_back({"bounce_light", bounce_.gather, {"bounce_gather"}, {read("bounce_cells", S::ShaderResource), write("bounce_light", S::UnorderedAccess)}});
-    n.push_back({"light_clusters", true, {"cull_late"}, {write("clusters", S::UnorderedAccess), modify("gpu_stats", S::UnorderedAccess)}});
+    n.push_back({"light_clusters", true, {"cull_late", "grass"}, {write("clusters", S::UnorderedAccess), modify("gpu_stats", S::UnorderedAccess)}});
     n.push_back({"ambient_occlusion", ao, {"depth_late"}, {read("depth", S::ShaderResource), write("ao_raw", S::UnorderedAccess)}});
     n.push_back({"occlusion_blur", ao, {"ambient_occlusion"}, {read("depth", S::ShaderResource), read("ao_raw", S::ShaderResource), write("ao", S::UnorderedAccess)}});
-    n.push_back({"lighting", true, {"shadows", "local_shadows", "light_clusters", "occlusion_blur", "bounce_light"}, {read("history", S::ShaderResource), read("bounce_light", S::ShaderResource), read("draw_args", S::IndirectArgument), read("visible_list", S::ShaderResource), read("depth", S::DepthStencilRead), read("shadow_map", S::ShaderResource), read("shadow_atlas", S::ShaderResource), read("ao", S::ShaderResource), read("clusters", S::ShaderResource), write("hdr_color", S::RenderTarget)}});
+    n.push_back({"lighting", true, {"shadows", "local_shadows", "light_clusters", "occlusion_blur", "bounce_light"}, {read("history", S::ShaderResource), read("bounce_light", S::ShaderResource), read("draw_args", S::IndirectArgument), read("grass_args", S::IndirectArgument), read("grass_blades", S::ShaderResource), read("visible_list", S::ShaderResource), read("depth", S::DepthStencilRead), read("shadow_map", S::ShaderResource), read("shadow_atlas", S::ShaderResource), read("ao", S::ShaderResource), read("clusters", S::ShaderResource), write("hdr_color", S::RenderTarget)}});
     n.push_back({"transparent", hasTransparent, {"lighting"}, {read("history", S::ShaderResource), read("bounce_light", S::ShaderResource), read("depth", S::DepthStencilRead), read("shadow_map", S::ShaderResource), read("shadow_atlas", S::ShaderResource), read("clusters", S::ShaderResource), modify("hdr_color", S::RenderTarget)}});
     const char* const picture = temporal_ ? "resolved" : "hdr_color";
     n.push_back({"velocity", temporal_ && !movers_.empty(), {"lighting"}, {read("draw_args", S::IndirectArgument), read("visible_list", S::ShaderResource), read("depth", S::DepthStencilRead), write("velocity", S::RenderTarget)}});
@@ -1694,6 +1821,7 @@ void SceneRenderer::render(VkCommandBuffer cmd, World& world, const RenderView& 
     planLocalShadows(world, view, frame);
     gatherLights(world, frame);
     fillGlobals(world, view, frame);
+    planGrass(world, view, frame);
     world.particles.gather(world.scene, view.camera.position, particles_);
     ensure(frame.buffers[Particles], std::max<std::size_t>(particles_.size(), 1) * sizeof(ParticleInstance), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true);
     if (!particles_.empty()) std::memcpy(frame.buffers[Particles].mapped, particles_.data(), particles_.size() * sizeof(ParticleInstance));
@@ -1774,11 +1902,21 @@ void SceneRenderer::render(VkCommandBuffer cmd, World& world, const RenderView& 
         push(cmd, p);
         vkCmdDrawIndexed(cmd, l.indexCount, 1, meshSlots_[m].firstIndex + l.firstIndex, meshSlots_[m].vertexOffset, 0);
     };
+    const auto drawGrass = [&](PipelineId pipe) {
+        bind(cmd, pipe);
+        for (std::uint32_t level = 0; level < 3; ++level) {
+            Push p;
+            p.mode = 4u >> level;  // Segments.
+            push(cmd, p);
+            vkCmdDrawIndirect(cmd, shared_[GrassArgs].handle, level * sizeof(VkDrawIndirectCommand), 1, 0);
+        }
+    };
     const auto depthPass = [&](bool first, std::uint32_t pass) {
         beginPass(cmd, width_, height_, VK_NULL_HANDLE, false, images_[Depth].view, first, true);
         bindGeometry(cmd);
         push(cmd, Push{});
         drawBatches(cmd, DepthPipe, SkinDepthPipe, pass);
+        if (!first && grassJobs_ > 0) drawGrass(GrassDepthPipe);
         vkCmdEndRendering(cmd);
     };
 
@@ -1821,6 +1959,21 @@ void SceneRenderer::render(VkCommandBuffer cmd, World& world, const RenderView& 
             dispatchCull(cmd, 4, 0, kVelocityPass);
         }
         for (std::size_t u = 0; u < shadowUpdates_.size(); ++u) dispatchCull(cmd, 3, static_cast<std::uint32_t>(shadowUpdates_[u]), kLocalPass + static_cast<std::uint32_t>(u));
+    };
+    executors_["grass"] = [&](VkCommandBuffer) {
+        const VkBufferCopy copy{0, 0, 3 * sizeof(VkDrawIndirectCommand)};
+        memoryBarrier(cmd, VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_WRITE_BIT, VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
+        vkCmdCopyBuffer(cmd, frame.buffers[GrassArgsTemplate].handle, shared_[GrassArgs].handle, 1, &copy);
+        memoryBarrier(cmd, VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT);
+        bind(cmd, GrassPlacePipe);
+        pushImages(cmd, true, {{0, images_[HiZ].view, readOnly, nearestClamp_}});
+        push(cmd, Push{});
+        vkCmdDispatch(cmd, grassJobs_, 1, 1);
+        memoryBarrier(cmd, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_WRITE_BIT, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT);
+        Push count;
+        count.mode = 1;
+        push(cmd, count);
+        vkCmdDispatch(cmd, 1, 1, 1);
     };
     executors_["depth_late"] = [&](VkCommandBuffer) { depthPass(false, 1); };
     executors_["shadows"] = [&](VkCommandBuffer) {
@@ -1888,6 +2041,7 @@ void SceneRenderer::render(VkCommandBuffer cmd, World& world, const RenderView& 
         const bool lamps = !shadowLights_.empty();
         if (overdraw) drawBatches(cmd, OverdrawPipe, OverdrawPipe, 0, 2);
         else drawBatches(cmd, lamps ? LampLightingPipe : LightingPipe, lamps ? SkinLampLightingPipe : SkinLightingPipe, 0, 2);
+        if (!overdraw && grassJobs_ > 0) drawGrass(lamps ? GrassLampPipe : GrassPipe);
         if (!overdraw) {
             bind(cmd, SkyPipe);
             vkCmdDraw(cmd, 3, 1, 0, 0);
@@ -1922,9 +2076,9 @@ void SceneRenderer::render(VkCommandBuffer cmd, World& world, const RenderView& 
     // sums and the base color have to start at zero.
     executors_["sun_view"] = [&](VkCommandBuffer) {
         constexpr std::uint32_t kVoxels = kVoxelCells * kVoxelCells * kVoxelCells;
-        memoryBarrier(cmd, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_WRITE_BIT, VK_PIPELINE_STAGE_2_CLEAR_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
+        memoryBarrier(cmd, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_WRITE_BIT, VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
         vkCmdFillBuffer(cmd, shared_[BounceCells].handle, 0, VkDeviceSize{kVoxels} * 11 * 4, 0);
-        memoryBarrier(cmd, VK_PIPELINE_STAGE_2_CLEAR_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT);
+        memoryBarrier(cmd, VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT);
         bindGeometry(cmd);
         beginPass(cmd, kSunViewSize, kSunViewSize, images_[SunView].view, true, images_[SunViewDepth].view, true, true, false);
         Push p;

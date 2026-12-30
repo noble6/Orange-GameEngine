@@ -38,3 +38,8 @@ line.vert              line.vert
 line.frag              line.frag
 particle.vert          particle.vert
 particle.frag          particle.frag
+grass.comp             grass.comp
+grass.vert             grass.vert
+grass_depth.vert       grass.vert        -DDEPTH_ONLY
+grass.frag             mesh.frag         -DGRASS
+grass_lamps.frag       mesh.frag         -DGRASS -DLOCAL_SHADOWS

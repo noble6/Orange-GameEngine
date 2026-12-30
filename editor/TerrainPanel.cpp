@@ -68,7 +68,13 @@ Entity Editor::createTerrain(int cells, float cell, const TerrainRecipe* recipe)
         const Layer& l = layers[i];
         names[i] = std::string("materials/") + l.name + ".mat";
         if (fs::exists(project_.root / names[i], ec)) continue;
-        const Json j{{"baseColor", {l.color.x, l.color.y, l.color.z, 1}}, {"roughness", l.roughness}, {"uvScale", l.scale}, {"normalStrength", l.bumps}, {"albedoMap", "builtin:noise"}, {"normalMap", "builtin:bumps"}, {"worldUv", true}};
+        Json j{{"baseColor", {l.color.x, l.color.y, l.color.z, 1}}, {"roughness", l.roughness}, {"uvScale", l.scale}, {"normalStrength", l.bumps}, {"albedoMap", "builtin:noise"}, {"normalMap", "builtin:bumps"}, {"worldUv", true}};
+        if (i == 0) {
+            j["grassHeight"] = 0.4f;
+            j["grassDensity"] = 0.8f;
+            j["grassWidth"] = 0.016f;
+            j["grassColor"] = {0.4f, 0.47f, 0.2f};
+        }
         std::ofstream(project_.root / names[i]) << j.dump(1) << '\n';
     }
     return createEntity("Terrain", [&](Entity e) {

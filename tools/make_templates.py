@@ -17,7 +17,7 @@ OUT = HERE.parent / "projects" / "templates"
 
 NOISE = {"albedoMap": "builtin:noise", "normalMap": "builtin:bumps", "worldUv": True}
 MATERIALS = {
-    "ground": {"baseColor": [0.4, 0.47, 0.3, 1], "roughness": 0.95, "uvScale": 0.25, "normalStrength": 0.5, **NOISE},
+    "ground": {"baseColor": [0.4, 0.47, 0.3, 1], "roughness": 0.95, "uvScale": 0.25, "normalStrength": 0.5, "grassHeight": 0.3, "grassDensity": 0.7, "grassWidth": 0.014, "grassColor": [0.45, 0.52, 0.24], **NOISE},
     "soil": {"baseColor": [0.42, 0.32, 0.21, 1], "roughness": 0.95, "uvScale": 0.35, "normalStrength": 0.7, **NOISE},
     "rock": {"baseColor": [0.45, 0.43, 0.4, 1], "roughness": 0.85, "uvScale": 0.16, "normalStrength": 1.2, **NOISE},
     "floor": {"baseColor": [0.55, 0.56, 0.6, 1], "roughness": 0.6, "albedoMap": "builtin:grid", "worldUv": True, "uvScale": 0.5},

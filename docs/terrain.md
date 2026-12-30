@@ -19,6 +19,14 @@ Drag with the left mouse button in the viewport while the panel is open.
 
 Paint by height and slope covers steep ground with layer 3 and high ground with layer 4. Each layer is an ordinary material.
 
+## Grass
+
+Any material can grow grass: give it a Grass Height above zero, and set the density, the width of a blade and the color of the tips. It grows wherever a terrain is painted with that material, so the Paint brush is also the brush for grass. Wind speed and direction are part of the scene settings. Characters and agents push the blades near them aside.
+
+Nothing is stored per blade. Every frame the GPU places the blades around the camera from the heights and the painted weights, leaves out what is outside the view or hidden, and draws the rest. Far places have fewer but wider blades and end in the color of the ground, so there is no visible edge. The distance and the density for all grass are in the Diagnostics panel.
+
+A 1080p view filled with grass costs about 0.3 ms on a Radeon RX 6600. Grass receives shadows but does not cast them.
+
 ## What it costs
 
 The ground is split into chunks of 64 by 64 cells. Each has five detail levels and goes through the same culling on the GPU as any other mesh. Chunks share one set of indices. Only the layers present at a pixel are read.

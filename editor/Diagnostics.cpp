@@ -315,6 +315,13 @@ void Editor::drawRenderSettings() {
     ImGui::Checkbox("Ambient occlusion", &r.ambientOcclusion);
     ImGui::Checkbox("Bloom", &r.bloom);
     ImGui::Checkbox("Fog", &r.fog);
+    ImGui::Checkbox("Grass", &r.grass);
+    if (r.grass) {
+        ImGui::SetNextItemWidth(150);
+        ImGui::SliderFloat("Grass distance", &r.grassDistance, 10, 200, "%.0f m");
+        ImGui::SetNextItemWidth(150);
+        ImGui::SliderFloat("Grass density", &r.grassDensity, 0.05f, 1, "%.2f");
+    }
     ImGui::Checkbox("Bounce light", &r.bounceLight);
     ImGui::Checkbox("Screen reflections", &r.reflections);
     ImGui::Checkbox("Antialiasing", &r.antialiasing);

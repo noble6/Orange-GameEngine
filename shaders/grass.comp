@@ -1,0 +1,107 @@
+#version 460
+#include "common.glsl"
+#include "grass.glsl"
+// Places blades of grass around the camera. Each workgroup handles 64 places of one tile. The places of a tile
+// follow a sequence that covers it evenly at any length, so far tiles simply stop early and use wider blades.
+layout(local_size_x = 64) in;
+
+layout(set = 0, binding = 9, std430) buffer Stats {
+    uint drawnEarly, drawnLate, frustumCulled, occluded, shadowInstances, triangles, shadowTriangles, lightRefs;
+} stats;
+layout(set = 0, binding = 19, std430) readonly buffer Ground { uint ground[]; };  // Height, weights, in turn.
+layout(set = 0, binding = 20, std430) writeonly buffer Blades { Blade blades[]; };
+layout(set = 0, binding = 21, std430) buffer GrassArgs { uint grassArgs[]; };     // vertices, instances, first vertex, first instance
+layout(set = 1, binding = 0) uniform sampler2D hizMap;
+
+uint hash(uvec3 v) {
+    v = v * 1664525u + 1013904223u;
+    v.x += v.y * v.z;
+    v.y += v.z * v.x;
+    v.z += v.x * v.y;
+    v ^= v >> 16u;
+    v.x += v.y * v.z;
+    v.y += v.z * v.x;
+    return v.x ^ v.y;
+}
+float unit(uint h) { return float(h >> 8) / 16777216.0; }
+
+float pointHeight(ivec2 p) { return uintBitsToFloat(ground[uint(p.y * int(form.x) + p.x) * 2]); }
+
+bool hidden(vec3 root, float height) {
+    if (g.hiz.w <= 0) return false;
+    vec4 clip = g.viewProj * vec4(root + vec3(0, height, 0), 1);
+    vec2 uv = clip.xy / clip.w * vec2(0.5, -0.5) + 0.5;
+    if (any(lessThan(uv, vec2(0))) || any(greaterThan(uv, vec2(1)))) return false;
+    ivec2 size = textureSize(hizMap, 2);
+    return clip.z / clip.w < texelFetch(hizMap, clamp(ivec2(uv * size), ivec2(0), size - 1), 2).r;
+}
+
+void main() {
+    if (pc.mode == 1) {  // Afterwards, for the statistics.
+        if (gl_LocalInvocationIndex == 0) atomicAdd(stats.triangles, grassArgs[1] * 7 + grassArgs[5] * 3 + grassArgs[9]);
+        return;
+    }
+    uvec4 job = jobs[gl_WorkGroupID.x];
+    ivec2 tile = ivec2(job.xy);
+    uint index = job.z * 64 + gl_LocalInvocationIndex;
+    uint tileHash = hash(uvec3(job.xy, 7));
+    vec2 inTile = fract(vec2(0.7548776662, 0.5698402910) * float(index + 1) + vec2(unit(tileHash), unit(hash(uvec3(job.xy, 11)))));
+    vec2 world = (vec2(tile) + inTile) * GRASS_TILE;
+    vec2 at = (world - map.xy) * map.zw;
+    float last = form.x - 1;
+    if (at.x < 0 || at.y < 0 || at.x >= last || at.y >= last) return;
+    ivec2 cell = ivec2(at);
+    vec2 f = at - vec2(cell);
+    float a = pointHeight(cell), b = pointHeight(cell + ivec2(1, 0)), c = pointHeight(cell + ivec2(0, 1)), d = pointHeight(cell + ivec2(1, 1));
+    // The same two triangles that are drawn.
+    float hx = f.y >= f.x ? d - c : b - a;
+    float hz = f.y >= f.x ? c - a : d - b;
+    float h = a + hx * f.x + hz * f.y;
+    vec3 root = vec3(world.x, form.y + h * form.z, world.y);
+    float dist = length(root - g.eye.xyz);
+    if (dist > form.w) return;
+
+    uint seed = hash(uvec3(job.xy * 1024u + index, 3));
+    float r0 = unit(seed), r1 = unit(hash(uvec3(seed, 1, 5))), r2 = unit(hash(uvec3(seed, 2, 5))), r3 = unit(hash(uvec3(seed, 3, 5)));
+    // One of the layers at this place, by how much of each there is.
+    uint w = ground[uint((cell.y + (f.y > r1 ? 1 : 0)) * int(form.x) + cell.x + (f.x > r2 ? 1 : 0)) * 2 + 1];
+    vec4 weights = unpackUnorm4x8(w);
+    int layer = 0;
+    float pick = r3;
+    for (layer = 0; layer < 3 && pick >= weights[layer]; ++layer) pick -= weights[layer];
+    vec4 shape = layers[layer].shape;
+    if (shape.x <= 0 || weights[layer] < 0.25) return;
+
+    // Thinner with distance. The last places before the limit shrink, so none ever pops up.
+    float keep = clamp(pow(8.0 / max(dist, 8.0), 1.3), 0.03, 1.0);
+    float limit = 64.0 * GRASS_BLOCKS * shape.y * keep;
+    float size = clamp((limit - float(index)) / (limit * 0.25), 0, 1) * clamp((form.w - dist) / (form.w * 0.25), 0, 1);
+    if (size <= 0.05) return;
+    // Clumps: neighbours grow alike and lean alike.
+    vec2 clump = floor(world * 0.9 + 0.35 * vec2(sin(world.y * 2.3), cos(world.x * 2.1)));
+    uint clumpHash = hash(uvec3(ivec2(clump) + 100000, 13));
+    float height = shape.x * size * mix(0.55, 1.15, r0) * mix(0.7, 1.15, unit(clumpHash));
+    vec3 middle = root + vec3(0, height * 0.5, 0);
+    for (int p = 0; p < 5; ++p) if (dot(g.frustum[p], vec4(middle, 1)) < -height) return;
+    if (hidden(root, height)) return;
+
+    float width = shape.z * mix(0.7, 1.3, r1) * pow(keep, -0.6) * min(size * 2, 1.0);
+    float turn = mix(r2 * 6.2831853, unit(hash(uvec3(clumpHash, 5, 9))) * 6.2831853, 0.45);
+    vec3 n = normalize(vec3(-hx * form.z * map.z, 1, -hz * form.z * map.w));
+
+    uint level = dist < 10 ? 0 : (dist < 32 ? 1 : 2);
+    uint capacity = (level == 2 ? uint(blades.length()) : grassArgs[level * 4 + 7]) - grassArgs[level * 4 + 3];
+    uint slot = atomicAdd(grassArgs[level * 4 + 1], 1);
+    if (slot >= capacity) {
+        atomicAdd(grassArgs[level * 4 + 1], -1);
+        return;
+    }
+    Blade blade;
+    blade.root = root - vec3(0, 0.02, 0);
+    blade.size = packHalf2x16(vec2(height, width));
+    blade.lean = packHalf2x16(vec2(turn, mix(0.15, 0.8, r3 * 0.6 + 0.4 * unit(clumpHash))));
+    blade.normal = packHalf2x16(n.xz);
+    blade.material = uint(shape.w);
+    blade.tint = mix(0.75, 1.2, r1 * 0.5 + 0.5 * unit(hash(uvec3(clumpHash, 1, 2))));
+    blades[grassArgs[level * 4 + 3] + slot] = blade;
+}
