@@ -155,6 +155,7 @@ public:
     // Reloads materials and textures whose files changed on disk. Returns true if anything did.
     bool pollChanges();
 
+    static bool generateFoliage(const std::string& name, MeshAsset& mesh);
     static const std::vector<const char*>& builtinMeshes();
     static const std::vector<const char*>& builtinTextures();
 

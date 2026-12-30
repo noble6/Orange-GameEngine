@@ -768,6 +768,104 @@ void testTerrain() {
     for (std::size_t l = 1; l < chunk.lods.size(); ++l) CHECK(chunk.lods[l].error >= chunk.lods[l - 1].error && chunk.lods[l].indexCount < chunk.lods[l - 1].indexCount / 2);
 }
 
+void testScatter() {
+    const TempFolder folder("scatter");
+    folder.write("post.prefab", R"({"version":1,"entities":[
+        {"id":"1","name":"Post","components":{"Transform":{"position":[9,9,9]},"Collider":{"shape":"Box","size":[0.2,2,0.2],"offset":[0,1,0]}}},
+        {"id":"2","parent":"1","name":"Top","components":{"Transform":{"position":[0,2,0],"scale":[2,1,1]},"MeshRenderer":{"mesh":"builtin:sphere"}}}]})");
+    World w;
+    w.assets.setRoot(folder.path);
+    const Entity area = w.scene.create("Posts");
+    w.scene.transform(area).position = Vec3{10, 1, 0};
+    w.scene.transform(area).rotation = fromEuler(Vec3{0, 30, 0});
+    w.scene.transform(area).scale = Vec3{2, 2, 2};
+    Scatter& r = w.scene.add<Scatter>(area);
+    r.thing = "post.prefab";
+    r.radius = 30;
+    r.spacing = 3;
+    r.clumps = 0;
+    r.sink = 0;
+    r.minScale = r.maxScale = 1.5f;
+    w.scene.updateTransforms();
+    const Json saved = w.scene.save();
+    w.startPlay();
+    w.tick();
+    const auto posts = [&] {
+        std::vector<Vec3> out;
+        for (const Entity e : w.scene.pool<Collider>().entities()) out.push_back(translationOf(w.scene.transform(e).world));
+        std::sort(out.begin(), out.end(), [](const Vec3& a, const Vec3& b) { return a.x != b.x ? a.x < b.x : a.z < b.z; });
+        return out;
+    };
+    const std::vector<Vec3> first = posts();
+    CHECK(first.size() == w.scatters.planted(area) && first.size() > 120 && first.size() < 260);  // 60% of about 314 places.
+    CHECK(w.scene.pool<MeshRenderer>().size() == first.size() && w.scene.save() == saved);
+    for (const Vec3& p : first) CHECK(near(p.y, 1, 0.001f) && std::hypot(p.x - 10, p.z) < 30.01f);
+    // The parts keep their place in the prefab, whatever the entity of the area does.
+    for (const Entity e : w.scene.pool<MeshRenderer>().entities()) {
+        const Mat4& m = w.scene.transform(e).world;
+        CHECK(near(m.m[3][1], 1 + 2 * 1.5f, 0.001f) && near(length(Vec3{m.m[0][0], m.m[0][1], m.m[0][2]}), 3, 0.001f) && near(m.m[1][1], 1.5f, 0.001f));
+    }
+    RayHit hit;
+    CHECK(w.physics.raycast(first[40] + Vec3{0, 20, 0}, Vec3{0, -1, 0}, 40, hit) && near(hit.point.y, 1 + 2 * 1.5f, 0.01f));
+    // Moving the area keeps the ones that are still inside. It waits until the movement ends.
+    w.scene.transform(area).position.x = 20;
+    w.scene.markDirty(area);
+    w.scene.updateTransforms();
+    for (int i = 0; i < 20; ++i) w.tick();
+    int kept = 0;
+    int inside = 0;
+    const std::vector<Vec3> second = posts();
+    for (const Vec3& p : first) {
+        if (std::hypot(p.x - 20, p.z) > 29.9f) continue;
+        ++inside;
+        kept += std::any_of(second.begin(), second.end(), [&](const Vec3& q) { return length(p - q) < 0.01f; });
+    }
+    CHECK(inside > 60 && kept == inside);
+    // Without its colliders, then without the component.
+    w.scene.get<Scatter>(area)->solid = false;
+    for (int i = 0; i < 20; ++i) w.tick();
+    CHECK(w.scene.pool<Collider>().size() == 0 && w.scene.pool<MeshRenderer>().size() == second.size());
+    w.scene.remove<Scatter>(area);
+    w.tick();
+    CHECK(w.scene.pool<MeshRenderer>().size() == 0 && w.scene.transform(area).children.empty());
+
+    // On a terrain: only on its layer, and not where it is steep.
+    TerrainAsset hills;
+    hills.create(128, 1);
+    TerrainRecipe recipe;
+    recipe.height = 40;
+    recipe.feature = 50;
+    generateTerrain(hills, recipe);
+    autoPaint(hills, 30, 1000);
+    CHECK(hills.write(folder.path / "hills.terrain"));
+    const Entity land = w.scene.create("Land");
+    w.scene.add<Terrain>(land).file = "hills.terrain";
+    Scatter& rocks = w.scene.add<Scatter>(area);
+    rocks.thing = "builtin:rock";
+    rocks.radius = 200;
+    rocks.spacing = 2;
+    rocks.layer = Scatter::Rock;
+    rocks.maxSlope = 45;
+    rocks.followGround = 1;
+    w.tick();
+    CHECK(w.scatters.planted(area) > 20);
+    for (const Entity e : w.scene.transform(area).children) {
+        const Mat4& m = w.scene.transform(e).world;
+        Vec3 at;
+        Vec3 n;
+        int layer = 0;
+        CHECK(TerrainSystem::ground(w.scene, w.assets, m.m[3][0], m.m[3][2], at, n, &layer));
+        const Vec3 up = normalizedOrZero(Vec3{m.m[1][0], m.m[1][1], m.m[1][2]});
+        CHECK(layer == 2 && n.y > 0.7f && std::fabs(at.y - m.m[3][1]) < 0.1f && dot(up, n) > 0.99f);
+    }
+    // Every detail level of the plants is there and coarser than the one before.
+    for (const char* name : {"builtin:crown", "builtin:pine"}) {
+        const MeshAsset& m = w.assets.meshes()[static_cast<std::size_t>(w.assets.mesh(name))];
+        CHECK(m.lods.size() == kMaxLods);
+        for (std::size_t l = 1; l < m.lods.size(); ++l) CHECK(m.lods[l].error > m.lods[l - 1].error && m.lods[l].indexCount < m.lods[l - 1].indexCount * 3 / 5 + 1200);
+    }
+}
+
 // The graph of the third person template: states, mixes, layers, triggers and changes of mind.
 void testAnimationGraph() {
     World w;
@@ -1122,7 +1220,7 @@ void testNavigation() {
     }
 }
 
-const std::pair<const char*, void (*)()> kTests[] = {{"scene", testScene}, {"prefabs", testPrefabs}, {"serialization", testSerialization}, {"physics", testPhysics}, {"characters", testCharacters}, {"mesh_colliders", testMeshColliders}, {"animation", testAnimation}, {"animation_graph", testAnimationGraph}, {"terrain", testTerrain}, {"navigation", testNavigation}, {"joints", testJoints}, {"scripts", testScripts}, {"script_kit", testScriptKit}, {"assets", testAssets}, {"textures", testTextures},
+const std::pair<const char*, void (*)()> kTests[] = {{"scene", testScene}, {"prefabs", testPrefabs}, {"serialization", testSerialization}, {"physics", testPhysics}, {"characters", testCharacters}, {"mesh_colliders", testMeshColliders}, {"animation", testAnimation}, {"animation_graph", testAnimationGraph}, {"terrain", testTerrain}, {"scatter", testScatter}, {"navigation", testNavigation}, {"joints", testJoints}, {"scripts", testScripts}, {"script_kit", testScriptKit}, {"assets", testAssets}, {"textures", testTextures},
                                                      {"render_graph", testRenderGraph}, {"audit", testAudit}, {"determinism", testDeterminism}, {"frame_rate", testFrameRate}};
 
 }  // namespace

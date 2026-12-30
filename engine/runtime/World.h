@@ -12,6 +12,7 @@
 #include "engine/runtime/Input.h"
 #include "engine/runtime/SaveData.h"
 #include "engine/nav/Navigation.h"
+#include "engine/terrain/ScatterSystem.h"
 #include "engine/terrain/TerrainSystem.h"
 #include "engine/scene/Scene.h"
 #include "engine/script/ScriptEngine.h"
@@ -60,6 +61,7 @@ public:
         prefabs_.clear();
         sources_.clear();
         sourceTimes_.clear();
+        scatters.replant();
     }
 
     Scene scene;
@@ -69,6 +71,7 @@ public:
     ParticleSystem particles;
     AnimationSystem animation;
     TerrainSystem terrains;
+    ScatterSystem scatters;
     NavSystem navigation;
     Input input;
     ScriptEngine scripts;

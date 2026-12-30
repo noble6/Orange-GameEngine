@@ -175,6 +175,7 @@ private:
     void drawTerrain();
     TerrainAsset* editedTerrain(Entity* entity);
     Entity createTerrain(int cells, float cell, const TerrainRecipe* recipe);
+    Entity createScatter(const std::string& what);  // Trees, Pines, Bushes or Rocks.
     void beginStroke(TerrainAsset& t);
     void endStroke(TerrainAsset& t, const std::string& label);
     void applyTerrain(const Change& change, bool forward);

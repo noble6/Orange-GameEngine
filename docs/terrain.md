@@ -23,9 +23,27 @@ Paint by height and slope covers steep ground with layer 3 and high ground with 
 
 Any material can grow grass: give it a Grass Height above zero, and set the density, the width of a blade and the color of the tips. It grows wherever a terrain is painted with that material, so the Paint brush is also the brush for grass. Wind speed and direction are part of the scene settings. Characters and agents push the blades near them aside.
 
-Nothing is stored per blade. Every frame the GPU places the blades around the camera from the heights and the painted weights, leaves out what is outside the view or hidden, and draws the rest. Far places have fewer but wider blades and end in the color of the ground, so there is no visible edge. The distance and the density for all grass are in the Diagnostics panel.
+Nothing is stored per blade. Every frame the GPU places the blades around the camera from the heights and the painted weights, leaves out what is outside the view or hidden, and draws the rest. Far places have fewer but wider blades and end in the color of the ground, so there is no visible edge. The distance and the density for all grass are in the Render Settings panel.
 
 A 1080p view filled with grass costs about 0.3 ms on a Radeon RX 6600. Grass receives shadows but does not cast them.
+
+## Trees, bushes and rocks
+
+Create, Scattered trees (or pines, bushes, rocks) plants a whole area. The Scatter component holds the recipe:
+
+| Field | Meaning |
+| --- | --- |
+| Thing | A prefab, a model or a mesh |
+| Radius, Spacing, Coverage | How large the area is, how far apart the places are, and how many of them are used |
+| Clearing | Nothing grows this close to the middle |
+| Clumps | 0 spreads evenly, 1 leaves clearings |
+| Layer, Max Slope | Only on ground painted with this layer, and not where it is steeper |
+| Min Scale, Max Scale, Follow Ground, Sink | Variation, leaning with the slope, and how deep it stands |
+| Solid | Use the colliders of the thing. Navigation walks around them |
+
+Only the recipe is saved. The same recipe gives the same forest every time, on every computer. Moving the area keeps what is still inside where it is, and sculpting or painting below replants it when the stroke ends. Without a terrain everything stands at the height of the entity.
+
+The trees are prefabs made of built-in meshes (`builtin:trunk`, `builtin:crown`, `builtin:pine`) and two materials in your project, so change them or put your own model there. Their leaves are separate triangles. Each detail level has half as many leaves, each of them larger, so a crown stays closed at any distance.
 
 ## What it costs
 

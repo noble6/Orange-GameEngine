@@ -188,7 +188,8 @@ void AssetLibrary::setRoot(const fs::path& root) {
 
 const std::vector<const char*>& AssetLibrary::builtinMeshes() {
     static const std::vector<const char*> names{"builtin:cube",     "builtin:sphere", "builtin:capsule", "builtin:cylinder",
-                                                "builtin:cone",     "builtin:plane",  "builtin:torus",   "builtin:rock"};
+                                                "builtin:cone",     "builtin:plane",  "builtin:torus",   "builtin:rock",
+                                                "builtin:trunk",    "builtin:crown",  "builtin:pine"};
     return names;
 }
 
@@ -414,6 +415,7 @@ int AssetLibrary::mesh(const std::string& name) {
         terrain(name.substr(0, end + 8));
         if (const auto it = meshIds_.find(name); it != meshIds_.end()) return it->second;
     }
+    if (MeshAsset plant; generateFoliage(name, plant)) return addMesh(std::move(plant));
     std::vector<SourceVertex> v;
     std::vector<std::uint32_t> idx;
     if (generatePrimitive(name, v, idx)) return addMesh(buildMesh(name, std::move(v), std::move(idx)));

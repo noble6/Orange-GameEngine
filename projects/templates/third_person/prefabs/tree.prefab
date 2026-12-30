@@ -1,0 +1,97 @@
+{
+ "version": 1,
+ "entities": [
+  {
+   "id": "b6ae4b1d3423bf15",
+   "name": "Tree",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    "Collider": {
+     "shape": "Capsule",
+     "radius": 0.3,
+     "height": 3,
+     "offset": [
+      0,
+      1.5,
+      0
+     ]
+    }
+   }
+  },
+  {
+   "id": "7b24b13f17bac195",
+   "name": "Trunk",
+   "parent": "b6ae4b1d3423bf15",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      0.9,
+      3.4,
+      0.9
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:trunk",
+     "material": "materials/bark.mat"
+    }
+   }
+  },
+  {
+   "id": "93194fb9a8d3ae7d",
+   "name": "Crown",
+   "parent": "b6ae4b1d3423bf15",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      4.4,
+      0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      5,
+      4.2,
+      5
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:crown",
+     "material": "materials/leaves.mat"
+    }
+   }
+  }
+ ]
+}

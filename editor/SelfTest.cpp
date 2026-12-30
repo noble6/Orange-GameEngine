@@ -235,6 +235,37 @@ int Editor::selfTest() {
             float distance = 0;
             check(pick(Vec3{5, 200, 5}, Vec3{0, -1, 0}, &distance) == s.findUuid(landId) && std::fabs(200 - distance - t->height(5, 5)) < 0.01f, "click on a terrain");
             check(saveScene("scenes/land.scene") && dirtyTerrains_.empty(), "save a terrain");
+            // Trees stand on the ground, follow it when it changes, and only the recipe is saved.
+            const Entity trees = createScatter("Trees");
+            s.transform(trees).position = Vec3{};
+            s.get<Scatter>(trees)->layer = Scatter::Any;
+            s.get<Scatter>(trees)->maxSlope = 90;
+            s.get<Scatter>(trees)->clumps = 0;
+            s.markDirty(trees);
+            frames(20);
+            const std::size_t planted = world_.scatters.planted(trees);
+            check(planted > 50 && s.transform(trees).children.size() == planted * 3, "scatter trees");
+            const auto floating = [&] {
+                int wrong = 0;
+                for (const Entity c : s.transform(trees).children) {
+                    const Collider* stem = s.get<Collider>(c);
+                    if (stem == nullptr) continue;
+                    const Mat4& m = s.transform(c).world;
+                    wrong += std::fabs(m.m[3][1] - t->height(m.m[3][0], m.m[3][2])) > 0.2f;
+                }
+                return wrong;
+            };
+            check(floating() == 0, "trees stand on the ground");
+            beginStroke(*t);
+            for (int i = 0; i < 10; ++i) brushAt(*t, s.findUuid(landId), Vec3{5, 0, 5}, TerrainBrush::Raise, 0.05f);
+            endStroke(*t, "Sculpt");
+            check(floating() > 0, "sculpting moves the ground");
+            frames(20);
+            check(floating() == 0, "trees follow the ground");
+            check(s.save().dump().find("builtin:crown") == std::string::npos, "only the recipe is saved");
+            undo();
+            undo();
+            frames(20);
             beginStroke(*t);
             brushAt(*t, s.findUuid(landId), Vec3{5, 0, 5}, TerrainBrush::Lower, 0.05f);
             endStroke(*t, "Sculpt");

@@ -19,6 +19,7 @@ enum class FieldKind {
     ScriptFile,
     AnimationGraph,
     TerrainFile,
+    Thing,  // A prefab, a model or a mesh.
     Sound,
     Rig,
     Clip,

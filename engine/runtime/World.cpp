@@ -199,6 +199,7 @@ void World::tick() {
     }
     interpolated_.clear();
     terrains.sync(scene, assets);
+    scatters.sync(scene, assets);
     const std::size_t firstMoved = scene.moved().size();
 
     ui.clear();
@@ -262,6 +263,7 @@ void World::changeScene() {
 void World::frame(float dt) {
     if (!playing_) {
         terrains.sync(scene, assets);
+        scatters.sync(scene, assets);
         animation.advance(scene, assets, std::min(dt, 0.05f));
         scene.updateTransforms();
         particles.update(scene, std::min(dt, 0.05f));

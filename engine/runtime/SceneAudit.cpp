@@ -71,6 +71,13 @@ SceneAudit auditScene(Scene& scene, AssetLibrary& assets) {
             if (!m->empty()) require("material", *m, e);
         }
     }
+    for (std::size_t i = 0; i < scene.pool<Scatter>().size(); ++i) {
+        const Scatter& s = scene.pool<Scatter>().data()[i];
+        const Entity e = scene.pool<Scatter>().entities()[i];
+        if (s.thing.empty()) add(Finding::Warning, "empty-scatter", scene.info(e).name + " plants nothing", "Pick a prefab, a model or a mesh as its Thing.").entities = {e};
+        else require("thing to plant", s.thing, e);
+        if (!s.material.empty()) require("material", s.material, e);
+    }
     for (auto& [key, users] : lost) {
         Finding& f = add(Finding::Error, "missing-file", "Missing " + key.first + ": " + key.second, "Used by " + number(static_cast<double>(users.size())) + " entities. Restore the file or pick another one.");
         f.entities = std::move(users);
@@ -84,6 +91,8 @@ SceneAudit auditScene(Scene& scene, AssetLibrary& assets) {
     }
 
     // Geometry.
+    // What terrain and scatter make themselves is reported as theirs.
+    const auto owner = [&](Entity e) { return scene.info(e).transient ? scene.transform(e).parent : e; };
     std::map<std::string, MeshCost> meshes;
     std::vector<Entity> tiny;
     for (std::size_t i = 0; i < renderers.size(); ++i) {
@@ -92,7 +101,7 @@ SceneAudit auditScene(Scene& scene, AssetLibrary& assets) {
         if (missing(assets, r.mesh)) continue;
         MeshCost& c = meshes[r.mesh];
         ++c.instances;
-        c.entities.push_back(e);
+        c.entities.push_back(owner(e));
         const MeshAsset& m = assets.meshes()[static_cast<std::size_t>(assets.mesh(r.mesh))];
         if (c.instances == 1) {
             c.mesh = r.mesh;
@@ -104,7 +113,7 @@ SceneAudit auditScene(Scene& scene, AssetLibrary& assets) {
         if (!r.castShadows || !r.visible) continue;
         const Mat4& w = scene.transform(e).world;
         const float scale = largest(Vec3{length(Vec3{w.m[0][0], w.m[0][1], w.m[0][2]}), length(Vec3{w.m[1][0], w.m[1][1], w.m[1][2]}), length(Vec3{w.m[2][0], w.m[2][1], w.m[2][2]})});
-        if (m.radius * scale < 0.12f) tiny.push_back(e);
+        if (m.radius * scale < 0.12f && !scene.info(e).transient) tiny.push_back(e);
     }
     for (auto& [name, c] : meshes) {
         if (c.lods <= 1 && c.triangles > 4000 && c.instances >= 4) {

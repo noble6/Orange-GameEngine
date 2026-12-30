@@ -184,7 +184,8 @@ Entity Editor::pick(const Vec3& origin, const Vec3& direction, float* distance) 
     for (std::size_t i = 0; i < pool.size(); ++i) {
         const Entity e = pool.entities()[i];
         const MeshRenderer& r = pool.data()[i];
-        if (!r.visible || s.info(e).transient) continue;
+        const bool planted = s.info(e).transient;  // A tree of a Scatter selects the Scatter.
+        if (!r.visible || (planted && s.get<Scatter>(s.transform(e).parent) == nullptr)) continue;
         const Mat4& world = s.transform(e).display;
         const MeshAsset& mesh = world_.assets.meshes()[static_cast<std::size_t>(world_.assets.mesh(r.mesh))];
         const float scale = std::max({length(transformDirection(world, Vec3{1, 0, 0})), length(transformDirection(world, Vec3{0, 1, 0})), length(transformDirection(world, Vec3{0, 0, 1}))});
@@ -198,7 +199,7 @@ Entity Editor::pick(const Vec3& origin, const Vec3& direction, float* distance) 
         float d = nearest;
         if (AssetLibrary::rayMesh(mesh, transformPoint(inv, origin), transformDirection(inv, direction), d) && d < nearest) {
             nearest = d;
-            best = e;
+            best = planted ? s.transform(e).parent : e;
         }
     }
     for (std::size_t i = 0; i < s.pool<Terrain>().size(); ++i) {
@@ -473,6 +474,19 @@ void Editor::buildLines() {
             Mat4 box;
             for (int i = 0; i < 3; ++i) box.m[3][i] = (&p.x)[i];
             lines_.box(box, n->size * -0.5f, n->size * 0.5f, IM_COL32(90, 200, 255, 200));
+        }
+        if (const Scatter* c = s.get<Scatter>(e)) {
+            // The edge of the area, laid over the ground.
+            Vec3 last;
+            for (int i = 0; i <= 96; ++i) {
+                const float a = static_cast<float>(i) / 96 * 6.2831853f;
+                Vec3 at = p + Vec3{std::cos(a), 0, std::sin(a)} * c->radius;
+                Vec3 ground;
+                Vec3 normal;
+                if (TerrainSystem::ground(s, world_.assets, at.x, at.z, ground, normal)) at.y = ground.y + 0.1f;
+                if (i > 0) lines_.line(last, at, IM_COL32(120, 210, 110, 220));
+                last = at;
+            }
         }
         if (const ParticleEmitter* pe = s.get<ParticleEmitter>(e)) {
             lines_.circle(p, right, forward, std::max(pe->radius, 0.05f), IM_COL32(255, 170, 90, 220));

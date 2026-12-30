@@ -20,6 +20,9 @@ MATERIALS = {
     "ground": {"baseColor": [0.4, 0.47, 0.3, 1], "roughness": 0.95, "uvScale": 0.25, "normalStrength": 0.5, "grassHeight": 0.3, "grassDensity": 0.7, "grassWidth": 0.014, "grassColor": [0.45, 0.52, 0.24], **NOISE},
     "soil": {"baseColor": [0.42, 0.32, 0.21, 1], "roughness": 0.95, "uvScale": 0.35, "normalStrength": 0.7, **NOISE},
     "rock": {"baseColor": [0.45, 0.43, 0.4, 1], "roughness": 0.85, "uvScale": 0.16, "normalStrength": 1.2, **NOISE},
+    "bark": {"baseColor": [0.36, 0.27, 0.2, 1], "roughness": 0.95, "uvScale": 1, "normalStrength": 1.4, "albedoMap": "builtin:noise", "normalMap": "builtin:bumps"},
+    "leaves": {"baseColor": [0.36, 0.46, 0.16, 1], "roughness": 0.75, "uvScale": 0.7, "albedoMap": "builtin:noise"},
+    "needles": {"baseColor": [0.17, 0.29, 0.17, 1], "roughness": 0.8, "uvScale": 0.7, "albedoMap": "builtin:noise"},
     "floor": {"baseColor": [0.55, 0.56, 0.6, 1], "roughness": 0.6, "albedoMap": "builtin:grid", "worldUv": True, "uvScale": 0.5},
     "wall": {"baseColor": [0.74, 0.73, 0.7, 1], "roughness": 0.85, "uvScale": 0.3, "normalStrength": 0.35, **NOISE},
     "block": {"baseColor": [0.3, 0.42, 0.62, 1], "roughness": 0.6, "uvScale": 0.4, "normalStrength": 0.2, **NOISE},
@@ -119,8 +122,23 @@ def terrain(path, cells, cell, height):
     target.write_bytes(b"OTR1" + struct.pack("<if", cells, cell) + struct.pack(f"<{len(h)}f", *h) + struct.pack(f"<{len(weights)}I", *weights))
 
 
+def plants():
+    """The same trees as Create, Scattered trees makes in the editor."""
+    def part(p, name, y, size, shape, material, top):
+        p.add(name, (0, y, 0), scale=size, parent=top, MeshRenderer={"mesh": f"builtin:{shape}", "material": mat(material)})
+    stem = {"shape": "Capsule", "radius": 0.3, "height": 3, "offset": [0, 1.5, 0]}
+    for seed, (name, parts) in enumerate((("tree", (("Trunk", 0, (0.9, 3.4, 0.9), "trunk", "bark"), ("Crown", 4.4, (5, 4.2, 5), "crown", "leaves"))),
+                                          ("pine", (("Trunk", 0, (0.7, 5, 0.7), "trunk", "bark"), ("Needles", 0.4, (8.5, 8.5, 8.5), "pine", "needles"))),
+                                          ("bush", (("Leaves", 0.4, (1.7, 1.3, 1.7), "crown", "leaves"),)))):
+        p = Scene(90 + seed)
+        top = p.add(name.capitalize(), **({"Collider": stem} if name != "bush" else {}))
+        for x in parts:
+            part(p, *x, top)
+        p.save(f"prefabs/{name}.prefab", prefab=True)
+
+
 def third_person():
-    begin("third_person", "Third Person", "Animated character with an orbit camera on rolling hills.", ("ground", "soil", "rock", "wall", "block", "accent", "crate"),
+    begin("third_person", "Third Person", "Animated character with an orbit camera on rolling hills.", ("ground", "soil", "rock", "wall", "block", "accent", "crate", "bark", "leaves", "needles"),
           {"third_person": "player", "platform": "platform"})
 
     def height(x, z):
@@ -146,12 +164,11 @@ def third_person():
     crates = s.group("Crates")
     for i, (x, y, z) in enumerate(((10, .4, 4), (10.9, .4, 4.2), (10.4, 1.2, 4.1), (11.6, .4, 5.4), (-11, .4, 5), (-11.2, 1.2, 5))):
         s.block("Crate", (x, y, z), (.8, .8, .8), mat("crate"), crates, (0, i * 13, 0), body={"mass": 14})
-    rocks = s.group("Rocks")
-    r = random.Random(4)
-    for _ in range(70):
-        a, d = r.random() * math.tau, 20 + 28 * r.random() ** 0.7
-        x, z, k = math.cos(a) * d, math.sin(a) * d, 0.5 + 2.2 * r.random() ** 3
-        s.add("Rock", (x, height(x, z) + k * 0.15, z), (r.random() * 40, r.random() * 360, 0), (k, k * 0.8, k), rocks, MeshRenderer={"mesh": "builtin:rock", "material": mat("wall")}, Collider=MESH)
+    plants()
+    s.add("Trees", (0, 0, 0), Scatter={"thing": "prefabs/tree.prefab", "radius": 62, "clearing": 24, "spacing": 6, "coverage": 0.4, "clumps": 0.7, "layer": "Ground", "maxSlope": 24})
+    s.add("Pines", (0, 0, 0), Scatter={"thing": "prefabs/pine.prefab", "radius": 88, "clearing": 40, "spacing": 5.5, "coverage": 0.45, "clumps": 0.6, "maxSlope": 40, "seed": 3})
+    s.add("Bushes", (0, 0, 0), Scatter={"thing": "prefabs/bush.prefab", "radius": 60, "clearing": 17, "spacing": 4, "coverage": 0.25, "clumps": 0.8, "layer": "Ground", "seed": 5})
+    s.add("Rocks", (0, 0, 0), Scatter={"thing": "builtin:rock", "material": mat("rock"), "radius": 60, "clearing": 19, "spacing": 6, "coverage": 0.2, "clumps": 0.3, "minScale": 0.4, "maxScale": 2.2, "followGround": 1, "sink": 0.1, "maxSlope": 60, "seed": 7})
     s.save("scenes/main.scene")
 
 

@@ -88,6 +88,71 @@ Entity Editor::createTerrain(int cells, float cell, const TerrainRecipe* recipe)
     });
 }
 
+// Plants are ordinary prefabs and materials of the project, made on first use and free to be changed.
+Entity Editor::createScatter(const std::string& what) {
+    std::error_code ec;
+    fs::create_directories(project_.root / "prefabs", ec);
+    fs::create_directories(project_.root / "materials", ec);
+    const auto material = [&](const char* name, const Vec3& color, float roughness, float scale, float bumps) {
+        const std::string file = std::string("materials/") + name + ".mat";
+        if (fs::exists(project_.root / file, ec)) return file;
+        Json j{{"baseColor", {color.x, color.y, color.z, 1}}, {"roughness", roughness}, {"uvScale", scale}, {"albedoMap", "builtin:noise"}};
+        if (bumps > 0) {
+            j["normalMap"] = "builtin:bumps";
+            j["normalStrength"] = bumps;
+        }
+        std::ofstream(project_.root / file) << j.dump(1) << '\n';
+        return file;
+    };
+    const auto prefab = [&](const char* name, const char* label, const Json& collider, const std::vector<Json>& parts) {
+        const std::string file = std::string("prefabs/") + name + ".prefab";
+        if (fs::exists(project_.root / file, ec)) return file;
+        Json entities = Json::array();
+        const std::string top = uuidToString(world_.scene.newUuid());
+        entities.push_back({{"id", top}, {"name", label}, {"components", {{"Transform", Json::object()}}}});
+        if (!collider.is_null()) entities[0]["components"]["Collider"] = collider;
+        for (Json part : parts) {
+            part["id"] = uuidToString(world_.scene.newUuid());
+            part["parent"] = top;
+            entities.push_back(std::move(part));
+        }
+        std::ofstream(project_.root / file) << Json{{"version", 1}, {"entities", entities}}.dump(1) << '\n';
+        return file;
+    };
+    const auto part = [](const char* name, float y, const Vec3& size, const char* mesh, const std::string& surface) {
+        return Json{{"name", name}, {"components", {{"Transform", {{"position", {0, y, 0}}, {"scale", {size.x, size.y, size.z}}}}, {"MeshRenderer", {{"mesh", mesh}, {"material", surface}}}}}};
+    };
+    const Json stem{{"shape", "Capsule"}, {"radius", 0.3f}, {"height", 3}, {"offset", {0, 1.5f, 0}}};
+    Scatter r;
+    if (what == "Trees") {
+        r.thing = prefab("tree", "Tree", stem, {part("Trunk", 0, {0.9f, 3.4f, 0.9f}, "builtin:trunk", material("bark", {0.36f, 0.27f, 0.2f}, 0.95f, 1, 1.4f)), part("Crown", 4.4f, {5, 4.2f, 5}, "builtin:crown", material("leaves", {0.36f, 0.46f, 0.16f}, 0.75f, 0.7f, 0))});
+        r.spacing = 7;
+        r.maxSlope = 25;
+        r.layer = Scatter::Ground;
+    } else if (what == "Pines") {
+        r.thing = prefab("pine", "Pine", stem, {part("Trunk", 0, {0.7f, 5, 0.7f}, "builtin:trunk", material("bark", {0.36f, 0.27f, 0.2f}, 0.95f, 1, 1.4f)), part("Needles", 0.4f, {8.5f, 8.5f, 8.5f}, "builtin:pine", material("needles", {0.17f, 0.29f, 0.17f}, 0.8f, 0.7f, 0))});
+        r.spacing = 6;
+        r.clumps = 0.8f;
+    } else if (what == "Bushes") {
+        r.thing = prefab("bush", "Bush", Json(), {part("Leaves", 0.4f, {1.7f, 1.3f, 1.7f}, "builtin:crown", material("leaves", {0.36f, 0.46f, 0.16f}, 0.75f, 0.7f, 0))});
+        r.spacing = 3.5f;
+        r.coverage = 0.4f;
+        r.clumps = 0.9f;
+        r.layer = Scatter::Ground;
+    } else {
+        r.thing = "builtin:rock";
+        r.material = material("stone", {0.45f, 0.43f, 0.4f}, 0.85f, 1.5f, 1.0f);
+        r.spacing = 8;
+        r.coverage = 0.3f;
+        r.minScale = 0.3f;
+        r.maxScale = 1.8f;
+        r.followGround = 1;
+        r.sink = 0.1f;
+        r.maxSlope = 50;
+    }
+    return createEntity(what, [&](Entity e) { world_.scene.add<Scatter>(e) = r; });
+}
+
 void Editor::beginStroke(TerrainAsset& t) {
     strokeHeights_ = t.heights;
     strokeWeights_ = t.weights;

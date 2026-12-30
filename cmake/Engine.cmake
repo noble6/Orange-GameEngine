@@ -38,12 +38,14 @@ add_library(orange_engine STATIC
     engine/scene/Scene.cpp
     engine/scene/Prefab.cpp
     engine/assets/AssetLibrary.cpp
+    engine/assets/Foliage.cpp
     engine/assets/Primitives.cpp
     engine/anim/Animation.cpp
     engine/anim/AnimGraph.cpp
     engine/nav/NavMap.cpp
     engine/nav/NavSystem.cpp
     engine/terrain/Terrain.cpp
+    engine/terrain/ScatterSystem.cpp
     engine/terrain/TerrainSystem.cpp
     engine/physics/HeightField.cpp
     engine/physics/CollisionMesh.cpp

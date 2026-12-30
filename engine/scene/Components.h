@@ -386,6 +386,52 @@ struct Terrain {
     }
 };
 
+// Plants many copies of something on the ground around this entity. The copies are made when the scene opens and
+// are not saved, only the recipe is.
+struct Scatter {
+    static constexpr const char* kName = "Scatter";
+    enum Layer { Any, Ground, Soil, Rock, Top };
+    static constexpr const char* kLayers[] = {"Any", "Ground", "Soil", "Rock", "Top"};
+    std::string thing;
+    std::string material;
+    float radius = 40.0f;
+    float clearing = 0.0f;
+    float spacing = 4.0f;
+    float coverage = 0.6f;
+    float clumps = 0.5f;
+    int layer = Any;
+    float maxSlope = 35.0f;
+    float minScale = 0.8f;
+    float maxScale = 1.3f;
+    float followGround = 0.0f;
+    float sink = 0.05f;
+    float seed = 1.0f;
+    bool solid = true;
+    bool castShadows = true;
+
+    bool operator==(const Scatter&) const = default;
+
+    template <class V>
+    void reflect(V& v) {
+        v.field("thing", thing, kind(FieldKind::Thing, "What to plant: a prefab, a model or a mesh"));
+        v.field("material", material, kind(FieldKind::Material, "Leave empty to keep the materials of the thing"));
+        v.field("radius", radius, range(1.0f, 2000.0f, 0.5f));
+        v.field("clearing", clearing, range(0.0f, 2000.0f, 0.5f, "Nothing grows this close to the middle"));
+        v.field("spacing", spacing, range(0.2f, 200.0f, 0.05f, "Meters between two places"));
+        v.field("coverage", coverage, range(0.0f, 1.0f, 0.005f, "Share of the places that are used"));
+        v.field("clumps", clumps, range(0.0f, 1.0f, 0.005f, "0 spreads things evenly, 1 leaves clearings"));
+        v.field("layer", layer, choice(kLayers, "Only where a terrain is painted with this layer"));
+        v.field("maxSlope", maxSlope, range(0.0f, 90.0f, 0.5f, "Degrees"));
+        v.field("minScale", minScale, range(0.01f, 100.0f, 0.01f));
+        v.field("maxScale", maxScale, range(0.01f, 100.0f, 0.01f));
+        v.field("followGround", followGround, range(0.0f, 1.0f, 0.01f, "0 stands upright, 1 leans with the slope"));
+        v.field("sink", sink, range(-10.0f, 10.0f, 0.01f, "How deep it stands in the ground"));
+        v.field("seed", seed, range(0.0f, 100000.0f, 1.0f));
+        v.field("solid", solid, range(0, 0, 0, "Use the colliders of the thing. A plain mesh collides with its triangles"));
+        v.field("castShadows", castShadows);
+    }
+};
+
 // Finds the places in a box where agents can walk, when the game starts. One per scene.
 struct NavArea {
     static constexpr const char* kName = "NavArea";
@@ -443,7 +489,7 @@ struct NavAgent {
 template <class... Ts>
 struct TypeList {};
 using OptionalComponents = TypeList<MeshRenderer, Light, Camera, RigidBody, Collider, CharacterController, Script,
-                                    AudioSource, ParticleEmitter, Animator, BoneAttachment, Joint, Terrain, NavArea, NavAgent>;
+                                    AudioSource, ParticleEmitter, Animator, BoneAttachment, Joint, Terrain, Scatter, NavArea, NavAgent>;
 
 template <class Fn, class... Ts>
 void forEachType(TypeList<Ts...>, Fn&& fn) {

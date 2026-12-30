@@ -1,0 +1,11 @@
+{
+ "baseColor": [
+  0.17,
+  0.29,
+  0.17,
+  1
+ ],
+ "roughness": 0.8,
+ "uvScale": 0.7,
+ "albedoMap": "builtin:noise"
+}

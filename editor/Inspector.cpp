@@ -60,6 +60,22 @@ struct AssetChoice {
     AssetLibrary& assets;
 };
 
+// Whether a file can go into a field.
+bool fits(FieldKind kind, AssetType t) {
+    switch (kind) {
+        case FieldKind::Mesh:
+        case FieldKind::Rig: return t == AssetType::Model;
+        case FieldKind::Thing: return t == AssetType::Model || t == AssetType::Prefab;
+        case FieldKind::Material: return t == AssetType::Material;
+        case FieldKind::Texture: return t == AssetType::Texture;
+        case FieldKind::ScriptFile: return t == AssetType::Script;
+        case FieldKind::Sound: return t == AssetType::Sound;
+        case FieldKind::AnimationGraph: return t == AssetType::Animation;
+        case FieldKind::TerrainFile: return t == AssetType::Terrain;
+        default: return false;
+    }
+}
+
 std::vector<std::string> listAssets(const fs::path& root, FieldKind kind) {
     std::vector<std::string> out;
     std::error_code ec;
@@ -70,8 +86,7 @@ std::vector<std::string> listAssets(const fs::path& root, FieldKind kind) {
             continue;
         }
         const AssetType t = assetType(it->path());
-        const bool match = ((kind == FieldKind::Mesh || kind == FieldKind::Rig) && t == AssetType::Model) || (kind == FieldKind::Material && t == AssetType::Material) || (kind == FieldKind::Texture && t == AssetType::Texture) ||
-                           (kind == FieldKind::ScriptFile && t == AssetType::Script) || (kind == FieldKind::Sound && t == AssetType::Sound) || (kind == FieldKind::AnimationGraph && t == AssetType::Animation) || (kind == FieldKind::TerrainFile && t == AssetType::Terrain);
+        const bool match = fits(kind, t);
         if (match) out.push_back(it->path().lexically_relative(root).generic_string());
     }
     std::sort(out.begin(), out.end());
@@ -99,7 +114,7 @@ bool assetField(const char* id, std::string& value, FieldKind kind, AssetLibrary
             }
         };
         if (kind != FieldKind::Mesh && kind != FieldKind::Material) option("");
-        if (kind == FieldKind::Mesh) for (const char* n : AssetLibrary::builtinMeshes()) option(n);
+        if (kind == FieldKind::Mesh || kind == FieldKind::Thing) for (const char* n : AssetLibrary::builtinMeshes()) option(n);
         if (kind == FieldKind::Texture) for (const char* n : AssetLibrary::builtinTextures()) option(n);
         if (kind == FieldKind::Material) {
             option("builtin:default");
@@ -113,8 +128,7 @@ bool assetField(const char* id, std::string& value, FieldKind kind, AssetLibrary
         if (p != nullptr) {
             const std::string path(static_cast<const char*>(p->Data));
             const AssetType t = assetType(path);
-            const bool match = ((kind == FieldKind::Mesh || kind == FieldKind::Rig) && t == AssetType::Model) || (kind == FieldKind::Material && t == AssetType::Material) || (kind == FieldKind::Texture && t == AssetType::Texture) ||
-                               (kind == FieldKind::ScriptFile && t == AssetType::Script) || (kind == FieldKind::Sound && t == AssetType::Sound) || (kind == FieldKind::AnimationGraph && t == AssetType::Animation) || (kind == FieldKind::TerrainFile && t == AssetType::Terrain);
+            const bool match = fits(kind, t);
             if (match && p->IsDelivery()) {
                 value = path;
                 changed = true;
@@ -225,7 +239,7 @@ struct FieldEditor {
 
 const char* componentIcon(const char* name) {
     const std::pair<const char*, const char*> icons[] = {{"MeshRenderer", ICON_FA_CUBE}, {"Light", ICON_FA_LIGHTBULB}, {"Camera", ICON_FA_VIDEO}, {"RigidBody", ICON_FA_WEIGHT_HANGING}, {"Collider", ICON_FA_VECTOR_SQUARE},
-                                                         {"CharacterController", ICON_FA_PERSON_RUNNING}, {"Script", ICON_FA_CODE}, {"AudioSource", ICON_FA_VOLUME_HIGH}, {"ParticleEmitter", ICON_FA_FIRE}, {"Animator", ICON_FA_PERSON_WALKING}, {"BoneAttachment", ICON_FA_BONE}, {"Joint", ICON_FA_LINK}, {"Terrain", ICON_FA_MOUNTAIN}, {"NavArea", ICON_FA_ROUTE}, {"NavAgent", ICON_FA_PERSON_WALKING_ARROW_RIGHT}};
+                                                         {"CharacterController", ICON_FA_PERSON_RUNNING}, {"Script", ICON_FA_CODE}, {"AudioSource", ICON_FA_VOLUME_HIGH}, {"ParticleEmitter", ICON_FA_FIRE}, {"Animator", ICON_FA_PERSON_WALKING}, {"BoneAttachment", ICON_FA_BONE}, {"Joint", ICON_FA_LINK}, {"Terrain", ICON_FA_MOUNTAIN}, {"Scatter", ICON_FA_TREE}, {"NavArea", ICON_FA_ROUTE}, {"NavAgent", ICON_FA_PERSON_WALKING_ARROW_RIGHT}};
     for (const auto& [n, icon] : icons) {
         if (std::strcmp(n, name) == 0) return icon;
     }

@@ -795,6 +795,10 @@ void Editor::buildActions() {
         });
     }, {}, true);
     add("Create", "Terrain", ICON_FA_MOUNTAIN, 0, [this] { showPanel("Terrain"); });
+    add("Create", "Scattered trees", ICON_FA_TREE, 0, [this] { createScatter("Trees"); });
+    add("Create", "Scattered pines", ICON_FA_TREE, 0, [this] { createScatter("Pines"); });
+    add("Create", "Scattered bushes", ICON_FA_LEAF, 0, [this] { createScatter("Bushes"); });
+    add("Create", "Scattered rocks", ICON_FA_CUBES, 0, [this] { createScatter("Rocks"); });
     add("Create", "Navigation area", ICON_FA_ROUTE, 0, [this] {
         createEntity("Navigation", [&](Entity e) { world_.scene.add<NavArea>(e); });
     }, [this] { return world_.scene.pool<NavArea>().size() == 0; });

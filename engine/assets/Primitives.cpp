@@ -125,6 +125,15 @@ bool generatePrimitive(const std::string& name, Vertices& v, Indices& idx) {
             const Vec3 n{d.x * std::cos(b), std::sin(b), d.z * std::cos(b)};
             return SourceVertex{d * 0.375f + n * 0.125f, n, Vec2{s * 3, t}};
         });
+    } else if (name == "builtin:trunk") {
+        // Stands on the origin, a little crooked, with a foot that widens into the ground.
+        surface(v, idx, 14, 10, [](float s, float t) {
+            const Vec3 d = polar(s, 0);
+            const float foot = std::exp(-t * 14) * 0.3f;
+            const float r = 0.36f - 0.2f * t + foot * (1 + 0.35f * std::cos(s * 2 * kPi * 5));
+            const Vec3 bend{std::sin(t * 4.2f) * 0.1f, 0, std::sin(t * 3.1f + 0.5f) * 0.12f - 0.0575f};
+            return SourceVertex{Vec3{d.x * r + bend.x, t, d.z * r + bend.z}, normalizedOrZero(Vec3{d.x, 0.1f + foot * 2, d.z}), Vec2{s * 2, t * 3}};
+        });
     } else if (name == "builtin:rock") {
         surface(v, idx, 64, 32, [](float s, float t) {
             const Vec3 n = polar(s, (t - 0.5f) * kPi);
