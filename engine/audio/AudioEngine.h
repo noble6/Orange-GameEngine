@@ -33,6 +33,7 @@ public:
     int activeVoices();
 
     float masterVolume = 0.8f;
+    bool onlyLoops = false;  // While time is skipped: what is short would be heard all at once.
 
     static bool synthesize(const std::string& recipeJson, AudioClip& clip);
 

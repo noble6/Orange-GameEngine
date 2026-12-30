@@ -576,7 +576,7 @@ void Editor::drawViewport(float dt) {
     viewportSize_ = size;
     app_.renderer.resize(static_cast<std::uint32_t>(size.x), static_cast<std::uint32_t>(size.y));
     ImGui::Image(ImTextureRef(static_cast<ImTextureID>(app_.sceneTexture())), size);
-    const bool hovered = ImGui::IsItemHovered();
+    bool hovered = ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenOverlappedByItem);
     if (ImGui::BeginDragDropTarget()) {
         if (const ImGuiPayload* p = ImGui::AcceptDragDropPayload(kAssetPayload)) {
             const std::string path(static_cast<const char*>(p->Data));
@@ -606,12 +606,14 @@ void Editor::drawViewport(float dt) {
     }
 
     const bool gameView = playing() && !ejected_;
+    if (gameView) app_.drawHud(ImGui::GetWindowDrawList(), world_.ui, origin, size);
+    const bool overTimeline = drawTimeline(origin, size);
+    if (overTimeline) hovered = false;
     if (gameView) {
-        app_.drawHud(ImGui::GetWindowDrawList(), world_.ui, origin, size);
         flying_ = false;
         if (hovered && !gameFocused_ && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) gameFocused_ = true;
         hudTimer_ = gameFocused_ ? hudTimer_ + dt : 0;
-        if (!gameFocused_ || hudTimer_ < 3) {
+        if (!world_.paused && tape_.mode() != Tape::Replay && (!gameFocused_ || hudTimer_ < 3)) {
             const char* text = gameFocused_ ? (world_.input.uses("Escape") ? "Shift+Esc releases the mouse" : "Esc releases the mouse") : "Click to control the game";
             const ImVec2 ts = ImGui::CalcTextSize(text);
             const ImVec2 p(origin.x + (size.x - ts.x) * 0.5f, origin.y + size.y - 40);

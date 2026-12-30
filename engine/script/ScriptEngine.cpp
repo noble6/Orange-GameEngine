@@ -1781,8 +1781,9 @@ std::string ScriptEngine::evaluate(const std::string& code) {
     return text;
 }
 
-void ScriptEngine::reloadChanged() {
-    if (lua_ == nullptr) return;
+int ScriptEngine::reloadChanged() {
+    if (lua_ == nullptr) return 0;
+    int count = 0;
     std::vector<std::string> changed;
     for (auto& [file, c] : classes_) {
         std::error_code ec;
@@ -1811,7 +1812,9 @@ void ScriptEngine::reloadChanged() {
         }
         if (old.ref >= 0) luaL_unref(lua_, LUA_REGISTRYINDEX, old.ref);
         ORANGE_INFO("Reloaded %s", file.c_str());
+        ++count;
     }
+    return count;
 }
 
 Json ScriptEngine::readProperties(const fs::path& file) {

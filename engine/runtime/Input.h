@@ -19,6 +19,9 @@ public:
     void handleEvent(const SDL_Event& event);
     void endTick();
     void reset();
+    // All that a tick can read, as plain bytes of a fixed size. For recordings.
+    std::vector<std::uint8_t> state() const;
+    void setState(const std::vector<std::uint8_t>& bytes);
 
     bool key(int scancode) const { return valid(scancode) && down_[static_cast<std::size_t>(scancode)]; }
     bool keyPressed(int scancode) const { return valid(scancode) && pressed_[static_cast<std::size_t>(scancode)]; }

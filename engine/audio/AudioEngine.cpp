@@ -156,6 +156,7 @@ std::shared_ptr<const AudioClip> AudioEngine::load(const std::string& name) {
 std::uint32_t AudioEngine::play(const std::string& name, float volume, float pitch, bool loop, const Vec3& position, float range) {
     const std::shared_ptr<const AudioClip> clip = load(name);
     if (clip == nullptr || clip->samples.empty()) return 0;
+    if (onlyLoops && !loop) return nextId_++;
     lock();
     if (voices_.size() >= kMaxVoices) voices_.erase(voices_.begin());
     Voice v;

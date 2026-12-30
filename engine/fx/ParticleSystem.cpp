@@ -74,6 +74,7 @@ void ParticleSystem::update(Scene& scene, float dt) {
 
 void ParticleSystem::clear() {
     emitters_.clear();
+    rng_ = ParticleSystem().rng_;  // The same sparks in every run.
 }
 
 void ParticleSystem::restart(Entity e) {

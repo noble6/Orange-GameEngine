@@ -29,7 +29,7 @@ void SaveData::open(const std::string& path) {
 bool SaveData::flush() {
     if (!dirty_) return true;
     dirty_ = false;
-    if (path_.empty()) return true;
+    if (path_.empty() || frozen) return true;
     std::error_code ec;
     std::filesystem::create_directories(std::filesystem::path(path_).parent_path(), ec);
     const std::string next = path_ + ".new";

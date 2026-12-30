@@ -52,7 +52,7 @@ int main(int argc, char** argv) {
                 "  --screenshot=FILE  save the last frame as PNG\n"
                 "  --panel=NAME       bring a panel to the front\n"
                 "  --select=NAME      select an entity\n"
-                "  --run=ACTION       run a menu action after startup, may be repeated\n"
+                "  --run=ACTION       run a menu action after startup, or at a frame with ACTION@N. May be repeated\n"
                 "  --size=WxH         window size");
             return a == "--help" || a == "-h" ? 0 : 2;
         } else project = a;
@@ -93,8 +93,11 @@ int main(int argc, char** argv) {
             }
             const auto onEvent = [&](const SDL_Event& e) { editor.event(e); };
             for (long frame = 0;; ++frame) {
-                if (frame == 3) {
-                    for (const std::string& name : run) {
+                for (const std::string& item : run) {
+                    // "Pause@200" waits for frame 200.
+                    const std::size_t at = item.rfind('@');
+                    if (frame == (at == std::string::npos ? 3 : std::atol(item.c_str() + at + 1))) {
+                        const std::string name = item.substr(0, at);
                         if (!editor.runAction(name)) ORANGE_ERROR("No such action, or not available now: %s", name.c_str());
                     }
                 }

@@ -38,7 +38,7 @@ public:
 
     // Runs a chunk from the editor console and returns its printed result.
     std::string evaluate(const std::string& code);
-    void reloadChanged();
+    int reloadChanged();  // Returns how many scripts have a new version.
     int errors() const { return errors_; }
     void report(const std::string& message);
     Entity current() const { return current_; }  // Whose script runs right now.

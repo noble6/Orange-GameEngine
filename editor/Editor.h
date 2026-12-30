@@ -20,7 +20,7 @@ constexpr ImU32 kAccent = IM_COL32(255, 138, 30, 255);
 constexpr const char* kAssetPayload = "ORANGE_ASSET";
 constexpr const char* kEntityPayload = "ORANGE_ENTITY";
 
-enum class AssetType { Folder, Scene, Prefab, Script, Material, Texture, Model, Animation, Terrain, Sound, Other };
+enum class AssetType { Folder, Scene, Prefab, Script, Material, Texture, Model, Animation, Terrain, Sound, Recording, Other };
 AssetType assetType(const std::filesystem::path& path);
 const char* assetIcon(AssetType type);
 ImU32 assetColor(AssetType type);
@@ -154,6 +154,12 @@ private:
 
     // Viewport.cpp
     void drawViewport(float dt);
+    // editor/Timeline.cpp
+    bool drawTimeline(const ImVec2& origin, const ImVec2& size);  // True when the mouse is over it.
+    void seek(std::int64_t tick, bool again = false);
+    void updateSeek();
+    std::string saveRecording();
+    bool openRecording(const std::string& path);
     void navigate(float dt, bool hovered);
     void drawGizmo(const ImVec2& origin, const ImVec2& size);
     void drawIcons(const ImVec2& origin, const ImVec2& size);
@@ -319,6 +325,10 @@ private:
     Json idleEnvironment_;
     bool environmentEditing_ = false;
     Json playSnapshot_;
+    Tape tape_;  // The play session, to go back in it.
+    std::int64_t seekTarget_ = -1;
+    std::vector<std::uint64_t> seekSelection_;
+    bool rerunOnChange_ = true;
     std::vector<std::uint64_t> playSelection_;
     Json clipboard_;
     Json componentClipboard_;

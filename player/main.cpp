@@ -22,6 +22,8 @@ struct Options {
     std::string project;
     std::string scene;
     std::string screenshot;
+    std::string record;
+    std::string replay;
     long frames = 0;
     bool headless = false;
     bool offscreen = false;
@@ -69,27 +71,12 @@ void usage() {
         "  --audit            list broken references and wasted work in the scene, code 1 on errors\n"
         "  --stress=N         ignore scenes and draw N objects\n"
         "  --size=WxH         window size\n"
+        "  --record=FILE      keep every input of this session, to see it again\n"
+        "  --replay=FILE      run a recorded session. Says whether everything went the same way\n"
         "  --view=N           debug view (0 lit .. 8 overdraw)\n"
         "  --set=ENTITY.PROPERTY=VALUE  change a script property before the scene starts\n"
         "  --stats            show frame statistics\n"
         "  --no-vsync         do not wait for the display");
-}
-
-// Order independent of memory layout: hashes the final position of every entity by id.
-std::uint64_t stateHash(World& world) {
-    std::uint64_t total = 0;
-    Pool<Info>& infos = world.scene.pool<Info>();
-    for (std::size_t i = 0; i < infos.size(); ++i) {
-        const Transform& t = world.scene.transform(infos.entities()[i]);
-        std::uint64_t h = infos.data()[i].uuid * 0x9E3779B97F4A7C15ull;
-        for (const float f : {t.position.x, t.position.y, t.position.z, t.rotation.x, t.rotation.y, t.rotation.z, t.rotation.w}) {
-            std::uint32_t bits;
-            std::memcpy(&bits, &f, 4);
-            h = (h ^ bits) * 0x100000001B3ull;
-        }
-        total += h;
-    }
-    return total;
 }
 
 void buildStress(World& world, int count) {
@@ -163,6 +150,8 @@ int main(int argc, char** argv) {
         else if (const char* v3 = value("--frames=")) o.frames = std::atol(v3);
         else if (const char* v4 = value("--stress=")) o.stress = std::atoi(v4);
         else if (const char* v5 = value("--view=")) o.view = std::clamp(std::atoi(v5), 0, static_cast<int>(DebugView::Count) - 1);
+        else if (const char* v11 = value("--record=")) o.record = v11;
+        else if (const char* v12 = value("--replay=")) o.replay = v12;
         else if (const char* v7 = value("--set=")) o.overrides.push_back(v7);
         else if (const char* v6 = value("--size=")) {
             if (std::sscanf(v6, "%dx%d", &o.width, &o.height) != 2 || o.width < 64 || o.height < 64) {
@@ -199,11 +188,11 @@ int main(int argc, char** argv) {
         } else o.project = a;
     }
     if (const char* s = std::getenv("TPS_RANDOM_SEED"); s != nullptr && s[0] != '\0') o.seed = static_cast<unsigned>(std::atoi(s));
-    if ((o.headless || !o.screenshot.empty()) && o.frames <= 0) {
+    if ((o.headless || !o.screenshot.empty()) && o.frames <= 0 && o.replay.empty()) {
         std::fputs("--headless and --screenshot need --frames=N\n", stderr);
         return 2;
     }
-    if (o.benchmark && o.frames <= 0) o.frames = 600;
+    if (o.benchmark && o.frames <= 0 && o.replay.empty()) o.frames = 600;
 
     Project project;
     if (o.stress == 0) {
@@ -216,6 +205,25 @@ int main(int argc, char** argv) {
         if (!project.load(root)) return 1;
         if (!o.scene.empty()) project.startScene = o.scene;
     }
+    Tape tape;
+    const auto start = [&](World& world) {
+        if (!o.replay.empty()) {
+            tape.rewind(world);
+        } else if (!o.record.empty()) {
+            tape.record(world, o.seed);
+            tape.stream(o.record);
+        } else {
+            world.startPlay(o.seed);
+        }
+    };
+    // Code 4 when a replay went another way than the recording.
+    const auto verdict = [&] {
+        if (o.replay.empty()) return 0;
+        if (tape.differs() < 0) std::printf("replay            the same for all %u ticks\n", tape.position());
+        else std::printf("replay            DIFFERENT, first seen after tick %lld\n", static_cast<long long>(tape.differs()));
+        return tape.differs() < 0 ? 0 : 4;
+    };
+    const auto over = [&] { return !o.replay.empty() && tape.position() >= tape.length(); };
     const auto loadWorld = [&](World& world) {
         if (o.stress > 0) {
             buildStress(world, o.stress);
@@ -223,6 +231,7 @@ int main(int argc, char** argv) {
         }
         world.assets.setRoot(project.root);
         world.audio.setRoot(project.root);
+        if (!o.replay.empty()) return tape.load(o.replay);
         return world.scene.loadFile(world.assets.resolve(project.startScene).string()) && applyOverrides(world, o.overrides);
     };
 
@@ -262,16 +271,18 @@ int main(int argc, char** argv) {
     if (o.headless) {
         World world;
         if (!loadWorld(world)) return 1;
-        world.startPlay(o.seed);
+        world.input.setActions(project.input);
+        start(world);
         long ticks = 0;
-        for (; ticks < o.frames && !world.quitRequested; ++ticks) {
+        for (; (o.frames <= 0 || ticks < o.frames) && !world.quitRequested && !over(); ++ticks) {
             world.tick();
             world.scene.consumeMoved();
         }
         const int errors = world.scripts.errors();
         std::printf("ticks=%ld entities=%zu bodies=%d contacts=%d script_errors=%d state=%016llx\n", ticks, world.scene.entityCount(), world.physics.stats().bodies,
-                    world.physics.stats().contacts, errors, static_cast<unsigned long long>(stateHash(world)));
-        return errors == 0 ? 0 : 1;
+                    world.physics.stats().contacts, errors, static_cast<unsigned long long>(world.fingerprint()));
+        const int same = verdict();
+        return errors == 0 ? same : 1;
     }
 
     App app;
@@ -287,7 +298,7 @@ int main(int argc, char** argv) {
     }
     app.renderer.settings.load(project.render);
     app.world.input.setActions(project.input);
-    if (!o.offscreen && o.stress == 0) {  // Automated runs neither read nor change what the player saved.
+    if (!o.offscreen && o.stress == 0 && o.replay.empty()) {  // Automated runs neither read nor change what the player saved.
         char* home = SDL_GetPrefPath("Orange", "Games");
         if (home != nullptr) app.world.saves.open(std::string(home) + project.fileName() + ".json");
         SDL_free(home);
@@ -305,8 +316,8 @@ int main(int argc, char** argv) {
     }
     if (o.scale > 0) app.renderer.settings.renderScale = std::clamp(o.scale, 0.25f, 2.0f);
     app.renderer.settings.view = static_cast<DebugView>(o.view);
-    if (o.offscreen) app.fixedDelta = 1.0f / 60.0f;
-    app.world.startPlay(o.seed);
+    if (o.offscreen || !o.replay.empty()) app.fixedDelta = 1.0f / 60.0f;
+    start(app.world);
 
     bool captured = true;
     long frame = 0;
@@ -362,7 +373,7 @@ int main(int argc, char** argv) {
             cpu.push_back(app.renderer.stats().recordMs);
             total.push_back(static_cast<double>(app.frameMs));
         }
-        if (o.frames > 0 && frame >= o.frames) running = false;
+        if ((o.frames > 0 && frame >= o.frames) || over()) running = false;
     }
     if (o.benchmark) {
         const RenderStats& s = app.renderer.stats();
@@ -389,6 +400,7 @@ int main(int argc, char** argv) {
         ORANGE_ERROR("Cannot write %s", o.screenshot.c_str());
         code = 1;
     }
+    if (const int same = verdict(); same != 0) code = same;
     if (app.world.scripts.errors() > 0 || VulkanContext::validationErrors() > 0) code = 1;
     app.shutdown();
     return code;

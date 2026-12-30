@@ -1,6 +1,7 @@
 #include "engine/runtime/World.h"
 
 #include <algorithm>
+#include <cstring>
 #include <fstream>
 
 #include "engine/core/CpuProfiler.h"
@@ -193,6 +194,28 @@ void World::startAudio() {
 }
 
 void World::tick() {
+    if (tape != nullptr) tape->before(*this);
+    simulate();
+    if (tape != nullptr) tape->after(*this);
+}
+
+std::uint64_t World::fingerprint() {
+    std::uint64_t total = 0;
+    Pool<Info>& infos = scene.pool<Info>();
+    for (std::size_t i = 0; i < infos.size(); ++i) {
+        const Transform& t = scene.transform(infos.entities()[i]);
+        std::uint64_t h = infos.data()[i].uuid * 0x9E3779B97F4A7C15ull;
+        for (const float f : {t.position.x, t.position.y, t.position.z, t.rotation.x, t.rotation.y, t.rotation.z, t.rotation.w}) {
+            std::uint32_t bits;
+            std::memcpy(&bits, &f, 4);
+            h = (h ^ bits) * 0x100000001B3ull;
+        }
+        total += h;
+    }
+    return total;
+}
+
+void World::simulate() {
     ORANGE_PROFILE("simulation tick");
     // Settle whatever moved last tick, so previous == world for everything when the tick begins.
     for (const Entity e : interpolated_) {

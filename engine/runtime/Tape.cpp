@@ -1,0 +1,242 @@
+// Each tick is a byte that says what follows, the changed runs of the input, and once a second the fingerprint of the
+// world, to notice when a replay goes another way.
+//   1: runs of [skip varint][count varint][bytes], ended by a count of 0
+//   2: fingerprint, 8 bytes
+#include "engine/runtime/Tape.h"
+
+#include <cstring>
+#include <fstream>
+#include <iterator>
+
+#include "engine/core/Log.h"
+#include "engine/runtime/World.h"
+
+namespace orange {
+namespace {
+
+constexpr char kMagic[] = "OTAPE1\n";
+constexpr std::uint32_t kEvery = 60;
+
+void putNumber(std::vector<std::uint8_t>& out, std::size_t v) {
+    for (; v >= 128; v >>= 7) out.push_back(static_cast<std::uint8_t>(v | 128));
+    out.push_back(static_cast<std::uint8_t>(v));
+}
+
+bool getNumber(const std::vector<std::uint8_t>& in, std::size_t& at, std::size_t& v) {
+    v = 0;
+    for (int shift = 0; shift < 63; shift += 7) {
+        if (at >= in.size()) return false;
+        const std::uint8_t b = in[at++];
+        v |= static_cast<std::size_t>(b & 127) << shift;
+        if (b < 128) return true;
+    }
+    return false;
+}
+
+void begin(World& world, const Json& start) {
+    world.stopPlay();
+    world.input.setActions(start.value("actions", Json::object()));
+    world.saves.values = start.value("saves", Json::object());
+    world.audio.masterVolume = start.value("volume", world.audio.masterVolume);
+    world.startPlay(start.value("seed", 1234u));
+}
+
+}  // namespace
+
+void Tape::record(World& world, unsigned seed) {
+    closeFile();
+    start_ = Json{{"scene", world.scene.save()}, {"seed", seed}, {"saves", world.saves.values}, {"actions", world.input.saveActions()}, {"volume", world.audio.masterVolume}};
+    data_.clear();
+    cursor_ = position_ = length_ = 0;
+    state_.clear();
+    differs_ = -1;
+    world.scene.load(start_["scene"]);
+    begin(world, start_);
+    mode_ = Record;
+    world.tape = this;
+}
+
+void Tape::rewind(World& world) {
+    if (empty()) return;
+    closeFile();
+    world.stopPlay();
+    world.scene.load(start_["scene"]);
+    begin(world, start_);
+    cursor_ = position_ = 0;
+    state_.clear();
+    differs_ = -1;
+    mode_ = Replay;
+    world.saves.frozen = true;
+    world.tape = this;
+}
+
+void Tape::takeOver(World& world) {
+    data_.resize(cursor_);
+    length_ = position_;
+    mode_ = Record;
+    world.saves.frozen = false;
+    world.input.reset();
+}
+
+void Tape::eject(World& world) {
+    closeFile();
+    if (world.tape == this) world.tape = nullptr;
+    world.saves.frozen = false;
+    mode_ = Off;
+}
+
+bool Tape::readTick(std::vector<std::uint8_t>& state) {
+    if (cursor_ >= data_.size()) return false;
+    const std::uint8_t what = data_[cursor_++];
+    if ((what & 1) != 0) {
+        for (std::size_t at = 0;;) {
+            std::size_t skip = 0;
+            std::size_t count = 0;
+            if (!getNumber(data_, cursor_, skip) || !getNumber(data_, cursor_, count)) return false;
+            if (count == 0) break;
+            at += skip;
+            if (at + count > state.size() || cursor_ + count > data_.size()) return false;
+            std::memcpy(state.data() + at, data_.data() + cursor_, count);
+            at += count;
+            cursor_ += count;
+        }
+    }
+    return true;
+}
+
+void Tape::before(World& world) {
+    if (mode_ == Off) return;
+    std::vector<std::uint8_t> now = world.input.state();
+    float aspect = world.aspect;
+    now.resize(now.size() + sizeof aspect);
+    std::memcpy(now.data() + now.size() - sizeof aspect, &aspect, sizeof aspect);
+    if (state_.size() != now.size()) state_.assign(now.size(), 0);
+    if (mode_ == Replay) {
+        if (position_ >= length_ || !readTick(state_)) {
+            // The end of the tape. From here on it is live.
+            takeOver(world);
+            before(world);
+            return;
+        }
+        std::memcpy(&aspect, state_.data() + state_.size() - sizeof aspect, sizeof aspect);
+        world.aspect = aspect;
+        world.input.setState(state_);
+        return;
+    }
+    const std::size_t what = data_.size();
+    data_.push_back(0);
+    std::size_t last = 0;
+    for (std::size_t i = 0; i < now.size();) {
+        if (now[i] == state_[i]) {
+            ++i;
+            continue;
+        }
+        std::size_t end = i + 1;
+        while (end < now.size() && now[end] != state_[end]) ++end;
+        putNumber(data_, i - last);
+        putNumber(data_, end - i);
+        data_.insert(data_.end(), now.begin() + static_cast<std::ptrdiff_t>(i), now.begin() + static_cast<std::ptrdiff_t>(end));
+        last = i = end;
+        data_[what] = 1;
+    }
+    if (data_[what] == 1) {
+        putNumber(data_, 0);
+        putNumber(data_, 0);
+    }
+    if ((position_ + 1) % kEvery == 0) data_[what] |= 2;
+    state_ = std::move(now);
+}
+
+void Tape::after(World& world) {
+    if (mode_ == Off) return;
+    ++position_;
+    if (position_ % kEvery != 0) {
+        if (mode_ == Record) {
+            length_ = position_;
+            cursor_ = data_.size();
+        }
+        return;
+    }
+    std::uint64_t now = world.fingerprint();
+    if (mode_ == Replay) {
+        std::uint64_t then = 0;
+        if (cursor_ + sizeof then > data_.size()) return;
+        std::memcpy(&then, data_.data() + cursor_, sizeof then);
+        cursor_ += sizeof then;
+        if (now != then && differs_ < 0) differs_ = position_;
+        return;
+    }
+    const std::uint8_t* raw = reinterpret_cast<const std::uint8_t*>(&now);
+    data_.insert(data_.end(), raw, raw + sizeof now);
+    length_ = position_;
+    cursor_ = data_.size();
+    if (file_ != nullptr) {
+        std::fwrite(data_.data() + written_, 1, data_.size() - written_, file_);
+        std::fflush(file_);
+        written_ = data_.size();
+    }
+}
+
+bool Tape::stream(const std::string& path) {
+    if (empty()) return false;
+    file_ = std::fopen(path.c_str(), "wb");
+    if (file_ == nullptr) {
+        ORANGE_ERROR("Cannot write %s", path.c_str());
+        return false;
+    }
+    std::fputs(kMagic, file_);
+    const std::string head = start_.dump(-1, ' ', false, Json::error_handler_t::replace) + "\n";
+    std::fwrite(head.data(), 1, head.size(), file_);
+    written_ = 0;
+    return true;
+}
+
+void Tape::closeFile() {
+    if (file_ == nullptr) return;
+    std::fwrite(data_.data() + written_, 1, data_.size() - written_, file_);
+    std::fclose(file_);
+    file_ = nullptr;
+}
+
+bool Tape::save(const std::string& path) const {
+    std::ofstream out(path, std::ios::binary);
+    out << kMagic << start_.dump(-1, ' ', false, Json::error_handler_t::replace) << '\n';
+    out.write(reinterpret_cast<const char*>(data_.data()), static_cast<std::streamsize>(data_.size()));
+    if (out.flush()) return true;
+    ORANGE_ERROR("Cannot write %s", path.c_str());
+    return false;
+}
+
+bool Tape::load(const std::string& path, std::string* error) {
+    const auto fail = [&](const char* why) {
+        if (error != nullptr) *error = why;
+        ORANGE_ERROR("Cannot replay %s: %s", path.c_str(), why);
+        return false;
+    };
+    std::ifstream in(path, std::ios::binary);
+    std::string magic;
+    std::string head;
+    if (!in || !std::getline(in, magic) || magic + "\n" != kMagic || !std::getline(in, head)) return fail("not a recording");
+    Json start = Json::parse(head, nullptr, false);
+    if (!start.is_object() || !start.contains("scene") || !start["scene"].is_object()) return fail("the start of it is damaged");
+    closeFile();
+    start_ = std::move(start);
+    data_.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+    mode_ = Off;
+    position_ = length_ = 0;
+    // Count what is there. A recording that ended with a crash may stop in the middle of a tick.
+    std::vector<std::uint8_t> state(Input().state().size() + sizeof(float), 0);
+    std::size_t good = 0;
+    for (cursor_ = 0; cursor_ < data_.size();) {
+        const bool print = (data_[cursor_] & 2) != 0;
+        if (!readTick(state) || (print && cursor_ + 8 > data_.size())) break;
+        if (print) cursor_ += 8;
+        good = cursor_;
+        ++length_;
+    }
+    data_.resize(good);
+    cursor_ = 0;
+    return true;
+}
+
+}  // namespace orange

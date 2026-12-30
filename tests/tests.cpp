@@ -947,6 +947,109 @@ return Bot
     CHECK(w.scene.get<Light>(w.scene.find("Great flame"))->intensity > 100);
 }
 
+// Tables with names as keys are walked in the same order in every run, or no two runs would be alike.
+void testLuaOrder() {
+    std::string first;
+    for (int run = 0; run < 6; ++run) {
+        World w;
+        std::vector<char> shift(static_cast<std::size_t>(run) * 4096 + 1);  // Elsewhere in memory each time.
+        w.startPlay(static_cast<unsigned>(run));
+        const std::string order = w.scripts.evaluate("(function() local t, s = {}, '' for i = 1, 40 do t['name' .. i] = i end for k in pairs(t) do s = s .. k .. ' ' end return s end)()");
+        CHECK(order.size() > 200);
+        if (run == 0) first = order;
+        CHECK(order == first);
+        w.stopPlay();
+    }
+}
+
+// A session with real input, seen again, taken over, written to a file, and compared after a script changed.
+void testTape() {
+    const TempFolder folder("tape");
+    fs::copy(fs::path(ORANGE_PROJECTS) / "templates" / "third_person", folder.path, fs::copy_options::recursive | fs::copy_options::overwrite_existing);
+    World w;
+    w.assets.setRoot(folder.path);
+    w.saves.open((folder.path / "save.json").string());
+    w.saves.values["coins"] = 3;
+    CHECK(w.scene.loadFile((folder.path / "scenes" / "main.scene").string()));
+    Tape tape;
+    tape.record(w, 77);
+    unsigned dice = 5;
+    const auto live = [&](int ticks) {
+        for (int i = 0; i < ticks; ++i) {
+            dice = dice * 1664525u + 1013904223u;
+            if (w.tape->position() % 13 == 0) {
+                for (const char* key : {"W", "A", "D", "Space", "F", "Left Shift"}) w.input.setKey(Input::scancode(key), (dice >> 16) % 7 < 3 || key[0] == 'W');
+            }
+            w.input.addMouse(static_cast<float>((dice >> 8) % 9) - 4, 0);
+            w.input.setPadAxis(2, static_cast<float>((dice >> 12) % 5) * 0.1f);
+            w.tick();
+        }
+    };
+    live(900);
+    const std::uint64_t end = w.fingerprint();
+    const Vec3 where = w.scene.transform(w.scene.find("Player")).position;
+    CHECK(length(where - Vec3{0, 0, 9}) > 3 && tape.length() == 900 && tape.mode() == Tape::Record);
+    std::printf("  %.1f kB for 15 seconds with a restless mouse\n", static_cast<double>(tape.bytes()) / 1024);
+    CHECK(tape.bytes() < 60000);
+    w.saves.values["coins"] = 9;
+
+    tape.rewind(w);
+    CHECK(w.saves.values["coins"] == 3 && tape.mode() == Tape::Replay && tape.position() == 0);
+    std::uint64_t half = 0;
+    while (tape.position() < 900) {
+        w.input.setKey(Input::scancode("S"), tape.position() % 2 == 0);  // Nobody listens to the keyboard now.
+        w.tick();
+        if (tape.position() == 450) half = w.fingerprint();
+    }
+    CHECK(w.fingerprint() == end && tape.differs() == -1);
+
+    // It goes on live after the end, and that is recorded as well.
+    live(60);
+    CHECK(tape.mode() == Tape::Record && tape.length() == 960 && w.fingerprint() != end);
+
+    // Another future from the middle.
+    tape.rewind(w);
+    while (tape.position() < 450) w.tick();
+    CHECK(w.fingerprint() == half);
+    tape.takeOver(w);
+    live(120);
+    const std::uint64_t other = w.fingerprint();
+    CHECK(tape.length() == 570 && other != end);
+
+    // Through a file, in a world of its own.
+    const std::string file = (folder.path / "session.tape").string();
+    CHECK(tape.save(file));
+    const auto replay = [&](Tape& t) {
+        World v;
+        v.assets.setRoot(folder.path);
+        t.rewind(v);
+        while (t.position() < t.length()) v.tick();
+        return v.fingerprint();
+    };
+    Tape copy;
+    CHECK(copy.load(file) && copy.length() == 570 && replay(copy) == other && copy.differs() == -1);
+    // Cut off in the middle, as by a crash.
+    fs::resize_file(file, fs::file_size(file) - 700);
+    Tape cut;
+    CHECK(cut.load(file) && cut.length() > 400 && cut.length() < 570);
+    replay(cut);
+    CHECK(cut.differs() == -1);
+    std::string why;
+    folder.write("other.tape", "something else");
+    CHECK(!cut.load((folder.path / "other.tape").string(), &why) && !why.empty());
+
+    // A changed script shows from where on it matters.
+    std::ifstream in(folder.path / "scripts" / "player.lua");
+    std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    const std::size_t at = text.find("jump = 5.6");
+    CHECK(at != std::string::npos);
+    folder.write("scripts/player.lua", text.replace(at, 10, "jump = 5.9"));
+    // Scenes keep the values of properties that were set by hand, this one was not.
+    replay(copy);
+    std::printf("  a higher jump is noticed after tick %lld\n", static_cast<long long>(copy.differs()));
+    CHECK(copy.differs() > 0 && copy.differs() < 570);
+}
+
 // Going limp in the middle of a run, coming to rest, and getting up again.
 void testRagdoll() {
     const auto fall = [](bool print) {
@@ -1576,7 +1679,7 @@ void testNavigation() {
     }
 }
 
-const std::pair<const char*, void (*)()> kTests[] = {{"scene", testScene}, {"prefabs", testPrefabs}, {"serialization", testSerialization}, {"physics", testPhysics}, {"characters", testCharacters}, {"mesh_colliders", testMeshColliders}, {"animation", testAnimation}, {"animation_graph", testAnimationGraph}, {"terrain", testTerrain}, {"scatter", testScatter}, {"decals", testDecals}, {"water", testWater}, {"sequence", testSequence}, {"ragdoll", testRagdoll}, {"island_game", testIslandGame}, {"navigation", testNavigation}, {"joints", testJoints}, {"scripts", testScripts}, {"script_kit", testScriptKit}, {"assets", testAssets}, {"textures", testTextures},
+const std::pair<const char*, void (*)()> kTests[] = {{"scene", testScene}, {"prefabs", testPrefabs}, {"serialization", testSerialization}, {"physics", testPhysics}, {"characters", testCharacters}, {"mesh_colliders", testMeshColliders}, {"animation", testAnimation}, {"animation_graph", testAnimationGraph}, {"terrain", testTerrain}, {"scatter", testScatter}, {"decals", testDecals}, {"water", testWater}, {"sequence", testSequence}, {"ragdoll", testRagdoll}, {"tape", testTape}, {"lua_order", testLuaOrder}, {"island_game", testIslandGame}, {"navigation", testNavigation}, {"joints", testJoints}, {"scripts", testScripts}, {"script_kit", testScriptKit}, {"assets", testAssets}, {"textures", testTextures},
                                                      {"render_graph", testRenderGraph}, {"audit", testAudit}, {"determinism", testDeterminism}, {"frame_rate", testFrameRate}};
 
 }  // namespace

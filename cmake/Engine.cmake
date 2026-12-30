@@ -10,6 +10,9 @@ endif()
 # ---- Third party code, built without our warning flags --------------------------------------------
 file(GLOB ORANGE_LUA_SOURCES ${lua_SOURCE_DIR}/l*.c)
 list(REMOVE_ITEM ORANGE_LUA_SOURCES ${lua_SOURCE_DIR}/lua.c ${lua_SOURCE_DIR}/luac.c ${lua_SOURCE_DIR}/ltests.c)
+# A fixed seed for hashes of strings. By default it comes from the clock and from addresses, and then pairs() walks a
+# table in another order in every run.
+set_source_files_properties(${lua_SOURCE_DIR}/lstate.c PROPERTIES COMPILE_OPTIONS "-Dluai_makeseed(L)=1330795077u")
 # As C++, so that script errors are exceptions and run destructors on the way out.
 set_source_files_properties(${ORANGE_LUA_SOURCES} PROPERTIES LANGUAGE CXX)
 file(GLOB ORANGE_MESHOPT_SOURCES ${meshoptimizer_SOURCE_DIR}/src/*.cpp)
@@ -62,6 +65,7 @@ add_library(orange_engine STATIC
     engine/render/VulkanContext.cpp
     engine/render/SceneRenderer.cpp
     engine/runtime/Input.cpp
+    engine/runtime/Tape.cpp
     engine/runtime/World.cpp
     engine/runtime/Project.cpp
     engine/runtime/SaveData.cpp

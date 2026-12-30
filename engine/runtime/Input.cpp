@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <cstring>
 
 #include "engine/core/Log.h"
 
@@ -127,6 +128,66 @@ nlohmann::json Input::saveActions() const {
     nlohmann::json j = nlohmann::json::object();
     for (const auto& [name, controls] : actions) j[name] = controls;
     return j;
+}
+
+namespace {
+struct InputBytes {
+    std::array<std::uint8_t, 512> down;
+    std::array<std::uint8_t, 512> pressed;
+    std::array<std::uint8_t, 6> buttons;
+    std::array<std::uint8_t, 6> buttonsPressed;
+    std::array<std::uint8_t, 16> padDown;
+    std::array<std::uint8_t, 18> padPressed;
+    std::array<char, 26> last;
+    std::array<float, 6> pad;
+    float mouseX, mouseY, wheel, cursorX, cursorY;
+    std::uint32_t padUsed;
+};
+static_assert(sizeof(InputBytes) == 1096 + 24 + 24);
+
+template <class To, class From>
+void copyEach(To& to, const From& from) {
+    std::transform(from.begin(), from.end(), to.begin(), [](auto v) { return static_cast<typename To::value_type>(v); });
+}
+}  // namespace
+
+std::vector<std::uint8_t> Input::state() const {
+    InputBytes b{};
+    copyEach(b.down, down_);
+    copyEach(b.pressed, pressed_);
+    copyEach(b.buttons, buttons_);
+    copyEach(b.buttonsPressed, buttonsPressed_);
+    copyEach(b.padDown, padDown_);
+    copyEach(b.padPressed, padPressed_);
+    std::copy_n(last_.begin(), std::min(last_.size(), b.last.size() - 1), b.last.begin());
+    b.pad = pad_;
+    b.mouseX = mouseDelta_.x;
+    b.mouseY = mouseDelta_.y;
+    b.wheel = wheel_;
+    b.cursorX = cursor.x;
+    b.cursorY = cursor.y;
+    b.padUsed = padUsed_ ? 1 : 0;
+    std::vector<std::uint8_t> out(sizeof b);
+    std::memcpy(out.data(), &b, sizeof b);
+    return out;
+}
+
+void Input::setState(const std::vector<std::uint8_t>& bytes) {
+    InputBytes b{};
+    std::memcpy(&b, bytes.data(), std::min(sizeof b, bytes.size()));
+    copyEach(down_, b.down);
+    copyEach(pressed_, b.pressed);
+    copyEach(buttons_, b.buttons);
+    copyEach(buttonsPressed_, b.buttonsPressed);
+    copyEach(padDown_, b.padDown);
+    copyEach(padPressed_, b.padPressed);
+    b.last.back() = 0;
+    last_ = b.last.data();
+    pad_ = b.pad;
+    mouseDelta_ = Vec2{b.mouseX, b.mouseY};
+    wheel_ = b.wheel;
+    cursor = Vec2{b.cursorX, b.cursorY};
+    padUsed_ = b.padUsed != 0;
 }
 
 void Input::handleEvent(const SDL_Event& e) {

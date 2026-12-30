@@ -16,6 +16,7 @@ public:
     bool dirty() const { return dirty_; }
     bool flush();
     const std::string& path() const { return path_; }
+    bool frozen = false;  // Nothing reaches the file, as when a recording is played.
 
 private:
     std::string path_;

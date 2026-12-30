@@ -13,6 +13,7 @@
 #include "engine/runtime/DrawLists.h"
 #include "engine/runtime/Input.h"
 #include "engine/runtime/SaveData.h"
+#include "engine/runtime/Tape.h"
 #include "engine/nav/Navigation.h"
 #include "engine/terrain/ScatterSystem.h"
 #include "engine/terrain/TerrainSystem.h"
@@ -94,6 +95,9 @@ public:
     double time = 0.0;
     std::uint64_t ticks = 0;
     bool quitRequested = false;
+    Tape* tape = nullptr;  // Records or replays the input, if there is one.
+    // Where everything is, as one number. Equal runs give equal numbers.
+    std::uint64_t fingerprint();
 
 private:
     void flushDestroyed();
@@ -105,6 +109,7 @@ private:
     std::vector<Entity> interpolated_;
     std::vector<Entity> destroyQueue_;
     void changeScene();
+    void simulate();
     void cameraOf(Entity e, CameraView& view);
     bool gameCamera(CameraView& view);
     int sinceSave_ = 0;

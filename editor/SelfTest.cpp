@@ -149,6 +149,66 @@ int Editor::selfTest() {
     frames(2);
     check(!playing() && s.save() == edited, "stopping restores the scene exactly");
 
+    // Going back in time, and changing a script while standing there.
+    const auto settle = [&] {
+        for (int i = 0; i < 200 && seekTarget_ >= 0; ++i) frames(1);
+    };
+    const auto high = [&] { return s.transform(s.find("Sun")).position.y; };
+    runAction("Play / stop");
+    frames(40);
+    runAction("Pause");
+    frames(2);
+    select(s.find("Sun"));
+    const auto end = static_cast<std::int64_t>(tape_.position());
+    const float endHeight = high();
+    check(end > 20 && tape_.mode() == Tape::Record, "a play session is recorded");
+    seek(end / 2);
+    settle();
+    const float halfHeight = high();
+    check(tape_.position() == static_cast<std::uint32_t>(end / 2) && halfHeight < endHeight && halfHeight > height, "the session goes back");
+    check(selection_.size() == 1 && primary() == s.find("Sun"), "the selection survives going back");
+    runAction("One tick back");
+    settle();
+    check(tape_.position() == static_cast<std::uint32_t>(end / 2) - 1 && high() < halfHeight, "one tick back");
+    seek(end);
+    settle();
+    check(high() == endHeight && tape_.differs() < 0, "the same moment again is exactly the same");
+    std::string script;
+    {
+        std::ifstream in(root / "scripts" / "move.lua");
+        script.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+    }
+    // From now on the sun rises faster, also in the past.
+    std::ofstream(root / "scripts" / "move.lua") << "local M = {properties = {speed = 3}}\nfunction M:update(dt) self.entity.position = self.entity.position + vec3(0, 1, 0) end\nreturn M\n";
+    pollTimer_ = 1;
+    frames(2);
+    settle();
+    check(tape_.position() == static_cast<std::uint32_t>(end) && high() > endHeight + 10, "a changed script runs the session again");
+    std::ofstream(root / "scripts" / "move.lua") << script;
+    fs::last_write_time(root / "scripts" / "move.lua", fs::last_write_time(root / "scripts" / "move.lua") + std::chrono::seconds(2));
+    pollTimer_ = 1;
+    frames(2);
+    settle();
+    check(high() == endHeight, "and again with the old script");
+    const std::string recording = saveRecording();
+    check(fs::exists(recording), "save the session");
+    seek(end / 2);
+    settle();
+    runAction("Take over from here");
+    frames(3);
+    check(tape_.mode() == Tape::Record && tape_.length() < static_cast<std::uint32_t>(end) && tape_.length() > static_cast<std::uint32_t>(end / 2), "take over in the middle");
+    runAction("Play / stop");
+    frames(2);
+    check(!playing() && s.save() == edited, "stopping after going back restores the scene");
+    check(openRecording(recording) && playing() && tape_.length() == static_cast<std::uint32_t>(end), "open a recording");
+    seek(end);
+    settle();
+    check(high() == endHeight, "a recording ends where the session ended");
+    runAction("Play / stop");
+    frames(2);
+    check(s.save() == edited, "closing a recording restores the scene");
+    fs::remove_all(root / "recordings");
+
     // Prefabs, picking, export.
     select(s.find("Floor"));
     runAction("Save selection as prefab");

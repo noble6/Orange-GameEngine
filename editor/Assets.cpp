@@ -91,6 +91,7 @@ void Editor::openAsset(const fs::path& path) {
     switch (assetType(path)) {
         case AssetType::Scene: guarded([this, name] { openScene(name); }); break;
         case AssetType::Script: openScript(name); break;
+        case AssetType::Recording: guarded([this, name] { openRecording((project_.root / name).string()); }); break;
         case AssetType::Prefab:
         case AssetType::Model: deferred_.push_back([this, name] {
             const Vec3 at = camera.position + rotate(camera.rotation(), Vec3{0, 0, -1}) * 8.0f;

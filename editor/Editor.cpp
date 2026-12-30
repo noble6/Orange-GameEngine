@@ -27,6 +27,7 @@ AssetType assetType(const fs::path& path) {
     if (x == ".obj" || x == ".gltf" || x == ".glb") return AssetType::Model;
     if (x == ".terrain") return AssetType::Terrain;
     if (x == ".anim") return AssetType::Animation;
+    if (x == ".tape") return AssetType::Recording;
     if (x == ".wav" || x == ".sfx") return AssetType::Sound;
     return AssetType::Other;
 }
@@ -37,6 +38,7 @@ const char* assetIcon(AssetType type) {
         case AssetType::Scene: return ICON_FA_FILM;
         case AssetType::Prefab: return ICON_FA_CUBES;
         case AssetType::Script: return ICON_FA_FILE_CODE;
+        case AssetType::Recording: return ICON_FA_CLOCK_ROTATE_LEFT;
         case AssetType::Material: return ICON_FA_CIRCLE_HALF_STROKE;
         case AssetType::Texture: return ICON_FA_IMAGE;
         case AssetType::Model: return ICON_FA_CUBE;
@@ -54,6 +56,7 @@ ImU32 assetColor(AssetType type) {
         case AssetType::Scene: return IM_COL32(255, 138, 30, 255);
         case AssetType::Prefab: return IM_COL32(94, 170, 255, 255);
         case AssetType::Script: return IM_COL32(120, 210, 140, 255);
+        case AssetType::Recording: return IM_COL32(255, 160, 90, 255);
         case AssetType::Material: return IM_COL32(214, 120, 200, 255);
         case AssetType::Texture: return IM_COL32(100, 200, 205, 255);
         case AssetType::Model: return IM_COL32(150, 160, 255, 255);
@@ -289,7 +292,7 @@ bool Editor::exportGame(std::string& result) {
         fs::copy(base / "resources", out / "resources", overwrite);
         for (const fs::directory_entry& e : fs::directory_iterator(project_.root)) {
             const std::string file = e.path().filename().string();
-            if (file == "build" || file[0] == '.') continue;
+            if (file == "build" || file == "recordings" || file[0] == '.') continue;
             fs::copy(e.path(), out / "project" / file, overwrite);
         }
     } catch (const std::exception& e) {
@@ -317,13 +320,16 @@ void Editor::play() {
     world_.paused = false;
     world_.quitRequested = false;
     inputSetup_.actions = world_.input.actions;
-    world_.startPlay();
+    tape_.record(world_, 1234);
+    seekTarget_ = -1;
     gameFocused_ = true;
     ejected_ = false;
 }
 
 void Editor::stop() {
     if (!playing()) return;
+    tape_.eject(world_);
+    seekTarget_ = -1;
     world_.stopPlay();
     world_.paused = false;
     world_.input.setActions(project_.input);
@@ -886,6 +892,14 @@ void Editor::buildActions() {
         world_.paused = true;
         world_.tick();
     }, [this] { return playing(); }).repeat = true;
+    add("Game", "One tick back", ICON_FA_BACKWARD_STEP, ImGuiKey_F9, [this] { seek((seekTarget_ >= 0 ? seekTarget_ : static_cast<std::int64_t>(tape_.position())) - 1); }, [this] { return playing(); }).repeat = true;
+    add("Game", "Back to the start of the session", ICON_FA_CLOCK_ROTATE_LEFT, 0, [this] { seek(0); }, [this] { return playing(); });
+    add("Game", "Take over from here", ICON_FA_GAMEPAD, 0, [this] {
+        tape_.takeOver(world_);
+        world_.paused = false;
+        gameFocused_ = !ejected_;
+    }, [this] { return playing() && tape_.mode() == Tape::Replay && seekTarget_ < 0; });
+    add("Game", "Save the session as a recording", ICON_FA_FLOPPY_DISK, 0, [this] { saveRecording(); }, [this] { return playing(); });
     add("Game", "Free camera while playing", ICON_FA_EJECT, ImGuiKey_F8, [this] {
         ejected_ = !ejected_;
         gameFocused_ = !ejected_;
@@ -1514,7 +1528,9 @@ RenderView Editor::frame(float dt) {
     if (pollTimer_ > 0.5f) {
         pollTimer_ = 0;
         world_.assets.pollChanges();
-        if (playing()) world_.scripts.reloadChanged();
+        if (playing()) {
+            if (world_.scripts.reloadChanged() > 0 && world_.paused && rerunOnChange_ && tape_.position() > 0) seek(seekTarget_ >= 0 ? seekTarget_ : tape_.position(), true);
+        }
         else if (world_.prefabsChanged()) refreshPrefabs();
         pollShaders();
     }
@@ -1546,6 +1562,7 @@ RenderView Editor::frame(float dt) {
     for (const auto& run : std::exchange(deferred_, {})) run();
     absorbPose();
     updateEdit();
+    updateSeek();
 
     world_.aspect = viewportSize_.x / viewportSize_.y;
     world_.frame(dt);
