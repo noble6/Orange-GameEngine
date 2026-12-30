@@ -79,7 +79,11 @@ Json World::readPrefab(const std::string& file) {
     }
     std::ifstream in(assets.resolve(file));
     Json json = in ? Json::parse(in, nullptr, false) : Json();
-    if (!json.is_object() || !json.contains("entities") || !json["entities"].is_array() || json["entities"].empty()) return Json();
+    if (!json.is_object() || !json.contains("entities") || !json["entities"].is_array()) return Json();
+    // Whoever uses a prefab can rely on this much, also if somebody edited the file by hand.
+    Json& entities = json["entities"];
+    entities.erase(std::remove_if(entities.begin(), entities.end(), [](const Json& e) { return !e.is_object(); }), entities.end());
+    if (entities.empty()) return Json();
     Json& list = json["entities"];
     // Files written by hand may lack ids or name no parent.
     for (std::size_t i = 0; i < list.size(); ++i) {

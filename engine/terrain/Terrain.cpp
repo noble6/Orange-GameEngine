@@ -139,10 +139,17 @@ bool TerrainAsset::read(const std::filesystem::path& file) {
     in.read(reinterpret_cast<char*>(&count), 4);
     in.read(reinterpret_cast<char*>(&size), 4);
     if (!in || std::memcmp(magic, kMagic, 4) != 0 || count < kChunk || count > kMaxCells || count % kChunk != 0 || !(size >= 0.1f && size <= 100.0f)) return false;
-    create(count, size);
-    in.read(reinterpret_cast<char*>(heights.data()), static_cast<std::streamsize>(heights.size() * 4));
-    in.read(reinterpret_cast<char*>(weights.data()), static_cast<std::streamsize>(weights.size() * 4));
+    // A file that ends too early leaves everything as it was.
+    const std::size_t points = static_cast<std::size_t>(count + 1) * static_cast<std::size_t>(count + 1);
+    std::vector<float> newHeights(points);
+    std::vector<std::uint32_t> newWeights(points);
+    in.read(reinterpret_cast<char*>(newHeights.data()), static_cast<std::streamsize>(points * 4));
+    in.read(reinterpret_cast<char*>(newWeights.data()), static_cast<std::streamsize>(points * 4));
     if (!in) return false;
+    create(count, size);
+    if (heights.size() != points || weights.size() != points) return false;
+    heights = std::move(newHeights);
+    weights = std::move(newWeights);
     for (float& h : heights) h = std::isfinite(h) ? std::clamp(h, -10000.0f, 10000.0f) : 0.0f;
     updateBlocks(0, 0, cells, cells);
     return true;

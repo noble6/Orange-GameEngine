@@ -144,6 +144,38 @@ bool AudioEngine::synthesize(const std::string& recipeJson, AudioClip& clip) {
     }
 }
 
+namespace {
+
+// How many bytes from the start are whole pages of an Ogg file. Each of them has a checksum.
+std::size_t soundPages(const std::vector<unsigned char>& data) {
+    static const std::array<std::uint32_t, 256> table = [] {
+        std::array<std::uint32_t, 256> t{};
+        for (std::uint32_t i = 0; i < 256; ++i) {
+            std::uint32_t r = i << 24;
+            for (int k = 0; k < 8; ++k) r = (r << 1) ^ ((r & 0x80000000u) != 0 ? 0x04c11db7u : 0u);
+            t[i] = r;
+        }
+        return t;
+    }();
+    std::size_t at = 0;
+    while (data.size() - at >= 27 && std::memcmp(data.data() + at, "OggS", 4) == 0) {
+        const std::size_t segments = data[at + 26];
+        std::size_t size = 27 + segments;
+        if (data.size() - at < size) break;
+        for (std::size_t i = 0; i < segments; ++i) size += data[at + 27 + i];
+        if (data.size() - at < size) break;
+        std::uint32_t sum = 0;
+        for (std::size_t i = 0; i < size; ++i) sum = (sum << 8) ^ table[(sum >> 24) ^ (i >= 22 && i < 26 ? 0u : data[at + i])];
+        std::uint32_t told = 0;
+        for (std::size_t i = 0; i < 4; ++i) told |= static_cast<std::uint32_t>(data[at + 22 + i]) << (8 * i);
+        if (sum != told) break;
+        at += size;
+    }
+    return at;
+}
+
+}  // namespace
+
 bool AudioEngine::read(const std::filesystem::path& path, AudioClip& clip) {
     std::string kind = path.extension().string();
     std::transform(kind.begin(), kind.end(), kind.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
@@ -157,6 +189,7 @@ bool AudioEngine::read(const std::filesystem::path& path, AudioClip& clip) {
         std::ifstream in(path, std::ios::binary);
         std::vector<std::uint8_t> data((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
         int error = 0;
+        data.resize(soundPages(data));  // The decoder trusts what it reads.
         const std::unique_ptr<stb_vorbis, CloseVorbis> v(data.empty() ? nullptr : stb_vorbis_open_memory(data.data(), static_cast<int>(data.size()), &error, nullptr));
         if (v == nullptr) return false;
         const stb_vorbis_info info = stb_vorbis_get_info(v.get());
