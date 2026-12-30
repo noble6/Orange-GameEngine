@@ -6,11 +6,14 @@ Linux and Vulkan 1.3. Developed on Arch based systems with RADV, tested in CI on
 
 | Area | State |
 | --- | --- |
-| Editor | Hierarchy, Inspector, Assets, Material, Environment, Console, Profiler, Render Graph, Optimizer, project hub, undo for every edit, play in editor, export |
-| Rendering | GPU culling, detail levels, clustered lights, sun and lamp shadows, ambient occlusion, bloom, fog, transparency, particles |
-| Animation | glTF skinning, clips, cross fades, attachments to bones |
-| Physics | Boxes, spheres, capsules, triangle meshes, joints, triggers, sleeping, character controller, rays |
-| Scripting | Lua 5.4 with hot reload |
+| Editor | Hierarchy, Inspector, Assets, Material, Environment, Terrain, Animation graph, Sequencer, Input, Console, Profiler, Render Graph, Optimizer, project hub, undo for every edit, play in editor, going back in a play session, export |
+| Rendering | GPU culling, detail levels, clustered lights, cached sun and lamp shadows, bounced sunlight, screen reflections, temporal anti-aliasing and upscaling, dynamic resolution, light in fog, ambient occlusion, bloom, depth of field, motion blur, eye adaptation, decals, water, transparency, particles |
+| Worlds | Terrain with erosion, sculpting and painting, grass, scattered plants, water with waves that physics uses |
+| Animation | glTF skinning, graphs with states, mixes, layers and events, cross fades, attachments to bones, ragdolls, sequences |
+| Prefabs | Linked instances with changes of their own, nesting, apply and revert |
+| Physics | Boxes, spheres, capsules, triangle meshes, terrain, joints with motors, limits and springs, triggers, sleeping, floating, character controller, rays |
+| Navigation | Walkable ground from colliders, paths, agents that avoid each other, links |
+| Scripting | Lua 5.4 with hot reload, input actions, menus, tasks, saved progress |
 | Audio | Mixer with positions, WAV files and synthesized effects |
 | Assets | glTF, OBJ, PNG, JPEG, TGA, BC4, BC5 and BC7 compression |
 | Checks | Unit tests, render tests with validation layers, editor self test, scene checks, GPU budgets |
@@ -19,12 +22,11 @@ Linux and Vulkan 1.3. Developed on Arch based systems with RADV, tested in CI on
 
 * Windows and macOS builds
 * Node based material editor and visual scripting. Materials are parameter files, logic is Lua
-* Animation state machines, blend trees and inverse kinematics
-* Global illumination, reflections beyond the sky, ray tracing
-* Terrain sculpting and streaming of large worlds
-* Navigation meshes
+* Inverse kinematics
+* Light that bounces from lamps, and more than one bounce in detail. Ray tracing hardware is not used
+* Streaming of worlds that do not fit into memory
 * Networking
-* Prefab instances are copies. Editing a prefab file does not change copies already placed
+* Music streaming, reverb and mixing groups. Sounds are loaded whole
 
 ## The original prototype
 

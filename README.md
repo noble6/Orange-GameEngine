@@ -14,22 +14,29 @@ A game engine and editor for Linux, written in C++20 and Vulkan, that treats per
 
 **It keeps you honest later.** The same checks and budgets run from the command line, so a build can fail when a scene breaks or gets too slow.
 
-**The simulation is deterministic.** Game logic and physics run at a fixed 60 Hz. The same input gives the same result at any frame rate.
+**The simulation is deterministic, so time runs both ways.** Game logic and physics run at a fixed 60 Hz. The same input gives the same result at any frame rate. The editor records it, and lets you go back to any moment of a play session, change the script and look again.
+
+![A paused game with the timeline](docs/images/timeline.jpg)
 
 ## Features
 
 * **Editor:** docked panels, gizmos with snapping, multi selection, undo for every edit, play in the editor with live inspection, asset browser with previews, command palette, profiler, render graph view, hot reload of scripts, materials and shaders, one click export of a standalone game
-* **Project hub:** start from a third person, first person or top down template, or from nothing
-* **Rendering:** GPU culling with two phase occlusion, automatic detail levels, clustered lights, cascaded sun shadows, cached lamp shadows, physically based materials, ambient occlusion, bloom, fog, transparency, particles
+* **Time travel:** pause a play session, drag the timeline back, change a script, and see the same moment again with the same input. Sessions can be saved, sent around, and replayed as tests
+* **Project hub:** start from a third person, first person or top down template, from Beacon Island, a small complete game, or from nothing
+* **Rendering:** GPU culling with two phase occlusion, automatic detail levels, clustered lights, cached sun and lamp shadows, physically based materials, bounced sunlight, screen reflections, temporal anti-aliasing and upscaling, dynamic resolution, light shafts in fog, ambient occlusion, bloom, depth of field, motion blur, eye adaptation, decals, water, transparency, particles
 * **Prefabs:** instances follow their file and keep their own changes, with apply, revert and nesting
-* **Animation:** skinned glTF models, a graph editor with states, mixes, layers and events, cross fades, objects attached to bones, reduced update rate in the distance
-* **Terrain:** landscapes generated with erosion, sculpting and painting brushes, four blended materials, detail levels
+* **Animation:** skinned glTF models, a graph editor with states, mixes, layers and events, cross fades, objects attached to bones, ragdolls, reduced update rate in the distance
+* **Sequencer:** cutscenes with camera shots and blends, keys on any property, animation, sound and events
+* **Terrain:** landscapes generated with erosion, sculpting and painting brushes, four blended materials, detail levels, grass and scattered plants placed by rules
+* **Water:** waves that look and act the same, floating bodies, swimming characters
 * **For whole games:** input actions with gamepads, menus, pausing, waiting tasks, saved progress, export to a folder
 * **Navigation:** walkable ground found from the colliders in milliseconds, paths, and agents that make way for each other
 * **Physics:** terrain, boxes, spheres, capsules and triangle meshes, joints with motors, limits, springs and breaking force, triggers, character controller, ray casts
 * **Scripting:** Lua 5.4 with properties in the Inspector
 * **Audio:** positional mixer, WAV files, synthesized effects
 * **Assets:** glTF, OBJ and common image formats, BC4, BC5 and BC7 texture compressor
+
+![Beacon Island, one of the templates](docs/images/island.jpg)
 
 ![Animation in the third person template](docs/images/animation.jpg)
 
@@ -80,13 +87,13 @@ Measured with `orange_player --stress=100000 --benchmark --offscreen --size=1920
 
 | 100,000 objects, 192.5 million triangles | |
 | --- | --- |
-| GPU time per frame | 3.16 ms median, 3.3 ms at the 99th percentile |
-| CPU time to record a frame | 0.07 ms median |
-| Objects drawn | 45,448. 47,090 were out of view and 7,463 hidden behind others |
-| Triangles drawn | 7.27 million |
+| GPU time per frame | 2.76 ms median, 3.1 ms at the 99th percentile |
+| CPU time to record a frame | 0.38 ms median, in the balanced power profile |
+| Objects drawn | 45,783. 47,090 were out of view and 7,171 hidden behind others |
+| Triangles drawn | 7.35 million |
 | Shading | 1.00 times per pixel |
 
-The templates and the sample game take about 1.5 ms per frame on the same card.
+The templates and the sample game take between 1.9 and 3.4 ms per frame on the same card, Beacon Island with its sea, grass and forest 3.0 ms.
 
 These numbers describe one synthetic scene on one computer. Run the command on yours.
 
@@ -96,9 +103,12 @@ These numbers describe one synthetic scene on one computer. Run the command on y
 
 * [Scripting](docs/scripting.md)
 * [Prefabs](docs/prefabs.md)
+* [Going back in time](docs/replay.md)
 * [Animation](docs/animation.md)
+* [Sequencer](docs/sequences.md)
 * [Terrain](docs/terrain.md)
 * [Navigation](docs/navigation.md)
+* [Light, camera, water and decals](docs/rendering.md)
 * [Finding and fixing slow frames](docs/optimizing.md)
 * [What works and what does not yet](ENGINE_STATUS.md)
 
@@ -109,7 +119,9 @@ orange_player [project] [options]
   --scene=FILE  --size=WxH  --frames=N  --screenshot=FILE  --stats  --no-vsync
   --headless    run the simulation without a window or GPU
   --offscreen   render without a window
-  --benchmark   report GPU time per pass
+  --benchmark   report GPU time per pass and CPU time per system
+  --record=FILE keep every input of the session
+  --replay=FILE run a recorded session, and say whether it went the same way
   --budget-ms=N fail when the GPU needs longer
   --audit       check every scene and exit
 ```

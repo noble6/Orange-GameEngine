@@ -9,6 +9,7 @@
 #include <string>
 #include <vector>
 
+#include "engine/core/CpuProfiler.h"
 #include "engine/core/Log.h"
 #include "engine/runtime/App.h"
 #include "engine/runtime/Project.h"
@@ -324,6 +325,7 @@ int main(int argc, char** argv) {
     std::vector<double> gpu;
     std::vector<double> cpu;
     std::vector<double> total;
+    std::vector<CpuScope> scopes;  // Sums over all measured frames.
     const auto onEvent = [&](const SDL_Event& e) {
         if (e.type == SDL_KEYDOWN && e.key.keysym.scancode == SDL_SCANCODE_ESCAPE) {
             if (app.world.input.uses("Escape")) app.world.input.handleEvent(e);  // The game has its own menu.
@@ -372,6 +374,11 @@ int main(int argc, char** argv) {
             gpu.push_back(app.renderer.stats().gpuMs);
             cpu.push_back(app.renderer.stats().recordMs);
             total.push_back(static_cast<double>(app.frameMs));
+            for (const CpuScope& c : CpuProfiler::get().lastFrame()) {
+                auto it = std::find_if(scopes.begin(), scopes.end(), [&](const CpuScope& have) { return std::strcmp(have.name, c.name) == 0 && have.depth == c.depth; });
+                if (it == scopes.end()) it = scopes.insert(scopes.end(), CpuScope{c.name, c.depth, 0, 0});
+                it->durationMs += c.durationMs;
+            }
         }
         if ((o.frames > 0 && frame >= o.frames) || over()) running = false;
     }
@@ -388,6 +395,11 @@ int main(int argc, char** argv) {
         std::printf("triangles         %.2f M drawn of %.2f M in scene\n", s.triangles / 1e6, static_cast<double>(s.sceneTriangles) / 1e6);
         if (s.screenPixels > 0) std::printf("shading           %.3f fragment runs per screen pixel\n", static_cast<double>(s.shadedPixels) / static_cast<double>(s.screenPixels));
         for (const PassTiming& t : app.renderer.timings()) std::printf("  %-18s %.3f ms\n", t.name.c_str(), t.smoothMs);
+        std::puts("CPU, mean");
+        for (const CpuScope& c : scopes) {
+            const double ms = c.durationMs / static_cast<double>(std::max<std::size_t>(total.size(), 1));
+            if (ms >= 0.002) std::printf("  %*s%-*s %.3f ms\n", c.depth * 2, "", 24 - c.depth * 2, c.name, ms);
+        }
     }
     int code = 0;
     if (o.budgetMs > 0) {

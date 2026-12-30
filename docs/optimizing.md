@@ -26,7 +26,7 @@
 
 ```bash
 orange_player game --audit                        # exit code 1 if anything is broken
-orange_player game --budget-ms=8 --offscreen      # exit code 1 if the 95th percentile GPU frame is over 8 ms
+orange_player game --budget-ms=8 --offscreen      # exit code 3 if the 95th percentile GPU frame is over 8 ms
 orange_player game --benchmark --offscreen        # pass by pass report
 orange_player --stress=100000 --benchmark --offscreen
 ```

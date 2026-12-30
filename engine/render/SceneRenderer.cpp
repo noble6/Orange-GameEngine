@@ -819,6 +819,7 @@ void SceneRenderer::uploadTextures(VkCommandBuffer) {
 }
 
 void SceneRenderer::syncMaterials(Frame& frame) {
+    ORANGE_PROFILE("materials");
     std::vector<MaterialAsset>& materials = assets_->materials();
     // Resolving map names can load textures, so do it before looking at the texture list.
     if (frame.materialVersion != assets_->materialVersion) {
@@ -902,6 +903,7 @@ void SceneRenderer::createShadowAtlas() {
 
 // Picks the lights that matter most from here, gives them atlas tiles, and decides which tiles to redraw.
 void SceneRenderer::planLocalShadows(World& world, const RenderView& view, Frame& frame) {
+    ORANGE_PROFILE("lamp shadows");
     shadowUpdates_.clear();
     Scene& scene = world.scene;
     struct Candidate {
@@ -1172,6 +1174,7 @@ void SceneRenderer::syncInstances(World& world, Frame& frame) {
 }
 
 void SceneRenderer::gatherLights(World& world, Frame& frame) {
+    ORANGE_PROFILE("lights");
     std::vector<GpuLight> list;
     Pool<Light>& pool = world.scene.pool<Light>();
     for (std::size_t i = 0; i < pool.size() && list.size() < 4096; ++i) {
@@ -1424,6 +1427,7 @@ void SceneRenderer::planSunShadows(const RenderView& view, const Vec3& toSun, fl
 }
 
 void SceneRenderer::fillGlobals(World& world, const RenderView& view, Frame& frame) {
+    ORANGE_PROFILE("view");
     const Environment& env = world.scene.environment;
     const float aspect = static_cast<float>(width_) / static_cast<float>(height_);
     GpuGlobals g{};
@@ -1552,6 +1556,7 @@ void SceneRenderer::fillGlobals(World& world, const RenderView& view, Frame& fra
 
 // Lists the parts of the ground near the camera that are in view. The placing itself happens on the GPU.
 void SceneRenderer::planGrass(World& world, const RenderView& view, Frame& frame) {
+    ORANGE_PROFILE("grass");
     struct Plan {
         Vec4 map, form, wind;
         Vec4 benders[8];
@@ -2055,7 +2060,10 @@ void SceneRenderer::render(VkCommandBuffer cmd, World& world, const RenderView& 
             }
         }
     }
-    updateDescriptors(frame);
+    {
+        ORANGE_PROFILE("descriptors");
+        updateDescriptors(frame);
+    }
 
     std::vector<std::uint32_t> selected;
     if (view.selection != nullptr) {
@@ -2074,7 +2082,10 @@ void SceneRenderer::render(VkCommandBuffer cmd, World& world, const RenderView& 
     }
     const bool overdraw = settings.view == DebugView::Overdraw;
     const bool hasTransparent = (!transparent_.empty() || !particles_.empty()) && settings.view == DebugView::Lit;
-    buildGraph(!selected.empty(), hasTransparent);
+    {
+        ORANGE_PROFILE("render graph");
+        buildGraph(!selected.empty(), hasTransparent);
+    }
 
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, layout_, 0, 1, &frame.set, 0, nullptr);
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, layout_, 0, 1, &frame.set, 0, nullptr);
