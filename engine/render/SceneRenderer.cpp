@@ -32,7 +32,8 @@ constexpr std::uint32_t kTileSize = 512;
 constexpr std::uint32_t kMaxTextures = 1024;
 constexpr std::uint32_t kMaxTimestamps = 64;
 constexpr std::uint32_t kChunk = 256;  // Instances per dirty chunk.
-constexpr std::uint32_t kClusterWords = 16 * 9 * 24 * 64;
+constexpr std::uint32_t kClusterWords = 16 * 9 * 24 * (64 + 16);  // Lamps, then decals.
+constexpr std::uint32_t kNoDecals = 8;  // Instance flag.
 constexpr VkFormat kHdrFormat = VK_FORMAT_B10G11R11_UFLOAT_PACK32;
 constexpr VkFormat kLdrFormat = VK_FORMAT_R8G8B8A8_UNORM;
 constexpr VkFormat kDepthFormat = VK_FORMAT_D32_SFLOAT;
@@ -50,6 +51,15 @@ struct GpuGlobals {
     Mat4 bounceInverse;
     Vec4 bounceGrid, bounceParams;
     std::uint32_t counts[4];
+    std::uint32_t more[4];
+};
+
+struct GpuDecal {
+    float rows[12];
+    float sphere[4];
+    float normal[4];
+    float params[4];
+    std::uint32_t material[4];
 };
 
 struct GpuMesh {
@@ -432,7 +442,7 @@ bool SceneRenderer::initialize(VulkanContext& context, AssetLibrary& assets, con
     const VkShaderStageFlags all = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT;
     bindings.push_back({0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, all, nullptr});
     for (std::uint32_t b = 1; b <= 10; ++b) bindings.push_back({b, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, all, nullptr});
-    for (std::uint32_t b = 12; b <= 22; ++b) bindings.push_back({b, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, all, nullptr});
+    for (std::uint32_t b = 12; b <= 23; ++b) bindings.push_back({b, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, all, nullptr});
     bindings.push_back({11, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, kMaxTextures, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr});
     std::vector<VkDescriptorBindingFlags> flags(bindings.size(), 0);
     flags.back() = VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT;
@@ -467,7 +477,7 @@ bool SceneRenderer::initialize(VulkanContext& context, AssetLibrary& assets, con
     vkCreatePipelineLayout(device, &pl, nullptr, &layout_);
 
     const VkDescriptorPoolSize sizes[] = {{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, kFramesInFlight},
-                                          {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 21 * kFramesInFlight},
+                                          {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 22 * kFramesInFlight},
                                           {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, kMaxTextures * kFramesInFlight}};
     VkDescriptorPoolCreateInfo dp{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
     dp.maxSets = kFramesInFlight;
@@ -1083,7 +1093,7 @@ void SceneRenderer::syncInstances(World& world, Frame& frame) {
             const bool clear = assets_->materials()[static_cast<std::size_t>(material)].transparent;
             g.mesh = shown ? static_cast<std::uint32_t>(mesh) : 0xFFFFFFFFu;
             g.material = static_cast<std::uint32_t>(material);
-            g.flags = (r.castShadows && !clear ? 1u : 0u) | (clear ? 2u : 0u);
+            g.flags = (r.castShadows && !clear ? 1u : 0u) | (clear ? 2u : 0u) | (r.decals ? 0u : kNoDecals);
             g.palette = assets_->meshes()[static_cast<std::size_t>(mesh)].skin.empty() ? 0 : world.animation.paletteFor(scene, pool.entities()[i]);
             writeInstance(scene, i);
             if (!shown) continue;
@@ -1180,6 +1190,44 @@ void SceneRenderer::gatherLights(World& world, Frame& frame) {
     stats_.lights = static_cast<std::uint32_t>(list.size());
     ensure(frame.buffers[Lights], std::max<std::size_t>(list.size(), 1) * sizeof(GpuLight), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true);
     if (!list.empty()) std::memcpy(frame.buffers[Lights].mapped, list.data(), list.size() * sizeof(GpuLight));
+}
+
+std::uint32_t SceneRenderer::gatherDecals(World& world, Frame& frame) {
+    Pool<Decal>& pool = world.scene.pool<Decal>();
+    std::vector<std::pair<float, GpuDecal>> list;
+    for (std::size_t i = 0; settings.decals && i < pool.size(); ++i) {
+        const Decal& d = pool.data()[i];
+        const Entity e = pool.entities()[i];
+        if (d.opacity <= 0 || d.material.empty() || !world.scene.activeInHierarchy(e)) continue;
+        Mat4 m = world.scene.transform(e).display;
+        const Vec3 center{m.m[3][0], m.m[3][1], m.m[3][2]};
+        if (const Entity on = world.scene.transform(e).parent; d.fixed.x > 0 && on != kNoEntity) {
+            Vec3 p, scale;
+            Quat turn;
+            decomposeTransform(world.scene.transform(on).display, p, turn, scale);
+            m = composeTransform(center, turn * world.scene.transform(e).rotation, d.fixed);
+        }
+        const Vec3 x = transformDirection(m, Vec3{0.5f, 0, 0}), y = transformDirection(m, Vec3{0, 0.5f, 0}), z = transformDirection(m, Vec3{0, 0, 0.5f});
+        if (std::fabs(dot(x, cross(y, z))) < 1e-12f) continue;
+        const float radius = std::sqrt(lengthSquared(x) + lengthSquared(y) + lengthSquared(z));
+        const bool seen = std::all_of(cullPlanes_.begin(), cullPlanes_.end(), [&](const Vec4& p) { return p.x * center.x + p.y * center.y + p.z * center.z + p.w > -radius; });
+        if (!seen) continue;
+        const float fade = d.life > 0 && d.fade > 0 ? std::clamp((d.life - d.age) / d.fade, 0.0f, 1.0f) : 1.0f;
+        const Mat4 inv = inverse(m);
+        const Vec3 up = normalizedOrZero(cross(z, x)) * (dot(cross(z, x), y) < 0 ? -1.0f : 1.0f);
+        GpuDecal& g = list.emplace_back(d.order, GpuDecal{}).second;
+        for (int r = 0; r < 3; ++r) {
+            for (int c = 0; c < 4; ++c) g.rows[r * 4 + c] = inv.m[c][r];
+        }
+        const float numbers[12] = {center.x, center.y, center.z, radius, up.x, up.y, up.z, 0, d.opacity * fade, std::cos(radians(std::min(d.maxAngle, 179.0f))) - 0.15f, 0, 0};
+        std::memcpy(g.sphere, numbers, sizeof numbers);
+        g.material[0] = static_cast<std::uint32_t>(assets_->material(d.material));
+    }
+    std::stable_sort(list.begin(), list.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    if (list.size() > 4096) list.resize(4096);
+    ensure(frame.buffers[Decals], std::max<std::size_t>(list.size(), 1) * sizeof(GpuDecal), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true);
+    for (std::size_t i = 0; i < list.size(); ++i) std::memcpy(static_cast<GpuDecal*>(frame.buffers[Decals].mapped) + i, &list[i].second, sizeof(GpuDecal));
+    return static_cast<std::uint32_t>(list.size());
 }
 
 void SceneRenderer::planBounceLight(const Environment& env, const RenderView& view, const Vec3& toSun, const Vec3& sunColor) {
@@ -1419,6 +1467,7 @@ void SceneRenderer::fillGlobals(World& world, const RenderView& view, Frame& fra
     g.counts[1] = stats_.lights;
     g.counts[2] = static_cast<std::uint32_t>(assets_->meshes().size());
     g.counts[3] = static_cast<std::uint32_t>(settings.view);
+    g.more[0] = gatherDecals(world, frame);
     ensure(frame.buffers[GlobalsBuffer], sizeof(GpuGlobals), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, true);
     std::memcpy(frame.buffers[GlobalsBuffer].mapped, &g, sizeof(g));
 }
@@ -1571,7 +1620,7 @@ void SceneRenderer::updateDescriptors(Frame& frame) {
     }
     const VkDescriptorBufferInfo extra[] = {{skins_.handle, 0, VK_WHOLE_SIZE}, {frame.buffers[Palettes].handle, 0, VK_WHOLE_SIZE}, {frame.buffers[ShadowViews].handle, 0, VK_WHOLE_SIZE},
                                             {frame.buffers[PastRows].handle, 0, VK_WHOLE_SIZE}, {frame.buffers[PastPalettes].handle, 0, VK_WHOLE_SIZE}, {shared_[BounceCells].handle, 0, VK_WHOLE_SIZE},
-                                            {frame.buffers[GrassPlan].handle, 0, VK_WHOLE_SIZE}, {frame.buffers[Ground].handle, 0, VK_WHOLE_SIZE}, {shared_[Blades].handle, 0, VK_WHOLE_SIZE}, {shared_[GrassArgs].handle, 0, VK_WHOLE_SIZE}, {shared_[Exposure].handle, 0, VK_WHOLE_SIZE}};
+                                            {frame.buffers[GrassPlan].handle, 0, VK_WHOLE_SIZE}, {frame.buffers[Ground].handle, 0, VK_WHOLE_SIZE}, {shared_[Blades].handle, 0, VK_WHOLE_SIZE}, {shared_[GrassArgs].handle, 0, VK_WHOLE_SIZE}, {shared_[Exposure].handle, 0, VK_WHOLE_SIZE}, {frame.buffers[Decals].handle, 0, VK_WHOLE_SIZE}};
     for (std::uint32_t i = 0; i < std::size(extra); ++i) {
         VkWriteDescriptorSet w{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
         w.dstSet = frame.set;

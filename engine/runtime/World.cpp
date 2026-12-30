@@ -240,6 +240,11 @@ void World::tick() {
         ORANGE_PROFILE("particles");
         particles.update(scene, kTick);
     }
+    for (std::size_t i = 0; i < scene.pool<Decal>().size(); ++i) {
+        Decal& d = scene.pool<Decal>().data()[i];
+        if (d.life > 0 && (d.age += kTick) >= d.life) requestDestroy(scene.pool<Decal>().entities()[i]);
+    }
+    flushDestroyed();
     startAudio();
     input.endTick();
     time += kTick;

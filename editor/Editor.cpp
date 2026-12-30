@@ -554,6 +554,27 @@ Entity Editor::createEntity(const std::string& name, const std::function<void(En
     return e;
 }
 
+Entity Editor::createDecal() {
+    std::error_code ec;
+    fs::create_directories(project_.root / "materials", ec);
+    if (!fs::exists(project_.root / "materials/splat.mat", ec)) {
+        std::ofstream(project_.root / "materials/splat.mat") << Json{{"baseColor", {0.55f, 0.12f, 0.08f, 1}}, {"roughness", 0.35f}, {"albedoMap", "builtin:splat"}}.dump(1) << '\n';
+    }
+    // Where the middle of the view meets something, facing out of it.
+    const Vec3 forward = rotate(camera.rotation(), Vec3{0, 0, -1});
+    float distance = 0;
+    Vec3 normal{0, 1, 0};
+    const bool hit = pick(camera.position, forward, &distance, &normal) != kNoEntity && distance < 200;
+    return createEntity("Decal", [&](Entity e) {
+        world_.scene.add<Decal>(e).material = "materials/splat.mat";
+        Transform& t = world_.scene.transform(e);
+        t.scale = Vec3{2, 1, 2};
+        if (!hit) return;
+        t.position = camera.position + forward * distance;
+        t.rotation = fromTo(Vec3{0, 1, 0}, normal);
+    });
+}
+
 void Editor::deleteSelection() {
     updateEdit();
     const std::vector<Entity> roots = selectionRoots();
@@ -799,6 +820,7 @@ void Editor::buildActions() {
     add("Create", "Scattered pines", ICON_FA_TREE, 0, [this] { createScatter("Pines"); });
     add("Create", "Scattered bushes", ICON_FA_LEAF, 0, [this] { createScatter("Bushes"); });
     add("Create", "Scattered rocks", ICON_FA_CUBES, 0, [this] { createScatter("Rocks"); });
+    add("Create", "Decal", ICON_FA_STAMP, 0, [this] { createDecal(); });
     add("Create", "Navigation area", ICON_FA_ROUTE, 0, [this] {
         createEntity("Navigation", [&](Entity e) { world_.scene.add<NavArea>(e); });
     }, [this] { return world_.scene.pool<NavArea>().size() == 0; });

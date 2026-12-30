@@ -159,7 +159,8 @@ private:
     void drawIcons(const ImVec2& origin, const ImVec2& size);
     void drawStats(const ImVec2& origin, const ImVec2& size);
     void buildLines();
-    Entity pick(const Vec3& origin, const Vec3& direction, float* distance = nullptr);
+    Entity pick(const Vec3& origin, const Vec3& direction, float* distance = nullptr, Vec3* normal = nullptr);
+    Entity decalAt(const Vec3& point);
     void mouseRay(const ImVec2& origin, const ImVec2& size, Vec3& from, Vec3& direction);
     CameraView editorView() const;
 
@@ -175,7 +176,8 @@ private:
     void drawTerrain();
     TerrainAsset* editedTerrain(Entity* entity);
     Entity createTerrain(int cells, float cell, const TerrainRecipe* recipe);
-    Entity createScatter(const std::string& what);  // Trees, Pines, Bushes or Rocks.
+    Entity createScatter(const std::string& what);
+    Entity createDecal();  // Trees, Pines, Bushes or Rocks.
     void beginStroke(TerrainAsset& t);
     void endStroke(TerrainAsset& t, const std::string& label);
     void applyTerrain(const Change& change, bool forward);

@@ -195,7 +195,8 @@ const std::vector<const char*>& AssetLibrary::builtinMeshes() {
 
 const std::vector<const char*>& AssetLibrary::builtinTextures() {
     static const std::vector<const char*> names{"builtin:white", "builtin:checker", "builtin:grid",          "builtin:noise",
-                                                "builtin:flat",  "builtin:bumps",   "builtin:bricks",        "builtin:bricks_normal"};
+                                                "builtin:flat",  "builtin:bumps",   "builtin:bricks",        "builtin:bricks_normal",
+                                                "builtin:splat", "builtin:hole",    "builtin:scorch"};
     return names;
 }
 
@@ -273,7 +274,7 @@ MeshAsset AssetLibrary::buildMesh(std::string name, std::vector<SourceVertex> so
     return mesh;
 }
 
-bool AssetLibrary::rayMesh(const MeshAsset& mesh, const Vec3& o, const Vec3& d, float& distance) {
+bool AssetLibrary::rayMesh(const MeshAsset& mesh, const Vec3& o, const Vec3& d, float& distance, Vec3* normal) {
     bool hit = false;
     if (mesh.lods.empty()) return false;
     for (std::uint32_t i = 0; i < mesh.lods[0].indexCount; i += 3) {
@@ -291,6 +292,7 @@ bool AssetLibrary::rayMesh(const MeshAsset& mesh, const Vec3& o, const Vec3& d, 
         if (u >= 0 && v >= 0 && u + v <= 1 && t > 0 && t < distance) {
             distance = t;
             hit = true;
+            if (normal != nullptr) *normal = cross(e1, e2);
         }
     }
     return hit;

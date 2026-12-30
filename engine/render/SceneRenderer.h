@@ -25,6 +25,7 @@ struct RenderSettings {
     bool bloom = true;
     bool antialiasing = true;
     bool airLight = true;
+    bool decals = true;
     bool lens = true;              // Depth of field and motion blur of the camera.
     bool grass = true;
     float grassDistance = 90.0f;
@@ -59,6 +60,7 @@ struct RenderSettings {
         v.field("antialiasing", antialiasing);
         v.field("airLight", airLight);
         v.field("lens", lens);
+        v.field("decals", decals);
         v.field("grass", grass);
         v.field("grassDistance", grassDistance, range(10.0f, 400.0f));
         v.field("grassDensity", grassDensity, range(0.05f, 1.0f));
@@ -145,7 +147,7 @@ public:
 
 private:
     enum ImageId { Depth, HiZ, Shadow, ShadowAtlas, AoRaw, Ao, Hdr, Bloom, Selection, Ldr, Velocity, Resolved, History, SunView, SunViewDepth, BounceVolume, AirNow, AirPast, AirSum, Lens, LensHalf, LensMotion, LensSoft, ImageCount };
-    enum BufferId { Instances, Meshes, Materials, Lights, Visible, DrawArgs, Visibility, Clusters, Stats, BounceCells, Exposure, Blades, GrassArgs, GrassPlan, Ground, GrassArgsTemplate, Particles, Palettes, ShadowViews, PastRows, PastPalettes, Lines, ArgsTemplate, StatsReadback, GlobalsBuffer, BufferCount };
+    enum BufferId { Instances, Meshes, Materials, Lights, Visible, DrawArgs, Visibility, Clusters, Stats, BounceCells, Exposure, Decals, Blades, GrassArgs, GrassPlan, Ground, GrassArgsTemplate, Particles, Palettes, ShadowViews, PastRows, PastPalettes, Lines, ArgsTemplate, StatsReadback, GlobalsBuffer, BufferCount };
     enum PipelineId {
         CullPipe, HizPipe, ClusterPipe, SsaoPipe, TemporalPipe, BouncePipe, BouncePublishPipe, BloomPipe, GrassPlacePipe, AirPipe, AirSumPipe, ExposurePipe, LensPipe,
         DepthPipe, SkinDepthPipe, ShadowPipe, SkinShadowPipe, LocalShadowPipe, SkinLocalShadowPipe,
@@ -203,6 +205,7 @@ private:
     void writeInstance(Scene& scene, std::size_t slot);
     void fillGlobals(World& world, const RenderView& view, Frame& frame);
     void gatherLights(World& world, Frame& frame);
+    std::uint32_t gatherDecals(World& world, Frame& frame);
     void planGrass(World& world, const RenderView& view, Frame& frame);
     std::vector<std::array<std::uint32_t, 4>> grassPlan_;
     bool air_ = false;       // Fog is lit through the air volume this frame.

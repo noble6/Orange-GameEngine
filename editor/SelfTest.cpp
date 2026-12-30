@@ -669,6 +669,34 @@ int Editor::selfTest() {
         s.destroy(s.findUuid(eyeId));
     }
 
+    // A decal colors what is in its box, can be clicked, and disappears after its time.
+    {
+        const Entity floor = s.create("Floor");
+        s.transform(floor).position = Vec3{0, 4.9f, 0};
+        s.transform(floor).scale = Vec3{12, 0.2f, 12};
+        s.add<MeshRenderer>(floor);
+        camera.position = Vec3{0, 10, 0.1f};
+        camera.pitch = -89;
+        camera.yaw = 0;
+        frames(20);
+        const Picture clean = shoot();
+        const Entity decal = createDecal();
+        s.transform(decal).scale = Vec3{6, 1, 6};
+        s.markDirty(decal);
+        select(kNoEntity);
+        frames(20);
+        const Picture dirty = shoot();
+        std::printf("decal: %.2f%% of the picture changes\n", clean.difference(dirty, 10) * 100);
+        check(clean.difference(dirty, 10) > 0.02, "a decal shows");
+        check(std::fabs(s.transform(decal).position.y - 5) < 0.02f && decalAt(Vec3{0, 5, 0}) == decal && decalAt(Vec3{5, 5, 0}) == kNoEntity, "a decal lies where the view meets a surface");
+        s.get<MeshRenderer>(floor)->decals = false;
+        s.pool<MeshRenderer>().touch();
+        frames(20);
+        check(clean.difference(shoot(), 10) < 0.001, "an object can refuse decals");
+        s.destroy(decal);
+        s.destroy(floor);
+    }
+
     // Grass grows where a layer that has some is painted, and nowhere else.
     {
         const Json blocks = s.save();

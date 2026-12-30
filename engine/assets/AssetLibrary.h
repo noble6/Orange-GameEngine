@@ -165,7 +165,7 @@ public:
     // Exposed for tests and tools.
     static MeshAsset buildMesh(std::string name, std::vector<SourceVertex> vertices, std::vector<std::uint32_t> indices, bool skinned = false);
     static PackedVertex pack(const SourceVertex& v);
-    static bool rayMesh(const MeshAsset& mesh, const Vec3& origin, const Vec3& direction, float& distance);
+    static bool rayMesh(const MeshAsset& mesh, const Vec3& origin, const Vec3& direction, float& distance, Vec3* normal = nullptr);
 
 private:
     int addMesh(MeshAsset&& mesh);

@@ -1077,6 +1077,36 @@ void testFrameRate() {
     CHECK(a.first == b.first && std::memcmp(&a.second, &b.second, sizeof(Vec3)) == 0);
 }
 
+void testDecals() {
+    const TempFolder folder("decals");
+    folder.write("scripts/mark.lua", R"(
+local Mark = {}
+function Mark:start()
+    self.a = Scene.decal("materials/hole.mat", vec3(0, 1, 0), vec3(1, 0, 0), {size = 0.5, life = 0.5, angle = 30})
+    self.b = Scene.decal("materials/hole.mat", vec3(0, 2, 0), nil, {on = Scene.find("Wall"), size = 0.5})
+end
+return Mark
+)");
+    World w;
+    w.assets.setRoot(folder.path);
+    const Entity wall = box(w.scene, Vec3{0, 0, 0}, Vec3{10, 4, 0.3f}, false);
+    w.scene.info(wall).name = "Wall";
+    const Entity e = w.scene.create("Marker");
+    w.scene.add<Script>(e).file = "scripts/mark.lua";
+    w.startPlay();
+    w.tick();
+    CHECK(w.scene.pool<Decal>().size() == 2);
+    const Entity a = w.scene.pool<Decal>().entities()[0];
+    const Entity b = w.scene.pool<Decal>().entities()[1];
+    const Vec3 up = normalizedOrZero(transformDirection(w.scene.transform(a).world, Vec3{0, 1, 0}));
+    CHECK(near(up.x, 1) && near(up.y, 0) && near(up.z, 0));
+    CHECK(w.scene.transform(b).parent == wall && near(translationOf(w.scene.transform(b).world).y, 2) && near(w.scene.get<Decal>(b)->fixed.x, 0.5f));
+    for (int i = 0; i < 40; ++i) w.tick();
+    CHECK(w.scene.pool<Decal>().size() == 1 && !w.scene.valid(a) && w.scene.valid(b));  // Its life is over.
+    const Vec3 flipped = rotate(fromTo(Vec3{0, 1, 0}, Vec3{0, -1, 0}), Vec3{0, 1, 0});
+    CHECK(near(flipped.y, -1));
+}
+
 void testNavigation() {
     const TempFolder folder("navigation");
     World w;
@@ -1220,7 +1250,7 @@ void testNavigation() {
     }
 }
 
-const std::pair<const char*, void (*)()> kTests[] = {{"scene", testScene}, {"prefabs", testPrefabs}, {"serialization", testSerialization}, {"physics", testPhysics}, {"characters", testCharacters}, {"mesh_colliders", testMeshColliders}, {"animation", testAnimation}, {"animation_graph", testAnimationGraph}, {"terrain", testTerrain}, {"scatter", testScatter}, {"navigation", testNavigation}, {"joints", testJoints}, {"scripts", testScripts}, {"script_kit", testScriptKit}, {"assets", testAssets}, {"textures", testTextures},
+const std::pair<const char*, void (*)()> kTests[] = {{"scene", testScene}, {"prefabs", testPrefabs}, {"serialization", testSerialization}, {"physics", testPhysics}, {"characters", testCharacters}, {"mesh_colliders", testMeshColliders}, {"animation", testAnimation}, {"animation_graph", testAnimationGraph}, {"terrain", testTerrain}, {"scatter", testScatter}, {"decals", testDecals}, {"navigation", testNavigation}, {"joints", testJoints}, {"scripts", testScripts}, {"script_kit", testScriptKit}, {"assets", testAssets}, {"textures", testTextures},
                                                      {"render_graph", testRenderGraph}, {"audit", testAudit}, {"determinism", testDeterminism}, {"frame_rate", testFrameRate}};
 
 }  // namespace

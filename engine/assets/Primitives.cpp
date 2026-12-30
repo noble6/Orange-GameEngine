@@ -232,6 +232,41 @@ bool generateTexture(const std::string& name, TextureAsset& tex) {
                 return Vec3{m.x * 0.5f + 0.5f, m.y * 0.5f + 0.5f, m.z * 0.5f + 0.5f};
             });
         }
+    } else if (name == "builtin:splat" || name == "builtin:hole" || name == "builtin:scorch") {
+        // Shapes for decals: the picture is in the alpha channel.
+        for (std::uint32_t y = 0; y < n; ++y) {
+            for (std::uint32_t x = 0; x < n; ++x) {
+                const float dx = (static_cast<float>(x) + 0.5f) / 256.0f - 1.0f;
+                const float dy = (static_cast<float>(y) + 0.5f) / 256.0f - 1.0f;
+                const float r = std::sqrt(dx * dx + dy * dy);
+                const float angle = std::atan2(dy, dx) / 6.2831853f + 0.5f;
+                const float grain = height(static_cast<int>(x), static_cast<int>(y));
+                const float rim = std::clamp((1.0f - r) * 8.0f, 0.0f, 1.0f);
+                float light = 1;
+                float alpha = 0;
+                if (name == "builtin:splat") {
+                    // Drops thrown out from the middle.
+                    const float arms = fbm(angle, 0.37f, 9);
+                    alpha = std::clamp((0.3f + 0.75f * arms * arms + 0.35f * (grain - 0.5f) - r) * 14.0f, 0.0f, 1.0f);
+                    const float ring = std::clamp((fbm(static_cast<float>(x) / 512.0f, static_cast<float>(y) / 512.0f, 24) - 0.62f - 0.22f * r) * 20.0f, 0.0f, 1.0f);
+                    alpha = std::max(alpha, ring);
+                    light = 0.85f + 0.3f * grain;
+                } else if (name == "builtin:hole") {
+                    const float edge = 0.17f + 0.08f * (fbm(angle, 0.71f, 14) - 0.5f);
+                    const float ray = std::pow(1.0f - std::fabs(2.0f * fbm(angle, 0.13f, 11) - 1.0f), 14.0f) * std::clamp(1.0f - r * 1.15f, 0.0f, 1.0f);
+                    const float chip = std::clamp((0.42f + 0.25f * (grain - 0.5f) - r) * 9.0f, 0.0f, 1.0f);
+                    const float core = std::clamp((edge - r) * 30.0f, 0.0f, 1.0f);
+                    light = mathLerp(0.62f + 0.3f * grain, 0.03f, std::max(core, ray * 0.9f));
+                    alpha = std::max({core, chip * 0.8f, ray});
+                } else {
+                    alpha = std::pow(std::clamp(1.0f - r * (0.85f + 0.5f * grain), 0.0f, 1.0f), 0.8f);
+                    light = 0.05f + 0.1f * grain;
+                }
+                std::uint8_t* p = &tex.data[(static_cast<std::size_t>(y) * n + x) * 4];
+                p[0] = p[1] = p[2] = static_cast<std::uint8_t>(std::clamp(light, 0.0f, 1.0f) * 255.0f + 0.5f);
+                p[3] = static_cast<std::uint8_t>(alpha * rim * 255.0f + 0.5f);
+            }
+        }
     } else {
         return false;
     }

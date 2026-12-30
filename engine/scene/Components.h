@@ -52,6 +52,7 @@ struct MeshRenderer {
     std::string material = "builtin:default";
     bool visible = true;
     bool castShadows = true;
+    bool decals = true;
 
     template <class V>
     void reflect(V& v) {
@@ -59,6 +60,7 @@ struct MeshRenderer {
         v.field("material", material, kind(FieldKind::Material));
         v.field("visible", visible);
         v.field("castShadows", castShadows);
+        v.field("decals", decals, range(0, 0, 0, "Show decals that reach this object"));
     }
 };
 
@@ -438,6 +440,31 @@ struct Scatter {
     }
 };
 
+// Lays a material over whatever is inside a box: dirt, signs, bullet holes. The box has the size of the scale, and the
+// picture faces up along its Y axis.
+struct Decal {
+    static constexpr const char* kName = "Decal";
+    std::string material;
+    float opacity = 1.0f;
+    float maxAngle = 60.0f;
+    float order = 0.0f;
+    float life = 0.0f;
+    float fade = 1.0f;
+    // Not saved. A size in the world, for decals stuck to things that are stretched.
+    float age = 0.0f;
+    Vec3 fixed{};
+
+    template <class V>
+    void reflect(V& v) {
+        v.field("material", material, kind(FieldKind::Material, "The alpha of its color texture is the shape"));
+        v.field("opacity", opacity, range(0.0f, 1.0f, 0.005f));
+        v.field("maxAngle", maxAngle, range(0.0f, 180.0f, 0.5f, "Surfaces turned away further than this stay clean"));
+        v.field("order", order, range(-1000.0f, 1000.0f, 1.0f, "Higher ones cover lower ones"));
+        v.field("life", life, range(0.0f, 10000.0f, 0.1f, "Seconds until it disappears in a game. 0 stays"));
+        v.field("fade", fade, range(0.0f, 100.0f, 0.05f, "Seconds it takes to fade at the end of its life"));
+    }
+};
+
 // Finds the places in a box where agents can walk, when the game starts. One per scene.
 struct NavArea {
     static constexpr const char* kName = "NavArea";
@@ -495,7 +522,7 @@ struct NavAgent {
 template <class... Ts>
 struct TypeList {};
 using OptionalComponents = TypeList<MeshRenderer, Light, Camera, RigidBody, Collider, CharacterController, Script,
-                                    AudioSource, ParticleEmitter, Animator, BoneAttachment, Joint, Terrain, Scatter, NavArea, NavAgent>;
+                                    AudioSource, ParticleEmitter, Animator, BoneAttachment, Joint, Terrain, Scatter, Decal, NavArea, NavAgent>;
 
 template <class Fn, class... Ts>
 void forEachType(TypeList<Ts...>, Fn&& fn) {

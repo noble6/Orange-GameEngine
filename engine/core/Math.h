@@ -277,6 +277,14 @@ inline Quat axisAngle(const Vec3& axis, float angle) noexcept {
     return Quat{a.x, a.y, a.z, std::cos(angle * 0.5f)};
 }
 
+// The shortest turn that brings one unit vector to another.
+inline Quat fromTo(const Vec3& a, const Vec3& b) noexcept {
+    const float d = dot(a, b);
+    if (d < -0.9999f) return axisAngle(std::fabs(a.x) < 0.7f ? normalizedOrZero(cross(a, Vec3{1, 0, 0})) : normalizedOrZero(cross(a, Vec3{0, 0, 1})), 3.14159265f);
+    const Vec3 c = cross(a, b);
+    return normalized(Quat{c.x, c.y, c.z, 1 + d});
+}
+
 // Euler angles in degrees, applied as yaw (Y), then pitch (X), then roll (Z).
 inline Quat fromEuler(const Vec3& deg) noexcept {
     return axisAngle(Vec3{0, 1, 0}, radians(deg.y)) * axisAngle(Vec3{1, 0, 0}, radians(deg.x)) *

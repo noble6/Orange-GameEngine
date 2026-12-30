@@ -769,6 +769,60 @@ int sceneInstantiate(lua_State* L) {
     return 1;
 }
 
+// Scene.decal(material, point, normal, {size, depth, angle, life, fade, opacity, order, on}).
+int sceneDecal(lua_State* L) {
+    World& world = worldOf(L);
+    Scene& scene = world.scene;
+    const std::string material = luaL_checkstring(L, 1);
+    const Vec3 point = toVec3(L, 2);
+    const Vec3 normal = lua_isnoneornil(L, 3) ? Vec3{0, 1, 0} : normalizedOrZero(toVec3(L, 3));
+    const bool options = lua_istable(L, 4);
+    const auto number = [&](const char* key, float fallback) {
+        if (!options) return fallback;
+        lua_getfield(L, 4, key);
+        const float v = static_cast<float>(luaL_optnumber(L, -1, static_cast<double>(fallback)));
+        lua_pop(L, 1);
+        return v;
+    };
+    const float size = number("size", 1);
+    const float depth = number("depth", std::max(size * 0.5f, 0.1f));
+    const float angle = number("angle", 0);
+    Decal d;
+    d.material = material;
+    d.life = number("life", 0);
+    d.fade = number("fade", 1);
+    d.opacity = number("opacity", 1);
+    d.order = number("order", 0);
+    Entity on = kNoEntity;
+    if (options) {
+        lua_getfield(L, 4, "on");
+        on = optEntity(L, -1);
+        lua_pop(L, 1);
+    }
+    const Entity e = scene.create("Decal");
+    Transform& t = scene.transform(e);
+    t.position = point;
+    t.rotation = fromTo(Vec3{0, 1, 0}, normal) * axisAngle(Vec3{0, 1, 0}, radians(angle));
+    t.scale = Vec3{size, depth, size};
+    scene.add<Decal>(e) = d;
+    scene.markDirty(e);
+    if (scene.valid(on)) {
+        // Turning a box inside something stretched would skew it, so it keeps its own size.
+        scene.updateTransforms();
+        Vec3 p, scale;
+        Quat turn;
+        decomposeTransform(scene.transform(on).world, p, turn, scale);
+        const Quat own = scene.transform(e).rotation;
+        scene.get<Decal>(e)->fixed = scene.transform(e).scale;
+        scene.setParent(e, on, true);
+        scene.transform(e).rotation = conjugate(turn) * own;
+        scene.transform(e).scale = Vec3{1, 1, 1};
+        scene.markDirty(e);
+    }
+    pushEntity(L, e);
+    return 1;
+}
+
 int sceneLoad(lua_State* L) {
     worldOf(L).requestScene(luaL_checkstring(L, 1));
     return 0;
@@ -1317,7 +1371,7 @@ void ScriptEngine::start(unsigned seed) {
     lua_setfield(L, -2, "__metatable");
     lua_pop(L, 1);
 
-    setFunctions(L, "Scene", {{"find", sceneFind}, {"create", sceneCreate}, {"instantiate", sceneInstantiate}, {"load", sceneLoad}, {"with", sceneWith}});
+    setFunctions(L, "Scene", {{"find", sceneFind}, {"create", sceneCreate}, {"instantiate", sceneInstantiate}, {"decal", sceneDecal}, {"load", sceneLoad}, {"with", sceneWith}});
     setFunctions(L, "Input", {{"key", inputKey}, {"pressed", inputPressed}, {"button", inputButton}, {"button_pressed", inputButtonPressed},
                               {"mouse", inputMouse}, {"wheel", inputWheel}, {"axis", inputAxis}, {"lock_mouse", inputLock}, {"action", inputAction}, {"action_pressed", inputActionPressed}, {"control_pressed", inputControlPressed},
                               {"bind", inputBind}, {"last_pressed", inputLast}, {"pad_used", inputPadUsed}, {"cursor", inputCursor}});

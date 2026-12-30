@@ -1,6 +1,7 @@
 #version 460
 #include "common.glsl"
 #include "lighting.glsl"
+#include "decals.glsl"
 #ifdef GRASS
 #include "grass.glsl"
 #endif
@@ -37,6 +38,9 @@ void main() {
 #else
     Instance inst = instances[inInstance];
     Surface s = evaluateSurface(materials[inst.material], inWorld, inNormal, inUv);
+#ifndef TRANSPARENT
+    if (g.more.x > 0 && (inst.flags & FLAG_NO_DECALS) == 0) applyDecals(s, inWorld, inNormal, gl_FragCoord.xy);
+#endif
 #endif
 #ifndef TRANSPARENT
     if (g.ao.z > 0) ao = mix(1.0, textureLod(aoMap, gl_FragCoord.xy * g.viewport.zw, 0).r, 1.0);

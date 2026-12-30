@@ -176,7 +176,7 @@ void Editor::mouseRay(const ImVec2& origin, const ImVec2& size, Vec3& from, Vec3
     direction = normalizedOrZero(rotate(v.rotation, Vec3{x * t * size.x / size.y, y * t, -1}));
 }
 
-Entity Editor::pick(const Vec3& origin, const Vec3& direction, float* distance) {
+Entity Editor::pick(const Vec3& origin, const Vec3& direction, float* distance, Vec3* normal) {
     Scene& s = world_.scene;
     Pool<MeshRenderer>& pool = s.pool<MeshRenderer>();
     Entity best = kNoEntity;
@@ -197,8 +197,14 @@ Entity Editor::pick(const Vec3& origin, const Vec3& direction, float* distance) 
         // Unnormalized local direction keeps distances in world units.
         const Mat4 inv = inverse(world);
         float d = nearest;
-        if (AssetLibrary::rayMesh(mesh, transformPoint(inv, origin), transformDirection(inv, direction), d) && d < nearest) {
+        Vec3 up;
+        if (AssetLibrary::rayMesh(mesh, transformPoint(inv, origin), transformDirection(inv, direction), d, &up) && d < nearest) {
             nearest = d;
+            if (normal != nullptr) {
+                // Normals turn with the transposed inverse.
+                *normal = normalizedOrZero(Vec3{inv.m[0][0] * up.x + inv.m[0][1] * up.y + inv.m[0][2] * up.z, inv.m[1][0] * up.x + inv.m[1][1] * up.y + inv.m[1][2] * up.z, inv.m[2][0] * up.x + inv.m[2][1] * up.y + inv.m[2][2] * up.z});
+                if (dot(*normal, direction) > 0) *normal = *normal * -1.0f;
+            }
             best = planted ? s.transform(e).parent : e;
         }
     }
@@ -208,13 +214,30 @@ Entity Editor::pick(const Vec3& origin, const Vec3& direction, float* distance) 
         if (t == nullptr || !s.activeInHierarchy(e)) continue;
         const Mat4 inv = inverse(s.transform(e).display);
         float d = nearest;
-        Vec3 normal;
-        if (t->raycast(transformPoint(inv, origin), transformDirection(inv, direction), d, normal) && d < nearest) {
+        Vec3 slope;
+        if (t->raycast(transformPoint(inv, origin), transformDirection(inv, direction), d, slope) && d < nearest) {
             nearest = d;
+            if (normal != nullptr) *normal = normalizedOrZero(transformDirection(s.transform(e).display, slope));
             best = e;
         }
     }
     if (distance != nullptr) *distance = nearest;
+    return best;
+}
+
+Entity Editor::decalAt(const Vec3& point) {
+    Scene& s = world_.scene;
+    Pool<Decal>& pool = s.pool<Decal>();
+    Entity best = kNoEntity;
+    float order = -FLT_MAX;
+    for (std::size_t i = 0; i < pool.size(); ++i) {
+        const Entity e = pool.entities()[i];
+        const Vec3 p = transformPoint(inverse(s.transform(e).display), point);
+        // The corners of a picture tend to be empty.
+        if (std::fabs(p.y) > 0.5f || p.x * p.x + p.z * p.z > 0.25f || pool.data()[i].order < order || !s.activeInHierarchy(e)) continue;
+        order = pool.data()[i].order;
+        best = e;
+    }
     return best;
 }
 
@@ -475,6 +498,11 @@ void Editor::buildLines() {
             for (int i = 0; i < 3; ++i) box.m[3][i] = (&p.x)[i];
             lines_.box(box, n->size * -0.5f, n->size * 0.5f, IM_COL32(90, 200, 255, 200));
         }
+        if (s.get<Decal>(e) != nullptr) {
+            const ImU32 teal = IM_COL32(90, 230, 190, 230);
+            lines_.box(s.transform(e).display, Vec3{-0.5f, -0.5f, -0.5f}, Vec3{0.5f, 0.5f, 0.5f}, teal);
+            lines_.line(p, p + transformDirection(s.transform(e).display, Vec3{0, 1, 0}), teal);
+        }
         if (const Scatter* c = s.get<Scatter>(e)) {
             // The edge of the area, laid over the ground.
             Vec3 last;
@@ -611,7 +639,12 @@ void Editor::drawViewport(float dt) {
         Vec3 from;
         Vec3 direction;
         mouseRay(origin, size, from, direction);
-        const Entity e = pick(from, direction);
+        float distance = 0;
+        Entity e = pick(from, direction, &distance);
+        if (e != kNoEntity) {
+            const Entity decal = decalAt(from + direction * distance);
+            if (decal != kNoEntity) e = decal;
+        }
         const bool add = ImGui::GetIO().KeyShift || ImGui::GetIO().KeyCtrl;
         if (e != kNoEntity || !add) select(e, add);
     }

@@ -31,4 +31,14 @@ void main() {
     }
     clusters[base] = count;
     if (count > 0) atomicAdd(stats.lightRefs, count);
+
+    if (g.more.x == 0) return;
+    uint list = decalCell(base);
+    count = 0;
+    for (uint i = 0; i < g.more.x && count < DECAL_STRIDE - 1; ++i) {
+        vec3 c = (g.view * vec4(decals[i].sphere.xyz, 1)).xyz;
+        vec3 d = c - clamp(c, boxMin, boxMax);
+        if (dot(d, d) <= decals[i].sphere.w * decals[i].sphere.w) clusters[list + 1 + count++] = i;
+    }
+    clusters[list] = count;
 }

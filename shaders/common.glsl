@@ -8,10 +8,12 @@
 #define CLUSTER_Y 9
 #define CLUSTER_Z 24
 #define CLUSTER_STRIDE 64
+#define DECAL_STRIDE 16
 
 #define FLAG_CAST_SHADOWS 1u
 #define FLAG_TRANSPARENT 2u
 #define FLAG_MOVED 4u
+#define FLAG_NO_DECALS 8u
 
 struct Instance {
     vec4 row0, row1, row2;
@@ -52,6 +54,14 @@ struct GpuLight {
     vec4 params;     // x: cos inner, y: 1 based first shadow view or 0
 };
 
+struct Decal {
+    vec4 row0, row1, row2;  // From the world into a box of size 1 around the origin.
+    vec4 sphere;
+    vec4 normal;
+    vec4 params;            // x: opacity, y: cosine of the steepest angle
+    uint material, pad0, pad1, pad2;
+};
+
 // One cached shadow map view of a point or spot light.
 struct ShadowView {
     mat4 viewProj;
@@ -86,6 +96,7 @@ layout(set = 0, binding = 0, std140) uniform Globals {
     vec4 bounceGrid;               // corner, cell size
     vec4 bounceParams;             // strength, 1 if ready, area of one sample, 1 with screen reflections
     uvec4 counts;                  // instances, lights, meshes, debug mode
+    uvec4 more;                    // decals
 } g;
 
 layout(set = 0, binding = 1, std430) readonly buffer Instances { Instance instances[]; };
@@ -93,6 +104,11 @@ layout(set = 0, binding = 2, std430) readonly buffer Meshes { Mesh meshes[]; };
 layout(set = 0, binding = 3, std430) readonly buffer Materials { Material materials[]; };
 layout(set = 0, binding = 4, std430) readonly buffer Lights { GpuLight lights[]; };
 layout(set = 0, binding = 14, std430) readonly buffer ShadowViews { ShadowView shadowViews[]; };
+
+layout(set = 0, binding = 23, std430) readonly buffer Decals { Decal decals[]; };
+
+// Lists of decals follow the lists of lamps, for the same parts of the view.
+uint decalCell(uint cluster) { return CLUSTER_X * CLUSTER_Y * CLUSTER_Z * CLUSTER_STRIDE + cluster / CLUSTER_STRIDE * DECAL_STRIDE; }
 
 layout(push_constant) uniform Push {
     uint mode;
