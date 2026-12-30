@@ -530,6 +530,7 @@ void SceneRenderer::createShadowMap() {
     d.usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
     vk_->createImage(d, images_[Shadow]);
     tracks_["shadow_map"] = Track{};
+    for (Cascade& c : cascades_) c.valid = false;
 }
 
 bool SceneRenderer::ensure(GpuBuffer& b, VkDeviceSize size, VkBufferUsageFlags usage, bool host, bool readback) {
@@ -708,7 +709,7 @@ void SceneRenderer::syncMaterials(Frame& frame) {
 // Remembers where a shadow caster is, so cached light views around it get redrawn.
 void SceneRenderer::noteMoved(std::size_t slot) {
     const GpuInstance& g = instances_[slot];
-    if (shadowLights_.empty() || (g.flags & 1u) == 0 || g.mesh == 0xFFFFFFFFu) return;
+    if ((shadowLights_.empty() && !sunShadows_) || (g.flags & 1u) == 0 || g.mesh == 0xFFFFFFFFu) return;
     const MeshAsset& mesh = assets_->meshes()[g.mesh];
     const float* r = g.rows;
     const Vec3 c{r[0] * mesh.center.x + r[1] * mesh.center.y + r[2] * mesh.center.z + r[3], r[4] * mesh.center.x + r[5] * mesh.center.y + r[6] * mesh.center.z + r[7],
@@ -836,8 +837,6 @@ void SceneRenderer::planLocalShadows(World& world, const RenderView& view, Frame
         }
         for (int k = 0; touched && k < s.count; ++k) shadowTiles_[static_cast<std::size_t>(s.base + k)].dirty = true;
     }
-    castersChanged_ = false;
-    movedCasters_.clear();
 
     // Oldest first, so a busy scene spreads its updates evenly instead of starving some lights.
     for (int t = 0; t < static_cast<int>(shadowTiles_.size()); ++t) {
@@ -987,6 +986,68 @@ void SceneRenderer::gatherLights(World& world, Frame& frame) {
     if (!list.empty()) std::memcpy(frame.buffers[Lights].mapped, list.data(), list.size() * sizeof(GpuLight));
 }
 
+// Fits the cascades to the view and decides which ones have to be drawn again. Cascades are spheres around
+// frustum slices, so their size does not depend on where the camera looks.
+void SceneRenderer::planSunShadows(const RenderView& view, const Vec3& toSun, float distance, float* splits) {
+    // Extra radius to move in, and the most frames that a moving caster may lag behind. Distant shadows cover
+    // few pixels, so they can do with fewer updates.
+    constexpr float kMargin[kCascades] = {0.0f, 0.06f, 0.10f, 0.14f};
+    constexpr int kLag[kCascades] = {1, 1, 2, 4};
+    const float aspect = static_cast<float>(width_) / static_cast<float>(height_);
+    const float zn = view.camera.nearPlane;
+    const float tanY = std::tan(radians(view.camera.fov) * 0.5f);
+    const float tanX = tanY * aspect;
+    const float k = tanX * tanX + tanY * tanY;
+    const Mat4 rot = lookAt(Vec3{}, -toSun, std::fabs(toSun.y) > 0.99f ? Vec3{0, 0, 1} : Vec3{0, 1, 0});
+    anyCascade_ = false;
+    float start = zn;
+    for (std::uint32_t i = 0; i < kCascades; ++i) {
+        const float p = static_cast<float>(i + 1) / static_cast<float>(kCascades);
+        const float base = std::max(zn, 0.5f);
+        const float split = mathLerp(base + (distance - base) * p, base * std::pow(distance / base, p), 0.8f);
+        splits[i] = split;
+        Cascade& c = cascades_[i];
+        c.draw = false;
+        if (!sunShadows_) {
+            c.valid = false;
+            continue;
+        }
+        // Smallest sphere through the slice corners.
+        const float centerZ = std::min(split, 0.5f * (start + split) * (1 + k));
+        const float needed = std::ceil(std::sqrt((split - centerZ) * (split - centerZ) + split * split * k) * 16.0f) / 16.0f;
+        start = split;
+        const float radius = settings.shadowCaching ? needed * (1 + kMargin[i]) : needed;
+        const float texel = 2 * radius / static_cast<float>(settings.shadowResolution);
+        const Vec3 wanted = transformPoint(rot, view.camera.position + rotate(view.camera.rotation, Vec3{0, 0, -centerZ}));
+        // Whole texels, so edges do not shimmer.
+        const Vec3 center{std::floor(wanted.x / texel) * texel, std::floor(wanted.y / texel) * texel, std::floor(wanted.z / texel) * texel};
+
+        const bool turned = lengthSquared(toSun - c.toSun) > 0;
+        c.dirty = c.dirty || castersChanged_ || turned;
+        for (std::size_t m = 0; m < movedCasters_.size() && !c.dirty; ++m) {
+            // Anything between the sun and the cascade counts, whatever its height.
+            const Vec3 at = transformPoint(rot, movedCasters_[m].center);
+            const float reach = c.radius + movedCasters_[m].radius;
+            c.dirty = std::fabs(at.x - c.center.x) < reach && std::fabs(at.y - c.center.y) < reach && at.z > c.center.z - reach;
+        }
+        ++c.age;
+        const bool covered = c.valid && c.radius == radius &&
+                             (kMargin[i] > 0 ? length(turned ? Vec3{} : wanted - c.center) + needed <= c.radius : lengthSquared(center - c.center) == 0);
+        if (settings.shadowCaching && covered && (!c.dirty || (!castersChanged_ && c.age < kLag[i]))) continue;
+        c.draw = c.valid = anyCascade_ = true;
+        c.dirty = false;
+        c.age = 0;
+        c.center = center;
+        c.radius = radius;
+        c.toSun = toSun;
+        const float depth = radius * 2 + 60.0f;
+        c.matrix = orthographic(center.x - radius, center.x + radius, center.y - radius, center.y + radius, -(center.z + radius + 60.0f), -(center.z - radius)) * rot;
+        c.scale = Vec4{1 / radius, 1 / radius, 1 / depth, texel};
+    }
+    castersChanged_ = false;
+    movedCasters_.clear();
+}
+
 void SceneRenderer::fillGlobals(World& world, const RenderView& view, Frame& frame) {
     const Environment& env = world.scene.environment;
     const float aspect = static_cast<float>(width_) / static_cast<float>(height_);
@@ -1035,36 +1096,11 @@ void SceneRenderer::fillGlobals(World& world, const RenderView& view, Frame& fra
         break;
     }
 
-    // Cascades: spheres around frustum slices, snapped to whole texels so edges do not shimmer.
-    const Vec3 toSun{g.sunDirection.x, g.sunDirection.y, g.sunDirection.z};
     const float zn = view.camera.nearPlane;
-    const float zf = std::max(env.shadowDistance, zn * 4);
-    const float tanY = std::tan(radians(view.camera.fov) * 0.5f);
-    const float tanX = tanY * aspect;
-    float start = zn;
+    planSunShadows(view, Vec3{g.sunDirection.x, g.sunDirection.y, g.sunDirection.z}, std::max(env.shadowDistance, zn * 4), g.cascadeSplits);
     for (std::uint32_t i = 0; i < kCascades; ++i) {
-        const float p = static_cast<float>(i + 1) / static_cast<float>(kCascades);
-        const float base = std::max(zn, 0.5f);
-        const float split = mathLerp(base + (zf - base) * p, base * std::pow(zf / base, p), 0.8f);
-        g.cascadeSplits[i] = split;
-        if (!sunShadows_) continue;
-        const float k = tanX * tanX + tanY * tanY;
-        // Smallest sphere through the slice corners.
-        const float centerZ = std::min(split, 0.5f * (start + split) * (1 + k));
-        const float radius = std::ceil(std::sqrt((split - centerZ) * (split - centerZ) + split * split * k) * 16.0f) / 16.0f;
-        const Vec3 center = eye + rotate(view.camera.rotation, Vec3{0, 0, -centerZ});
-        const Vec3 up = std::fabs(toSun.y) > 0.99f ? Vec3{0, 0, 1} : Vec3{0, 1, 0};
-        const float texel = 2 * radius / static_cast<float>(settings.shadowResolution);
-        const Mat4 rot = lookAt(Vec3{}, -toSun, up);
-        Vec3 lc = transformPoint(rot, center);
-        lc.x = std::floor(lc.x / texel) * texel;
-        lc.y = std::floor(lc.y / texel) * texel;
-        lc.z = std::floor(lc.z / texel) * texel;
-        const float depth = radius * 2 + 60.0f;
-        const Mat4 ortho = orthographic(lc.x - radius, lc.x + radius, lc.y - radius, lc.y + radius, -(lc.z + radius + 60.0f), -(lc.z - radius));
-        g.cascade[i] = ortho * rot;
-        g.cascadeScale[i] = Vec4{1 / radius, 1 / radius, 1 / depth, texel};
-        start = split;
+        g.cascade[i] = cascades_[i].matrix;
+        g.cascadeScale[i] = cascades_[i].scale;
     }
 
     g.skyTop = color4(env.skyTop, env.skyIntensity);
@@ -1285,8 +1321,9 @@ void SceneRenderer::barriersFor(VkCommandBuffer cmd, const CompiledRenderPass& p
             m.srcAccessMask = from.access;
             m.dstStageMask = to.stage;
             m.dstAccessMask = to.access;
-            // First use in a frame: old contents are not needed, so let the driver drop them. The atlas is a cache and keeps them.
-            m.oldLayout = b.stateBefore == RenderResourceState::Undefined && it->second != ShadowAtlas ? VK_IMAGE_LAYOUT_UNDEFINED : track.layout;
+            // First use in a frame: old contents are not needed, so let the driver drop them, except for images that are caches.
+            const bool keep = it->second == ShadowAtlas || it->second == Shadow;
+            m.oldLayout = b.stateBefore == RenderResourceState::Undefined && !keep ? VK_IMAGE_LAYOUT_UNDEFINED : track.layout;
             m.newLayout = to.layout;
             m.srcQueueFamilyIndex = m.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
             m.image = images_[static_cast<std::size_t>(it->second)].handle;
@@ -1314,7 +1351,7 @@ void SceneRenderer::barriersFor(VkCommandBuffer cmd, const CompiledRenderPass& p
 void SceneRenderer::buildGraph(bool selection, bool hasTransparent) {
     const bool ao = settings.ambientOcclusion;
     const bool bloom = settings.bloom && settings.view == DebugView::Lit;
-    const std::uint64_t key = (selection ? 1u : 0u) | (hasTransparent ? 2u : 0u) | (ao ? 4u : 0u) | (bloom ? 8u : 0u) | (sunShadows_ ? 16u : 0u) | (shadowUpdates_.empty() ? 0u : 32u);
+    const std::uint64_t key = (selection ? 1u : 0u) | (hasTransparent ? 2u : 0u) | (ao ? 4u : 0u) | (bloom ? 8u : 0u) | (anyCascade_ ? 16u : 0u) | (shadowUpdates_.empty() ? 0u : 32u);
     if (key == graphKey_) return;
     graphKey_ = key;
 
@@ -1330,7 +1367,7 @@ void SceneRenderer::buildGraph(bool selection, bool hasTransparent) {
     n.push_back({"depth_pyramid", true, {"depth_early"}, {read("depth", S::ShaderResource), write("hiz", S::UnorderedAccess)}});
     n.push_back({"cull_late", true, {"depth_pyramid"}, {read("hiz", S::ShaderResource), modify("draw_args", S::UnorderedAccess), modify("visible_list", S::UnorderedAccess), modify("gpu_stats", S::UnorderedAccess), modify("visibility", S::UnorderedAccess)}});
     n.push_back({"depth_late", true, {"cull_late"}, {read("draw_args", S::IndirectArgument), read("visible_list", S::ShaderResource), modify("depth", S::DepthStencilTarget)}});
-    n.push_back({"shadows", sunShadows_, {"depth_late"}, {read("draw_args", S::IndirectArgument), read("visible_list", S::ShaderResource), write("shadow_map", S::DepthStencilTarget)}});
+    n.push_back({"shadows", anyCascade_, {"depth_late"}, {read("draw_args", S::IndirectArgument), read("visible_list", S::ShaderResource), modify("shadow_map", S::DepthStencilTarget)}});
     n.push_back({"local_shadows", !shadowUpdates_.empty(), {"depth_late"}, {read("draw_args", S::IndirectArgument), read("visible_list", S::ShaderResource), modify("shadow_atlas", S::DepthStencilTarget)}});
     n.push_back({"light_clusters", true, {"cull_late"}, {write("clusters", S::UnorderedAccess), modify("gpu_stats", S::UnorderedAccess)}});
     n.push_back({"ambient_occlusion", ao, {"depth_late"}, {read("depth", S::ShaderResource), write("ao_raw", S::UnorderedAccess)}});
@@ -1482,12 +1519,15 @@ void SceneRenderer::render(VkCommandBuffer cmd, World& world, const RenderView& 
         bind(cmd, CullPipe);
         pushImages(cmd, true, {{0, images_[HiZ].view, readOnly, nearestClamp_}});
         dispatchCull(cmd, 1, 0, 1);
-        for (std::uint32_t c = 0; sunShadows_ && c < kCascades; ++c) dispatchCull(cmd, 2, c, 2 + c);
+        for (std::uint32_t c = 0; c < kCascades; ++c) {
+            if (cascades_[c].draw) dispatchCull(cmd, 2, c, 2 + c);
+        }
         for (std::size_t u = 0; u < shadowUpdates_.size(); ++u) dispatchCull(cmd, 3, static_cast<std::uint32_t>(shadowUpdates_[u]), kLocalPass + static_cast<std::uint32_t>(u));
     };
     executors_["depth_late"] = [&](VkCommandBuffer) { depthPass(false, 1); };
     executors_["shadows"] = [&](VkCommandBuffer) {
         for (std::uint32_t c = 0; c < kCascades; ++c) {
+            if (!cascades_[c].draw) continue;
             beginPass(cmd, images_[Shadow].width, images_[Shadow].height, VK_NULL_HANDLE, false, images_[Shadow].layerViews[c], true, true, false);
             bindGeometry(cmd);
             Push p;

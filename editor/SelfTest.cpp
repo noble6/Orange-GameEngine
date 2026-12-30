@@ -4,6 +4,7 @@
 #include <imgui.h>
 #include <imgui_internal.h>
 #include <ImGuizmo.h>
+#include <stb_image.h>
 #include <stb_image_write.h>
 
 #include "editor/Editor.h"
@@ -216,6 +217,33 @@ int Editor::selfTest() {
     check(s.save() == moved, "undo history follows");
     check(renameAsset("looks", "materials", trouble), "rename back");
     check(s.save() == named, "renaming back restores the scene");
+
+    // Cached sun shadows look like shadows that are drawn every frame, also after the camera moved.
+    const auto picture = [&](bool caching) {
+        app_.renderer.settings.shadowCaching = caching;
+        const Vec3 home = camera.position;
+        for (int i = 0; i < 30; ++i) {
+            camera.position = home + Vec3{static_cast<float>(i) * 0.05f, 0, 0};
+            frames(1);
+        }
+        const std::string file = (root / "picture.png").string();
+        app_.screenshot(file);
+        camera.position = home;
+        int w = 0;
+        int h = 0;
+        int n = 0;
+        unsigned char* data = stbi_load(file.c_str(), &w, &h, &n, 3);
+        std::vector<unsigned char> pixels(data, data + (data != nullptr ? w * h * 3 : 0));
+        stbi_image_free(data);
+        return pixels;
+    };
+    const std::vector<unsigned char> cached = picture(true);
+    const std::vector<unsigned char> drawn = picture(false);
+    app_.renderer.settings.shadowCaching = true;
+    std::size_t wrong = 0;
+    for (std::size_t i = 0; i < std::min(cached.size(), drawn.size()); ++i) wrong += std::abs(cached[i] - drawn[i]) > 24;
+    std::printf("shadow cache: %zu of %zu values differ\n", wrong, drawn.size());
+    check(!drawn.empty() && cached.size() == drawn.size() && wrong < drawn.size() / 200, "cached shadows match");
 
     // Measuring leaves the settings alone, fitting changes them only when the budget asks for it.
     RenderSettings& settings = app_.renderer.settings;

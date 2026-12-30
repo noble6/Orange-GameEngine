@@ -27,6 +27,8 @@ struct Options {
     bool offscreen = false;
     bool stats = false;
     bool benchmark = false;
+    bool fly = false;
+    bool cacheShadows = true;
     bool audit = false;
     double budgetMs = 0;
     bool vsync = true;
@@ -47,6 +49,8 @@ void usage() {
         "  --frames=N         stop after N frames\n"
         "  --screenshot=FILE  save the last frame as PNG (needs --frames)\n"
         "  --benchmark        vsync off, print a timing report at the end\n"
+        "  --fly              move the camera along a fixed path, for benchmarks that are not a still picture\n"
+        "  --no-shadow-cache  draw every sun shadow cascade every frame, to compare\n"
         "  --budget-ms=X      benchmark, and exit with code 3 if the GPU needs longer (95th percentile)\n"
         "  --audit            list broken references and wasted work in the scene, code 1 on errors\n"
         "  --stress=N         ignore scenes and draw N objects\n"
@@ -161,6 +165,8 @@ int main(int argc, char** argv) {
         else if (a == "--offscreen") o.offscreen = true;
         else if (a == "--stats") o.stats = true;
         else if (a == "--benchmark") o.benchmark = true;
+        else if (a == "--fly") o.fly = true;
+        else if (a == "--no-shadow-cache") o.cacheShadows = false;
         else if (a == "--no-vsync") o.vsync = false;
         else if (a == "--help" || a == "-h") {
             usage();
@@ -260,6 +266,7 @@ int main(int argc, char** argv) {
     }
     app.renderer.settings.load(project.render);
     app.renderer.settings.loadEnvironment();
+    app.renderer.settings.shadowCaching = o.cacheShadows;
     app.renderer.settings.view = static_cast<DebugView>(o.view);
     if (o.offscreen) app.fixedDelta = 1.0f / 60.0f;
     app.world.startPlay(o.seed);
@@ -294,6 +301,12 @@ int main(int argc, char** argv) {
             if (!o.offscreen) app.setMouseLocked(captured && app.world.input.wantMouseLock);
             RenderView view;
             app.world.activeCamera(view.camera);
+            if (o.fly) {
+                // Forward at running speed while looking around. The same for every run.
+                const float t = static_cast<float>(frame) / 60.0f;
+                view.camera.rotation = fromEuler(Vec3{0, 30 * std::sin(t * 0.9f), 0}) * view.camera.rotation;
+                view.camera.position = view.camera.position + Vec3{2 * std::sin(t * 0.5f), 0, -6 * t};
+            }
             view.lines = &app.world.debugLines;
             App::drawHud(ImGui::GetBackgroundDrawList(), app.world.ui, ImVec2(0, 0), size);
             if (o.stats) {
@@ -318,7 +331,9 @@ int main(int argc, char** argv) {
         std::printf("device            %s\n", app.context.properties.deviceName);
         std::printf("resolution        %dx%d, %zu frames measured\n", o.width, o.height, total.size());
         std::printf("frame ms          p50 %.3f   p99 %.3f\n", percentile(total, 0.5), percentile(total, 0.99));
-        std::printf("GPU ms            p50 %.3f   p99 %.3f\n", percentile(gpu, 0.5), percentile(gpu, 0.99));
+        double mean = 0;
+        for (const double g : gpu) mean += g / static_cast<double>(gpu.size());
+        std::printf("GPU ms            p50 %.3f   p99 %.3f   mean %.3f\n", percentile(gpu, 0.5), percentile(gpu, 0.99), mean);
         std::printf("CPU record ms     p50 %.3f   p99 %.3f\n", percentile(cpu, 0.5), percentile(cpu, 0.99));
         std::printf("objects           %u total, %u drawn, %u outside view, %u hidden\n", s.instances, s.drawnEarly + s.drawnLate, s.frustumCulled, s.occluded);
         std::printf("triangles         %.2f M drawn of %.2f M in scene\n", s.triangles / 1e6, static_cast<double>(s.sceneTriangles) / 1e6);

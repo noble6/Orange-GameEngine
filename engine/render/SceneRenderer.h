@@ -29,6 +29,7 @@ struct RenderSettings {
     float lodPixelError = 1.0f;
     int forcedLod = -1;
     int shadowResolution = 2048;
+    bool shadowCaching = true;     // Keep sun shadow cascades until something in them changes.
     bool localShadows = true;      // Point and spot lights.
     int localShadowUpdates = 8;    // Most cached shadow views redrawn per frame.
     float budgetMs = 16.67f;
@@ -245,7 +246,21 @@ private:
     std::vector<ParticleInstance> particles_;
     Mat4 cullViewProj_{};
     Vec3 cullEye_{};
-    std::array<bool, 4> cascadeActive_{};
+    // A sun cascade covers a little more than it needs, so it stays usable while the camera moves inside it.
+    struct Cascade {
+        Mat4 matrix{};
+        Vec4 scale{};
+        Vec3 center{};  // In light space.
+        Vec3 toSun{};
+        float radius = 0;
+        int age = 0;    // Frames since it was drawn.
+        bool valid = false;
+        bool dirty = true;  // A caster in it moved.
+        bool draw = false;
+    };
+    void planSunShadows(const RenderView& view, const Vec3& toSun, float distance, float* splits);
+    std::array<Cascade, 4> cascades_{};
+    bool anyCascade_ = false;
     bool sunShadows_ = false;
 
     // Local light shadows live in one atlas of equal tiles. A tile keeps its picture until its light or
