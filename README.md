@@ -23,7 +23,8 @@ A game engine and editor for Linux, written in C++20 and Vulkan, that treats per
 * **Rendering:** GPU culling with two phase occlusion, automatic detail levels, clustered lights, cascaded sun shadows, cached lamp shadows, physically based materials, ambient occlusion, bloom, fog, transparency, particles
 * **Prefabs:** instances follow their file and keep their own changes, with apply, revert and nesting
 * **Animation:** skinned glTF models, a graph editor with states, mixes, layers and events, cross fades, objects attached to bones, reduced update rate in the distance
-* **Physics:** boxes, spheres, capsules and triangle meshes, joints with motors, limits, springs and breaking force, triggers, character controller, ray casts
+* **Terrain:** landscapes generated with erosion, sculpting and painting brushes, four blended materials, detail levels
+* **Physics:** terrain, boxes, spheres, capsules and triangle meshes, joints with motors, limits, springs and breaking force, triggers, character controller, ray casts
 * **Scripting:** Lua 5.4 with properties in the Inspector
 * **Audio:** positional mixer, WAV files, synthesized effects
 * **Assets:** glTF, OBJ and common image formats, BC4, BC5 and BC7 texture compressor
@@ -94,6 +95,7 @@ These numbers describe one synthetic scene on one computer. Run the command on y
 * [Scripting](docs/scripting.md)
 * [Prefabs](docs/prefabs.md)
 * [Animation](docs/animation.md)
+* [Terrain](docs/terrain.md)
 * [Finding and fixing slow frames](docs/optimizing.md)
 * [What works and what does not yet](ENGINE_STATUS.md)
 

@@ -155,6 +155,7 @@ private:
         bool pixelsPending = false;
         std::uint64_t materialVersion = 0;
         std::size_t meshCount = 0;
+        std::uint64_t meshVersion = 0;
         std::uint64_t screenPixels = 0;
     };
     struct Push {

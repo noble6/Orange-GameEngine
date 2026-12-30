@@ -194,6 +194,7 @@ void World::tick() {
         scene.setDisplay(e, t.world);
     }
     interpolated_.clear();
+    terrains.sync(scene, assets);
     const std::size_t firstMoved = scene.moved().size();
 
     debugLines.vertices.clear();
@@ -241,6 +242,7 @@ void World::tick() {
 
 void World::frame(float dt) {
     if (!playing_) {
+        terrains.sync(scene, assets);
         animation.advance(scene, assets, std::min(dt, 0.05f));
         scene.updateTransforms();
         particles.update(scene, std::min(dt, 0.05f));

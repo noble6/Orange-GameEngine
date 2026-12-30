@@ -41,6 +41,9 @@ add_library(orange_engine STATIC
     engine/assets/Primitives.cpp
     engine/anim/Animation.cpp
     engine/anim/AnimGraph.cpp
+    engine/terrain/Terrain.cpp
+    engine/terrain/TerrainSystem.cpp
+    engine/physics/HeightField.cpp
     engine/physics/CollisionMesh.cpp
     engine/physics/Joints.cpp
     engine/physics/MeshContacts.cpp

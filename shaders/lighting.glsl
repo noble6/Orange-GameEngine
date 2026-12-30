@@ -106,8 +106,61 @@ struct Surface {
     float metallic, roughness, alpha, occlusion;
 };
 
+#include "terrain.glsl"
+
+float valueNoise(vec2 p) {
+    vec2 i = floor(p), f = p - i;
+    f = f * f * (3 - 2 * f);
+    vec4 h = fract(sin(vec4(dot(i, vec2(12.99, 78.23)), dot(i + vec2(1, 0), vec2(12.99, 78.23)), dot(i + vec2(0, 1), vec2(12.99, 78.23)), dot(i + vec2(1, 1), vec2(12.99, 78.23)))) * 43758.5453);
+    return mix(mix(h.x, h.y, f.x), mix(h.z, h.w, f.x), f.y);
+}
+
+Surface terrainSurface(Material m, vec3 world, vec3 n) {
+    vec4 w = terrainWeights(m, world);
+    // The branches below differ between neighbouring pixels, so take the derivatives here.
+    float bias = exp2(g.jitter.z);
+    vec3 dx = dFdx(world) * bias, dy = dFdy(world) * bias;
+    vec3 a = abs(n);
+    uint plane = a.y > 0.72 ? 0 : (a.x > a.z ? 1 : 2);
+    vec2 uv = plane == 0 ? world.xz : (plane == 1 ? world.zy : world.xy);
+    vec2 ux = plane == 0 ? dx.xz : (plane == 1 ? dx.zy : dx.xy);
+    vec2 uy = plane == 0 ? dy.xz : (plane == 1 ? dy.zy : dy.xy);
+    // Large soft patches, so that the repetition of the textures does not show from above.
+    float patches = 0.8 + 0.4 * (0.65 * valueNoise(world.xz / 31.0) + 0.35 * valueNoise(world.xz / 7.3));
+    Surface s = Surface(vec3(0), vec3(0), vec3(0), 0, 0, 1, 0);
+    vec2 tilt = vec2(0);
+    float sum = 0;
+    for (int i = 0; i < 4; ++i) {
+        if (w[i] < 0.01) continue;
+        Material l = materials[uint(m.params[i])];
+        float k = l.params.w;
+        vec3 color = l.baseColor.rgb;
+        vec3 texel = textureGrad(textures[nonuniformEXT(l.albedoMap)], uv * k, ux * k, uy * k).rgb;
+        vec3 orm = l.ormMap != 0 ? textureGrad(textures[nonuniformEXT(l.ormMap)], uv * k, ux * k, uy * k).rgb : vec3(1);
+        // Where two layers meet, the brighter grains of each come through first.
+        float weight = w[i] * w[i] * (0.15 + dot(texel, vec3(0.33)));
+        s.albedo += weight * color * texel * patches;
+        s.occlusion += weight * orm.r;
+        s.roughness += weight * l.params.y * orm.g;
+        s.metallic += weight * l.params.x * orm.b;
+        s.emissive += weight * l.emissive.rgb;
+        if (l.normalMap != 1) tilt += weight * l.params.z * (textureGrad(textures[nonuniformEXT(l.normalMap)], uv * k, ux * k, uy * k).xy * 2 - 1);
+        sum += weight;
+    }
+    sum = 1 / max(sum, 1e-5);
+    s.albedo *= sum;
+    s.occlusion *= sum;
+    s.roughness = clamp(s.roughness * sum, 0.045, 1);
+    s.metallic *= sum;
+    s.emissive *= sum;
+    tilt *= sum;
+    s.normal = normalize(n + (plane == 0 ? vec3(tilt.x, 0, tilt.y) : (plane == 1 ? vec3(0, tilt.y, tilt.x) : vec3(tilt.x, tilt.y, 0))));
+    return s;
+}
+
 Surface evaluateSurface(Material m, vec3 world, vec3 normal, vec2 uv) {
     vec3 n = normalize(normal);
+    if ((m.flags & 2u) != 0) return terrainSurface(m, world, n);
     if ((m.flags & 1u) != 0) {
         vec3 a = abs(n);
         uv = a.y > max(a.x, a.z) ? world.xz * vec2(1, 1) : (a.x > a.z ? vec2(world.z * -sign(n.x), -world.y) : vec2(world.x * sign(n.z), -world.y));

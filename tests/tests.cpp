@@ -528,6 +528,122 @@ void testAnimation() {
     CHECK(near(m.rows[1] * 2 + m.rows[3], -1, 0.01f) && near(m.rows[5] * 2 + m.rows[7], 1, 0.01f));
 }
 
+void testTerrain() {
+    const TempFolder folder("terrain");
+    TerrainAsset made;
+    made.create(128, 1.5f);
+    TerrainRecipe recipe;
+    recipe.height = 30;
+    recipe.feature = 70;
+    generateTerrain(made, recipe);
+    autoPaint(made, 35, 22);
+    CHECK(made.range().y - made.range().x > 8 && made.range().y - made.range().x < 60);
+    for (const std::uint32_t w : made.weights) CHECK((w & 255u) + (w >> 8 & 255u) + (w >> 16 & 255u) + (w >> 24) == 255u);
+    CHECK(made.write(folder.path / "hills.terrain"));
+    TerrainAsset again;
+    CHECK(again.read(folder.path / "hills.terrain") && again.heights == made.heights && again.weights == made.weights && again.cell == made.cell);
+    folder.write("broken.terrain", "OTR1 nothing useful");
+    CHECK(!again.read(folder.path / "broken.terrain"));
+
+    // Rays agree with the same triangles in a tree, from above, along the ground and from outside.
+    std::vector<Vec3> points;
+    std::vector<std::uint32_t> indices;
+    for (int z = 0; z < made.cells; ++z) {
+        for (int x = 0; x < made.cells; ++x) {
+            for (int k = 0; k < 2; ++k) {
+                for (const Vec3& v : made.triangle(x, z, k).v) {
+                    indices.push_back(static_cast<std::uint32_t>(points.size()));
+                    points.push_back(v);
+                }
+            }
+        }
+    }
+    const CollisionMesh tree(points, indices);
+    std::mt19937 random(3);
+    std::uniform_real_distribution<float> unit(-1, 1);
+    int hits = 0;
+    for (int i = 0; i < 4000; ++i) {
+        const Vec3 o{unit(random) * 130, 20 + unit(random) * 25, unit(random) * 130};
+        Vec3 d{unit(random), unit(random) * 0.6f, unit(random)};
+        if (i % 10 == 0) d = Vec3{0, -1, 0};
+        if (i % 10 == 1) d = Vec3{1, -0.05f, 0};
+        float a = 300;
+        float b = 300;
+        Vec3 na;
+        Vec3 nb;
+        const bool ha = made.raycast(o, d, a, na);
+        const bool hb = tree.raycast(o, d, b, nb);
+        hits += hb ? 1 : 0;
+        CHECK(ha == hb && (!ha || std::fabs(a - b) < 0.01f));
+    }
+    CHECK(hits > 600);
+    for (int i = 0; i < 500; ++i) {
+        const float x = unit(random) * 90;
+        const float z = unit(random) * 90;
+        float down = 500;
+        Vec3 n;
+        CHECK(tree.raycast(Vec3{x, 200, z}, Vec3{0, -1, 0}, down, n) && near(200 - down, made.height(x, z), 0.01f));
+    }
+
+    // Bodies rest and people walk on it. Chunks are made for it but never saved.
+    World w;
+    w.assets.setRoot(folder.path);
+    const Entity ground = w.scene.create("Ground");
+    w.scene.add<Terrain>(ground).file = "hills.terrain";
+    w.scene.transform(ground).position = Vec3{10, 3, -5};
+    w.scene.updateTransforms();
+    const Json saved = w.scene.save();
+    w.startPlay();
+    w.tick();
+    CHECK(w.scene.pool<MeshRenderer>().size() == 4 && w.scene.save() == saved);
+    const auto above = [&](Entity e) {
+        const Vec3 p = translationOf(w.scene.transform(e).world);
+        Vec3 at;
+        Vec3 n;
+        CHECK(TerrainSystem::ground(w.scene, w.assets, p.x, p.z, at, n));
+        return p.y - at.y;
+    };
+    std::vector<Entity> balls;
+    for (int i = 0; i < 20; ++i) {
+        const Entity e = box(w.scene, Vec3{unit(random) * 60, 60, unit(random) * 60}, Vec3{1, 1, 1}, true);
+        if (i % 2 == 0) w.scene.get<Collider>(e)->shape = Collider::Sphere;
+        balls.push_back(e);
+    }
+    const Entity walker = w.scene.create("Walker");
+    w.scene.transform(walker).position = Vec3{-40, 60, 0};
+    w.scene.add<CharacterController>(walker).maxSlope = 80;
+    for (int i = 0; i < 600; ++i) {
+        Vec3& v = w.scene.get<CharacterController>(walker)->velocity;
+        v.x = i > 250 ? 4.0f : 0.0f;
+        v.z = 0;
+        w.physics.moveCharacter(w.scene, walker, World::kTick);
+        w.tick();
+        if (i > 250) CHECK(above(walker) > -0.05f);
+    }
+    CHECK(w.scene.transform(walker).position.x > -30);
+    for (const Entity e : balls) CHECK(above(e) > 0.3f && above(e) < 2.3f);  // Some lie on another one.
+    RayHit hit;
+    CHECK(w.physics.raycast(Vec3{10, 100, -5}, Vec3{0, -1, 0}, 200, hit) && hit.entity == ground);
+    // Digging a hole wakes nothing by itself, but the next ray sees it.
+    TerrainAsset& land = *w.assets.terrain("hills.terrain");
+    TerrainBrush dig;
+    dig.mode = TerrainBrush::Lower;
+    dig.radius = 10;
+    dig.strength = 1;
+    const float was = land.height(0, 0);
+    w.assets.terrainChanged(land, applyBrush(land, dig, Vec2{0, 0}, 0.5f), true, false);
+    CHECK(near(land.height(0, 0), was - 5, 0.3f));
+    CHECK(w.physics.raycast(Vec3{10, 100, -5}, Vec3{0, -1, 0}, 200, hit) && near(hit.point.y, was - 2, 0.4f));
+    TerrainBrush brush;
+    brush.mode = TerrainBrush::Paint;
+    brush.layer = 3;
+    for (int i = 0; i < 60; ++i) applyBrush(land, brush, Vec2{0, 0}, 0.05f);
+    CHECK(land.layerAt(0, 0) == 3 && land.weightAt(64, 64) == 0xFF000000u);
+    // Detail levels never claim to be better than they are, and coarser ones have fewer triangles.
+    const MeshAsset& chunk = w.assets.meshes()[static_cast<std::size_t>(land.meshes[0])];
+    for (std::size_t l = 1; l < chunk.lods.size(); ++l) CHECK(chunk.lods[l].error >= chunk.lods[l - 1].error && chunk.lods[l].indexCount < chunk.lods[l - 1].indexCount / 2);
+}
+
 // The graph of the third person template: states, mixes, layers, triggers and changes of mind.
 void testAnimationGraph() {
     World w;
@@ -739,7 +855,7 @@ void testFrameRate() {
     CHECK(a.first == b.first && std::memcmp(&a.second, &b.second, sizeof(Vec3)) == 0);
 }
 
-const std::pair<const char*, void (*)()> kTests[] = {{"scene", testScene}, {"prefabs", testPrefabs}, {"serialization", testSerialization}, {"physics", testPhysics}, {"characters", testCharacters}, {"mesh_colliders", testMeshColliders}, {"animation", testAnimation}, {"animation_graph", testAnimationGraph}, {"joints", testJoints}, {"scripts", testScripts}, {"assets", testAssets}, {"textures", testTextures},
+const std::pair<const char*, void (*)()> kTests[] = {{"scene", testScene}, {"prefabs", testPrefabs}, {"serialization", testSerialization}, {"physics", testPhysics}, {"characters", testCharacters}, {"mesh_colliders", testMeshColliders}, {"animation", testAnimation}, {"animation_graph", testAnimationGraph}, {"terrain", testTerrain}, {"joints", testJoints}, {"scripts", testScripts}, {"assets", testAssets}, {"textures", testTextures},
                                                      {"render_graph", testRenderGraph}, {"audit", testAudit}, {"determinism", testDeterminism}, {"frame_rate", testFrameRate}};
 
 }  // namespace

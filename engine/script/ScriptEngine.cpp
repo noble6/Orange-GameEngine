@@ -372,7 +372,8 @@ int entityDestroy(lua_State* L) {
 }
 
 int entityChildren(lua_State* L) {
-    const std::vector<Entity> children = worldOf(L).scene.transform(toEntity(L, 1)).children;
+    std::vector<Entity> children = worldOf(L).scene.transform(toEntity(L, 1)).children;
+    std::erase_if(children, [&](Entity c) { return worldOf(L).scene.info(c).transient; });
     lua_createtable(L, static_cast<int>(children.size()), 0);
     for (std::size_t i = 0; i < children.size(); ++i) {
         pushEntity(L, children[i]);
@@ -464,6 +465,22 @@ int entityPlay(lua_State* L) {
     a->playing = true;
     if (!lua_isnoneornil(L, 3)) a->fade = std::max(0.0f, static_cast<float>(luaL_checknumber(L, 3)));
     return 0;
+}
+
+// Height, normal and layer (1 to 4) of the ground at x, z, or nil.
+int terrainGround(lua_State* L) {
+    World& world = worldOf(L);
+    Vec3 point;
+    Vec3 normal;
+    int layer = 0;
+    if (!TerrainSystem::ground(world.scene, world.assets, static_cast<float>(luaL_checknumber(L, 1)), static_cast<float>(luaL_checknumber(L, 2)), point, normal, &layer)) {
+        lua_pushnil(L);
+        return 1;
+    }
+    lua_pushnumber(L, static_cast<double>(point.y));
+    pushVec3(L, normal);
+    lua_pushinteger(L, layer + 1);
+    return 3;
 }
 
 int entityAnimate(lua_State* L) {
@@ -874,6 +891,7 @@ void ScriptEngine::start(unsigned seed) {
     setFunctions(L, "Input", {{"key", inputKey}, {"pressed", inputPressed}, {"button", inputButton}, {"button_pressed", inputButtonPressed},
                               {"mouse", inputMouse}, {"wheel", inputWheel}, {"axis", inputAxis}, {"lock_mouse", inputLock}});
     setFunctions(L, "Physics", {{"raycast", physicsRaycast}, {"overlap_sphere", physicsOverlap}});
+    setFunctions(L, "Terrain", {{"ground", terrainGround}});
     setFunctions(L, "Audio", {{"play", audioPlay}});
     setFunctions(L, "UI", {{"text", uiText}, {"rect", uiRect}, {"size", uiSize}});
     setFunctions(L, "Debug", {{"line", debugLine}});

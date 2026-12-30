@@ -5,6 +5,8 @@
 #include <cmath>
 #include <map>
 
+#include "engine/physics/HeightField.h"
+
 namespace orange {
 namespace {
 
@@ -114,7 +116,18 @@ void CollisionMesh::build(std::size_t node, int first, int count) {
     build(left + 1, first + half, count - half);
 }
 
+Vec3 CollisionMesh::boundsMin() const {
+    if (field_ != nullptr) return Vec3{-field_->size() * 0.5f, field_->range().x, -field_->size() * 0.5f};
+    return nodes_.empty() ? Vec3{} : nodes_[0].lo;
+}
+
+Vec3 CollisionMesh::boundsMax() const {
+    if (field_ != nullptr) return Vec3{field_->size() * 0.5f, field_->range().y, field_->size() * 0.5f};
+    return nodes_.empty() ? Vec3{} : nodes_[0].hi;
+}
+
 bool CollisionMesh::raycast(const Vec3& o, const Vec3& d, float& distance, Vec3& normal) const {
+    if (field_ != nullptr) return field_->raycast(o, d, distance, normal);
     if (nodes_.empty()) return false;
     const Vec3 inv{1.0f / d.x, 1.0f / d.y, 1.0f / d.z};
     bool hit = false;

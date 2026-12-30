@@ -317,8 +317,103 @@ int AssetLibrary::addTexture(TextureAsset&& t) {
     return id;
 }
 
+PackedVertex AssetLibrary::pack(const SourceVertex& v) { return orange::pack(v); }
+
+bool AssetLibrary::loadTerrainFile(TerrainAsset& t) {
+    t.modified = modifiedTime(resolve(t.name));
+    if (!t.read(resolve(t.name))) {
+        ORANGE_ERROR("Cannot load terrain %s", t.name.c_str());
+        return false;
+    }
+    const std::size_t count = static_cast<std::size_t>(t.chunkSide() * t.chunkSide());
+    for (std::size_t i = t.meshes.size(); i < count; ++i) {
+        MeshAsset m;
+        m.name = t.name + "#" + std::to_string(i);
+        t.buildChunk(static_cast<int>(i), m);
+        if (i > 0) m.indicesOf = t.meshes[0];
+        t.meshes.push_back(addMesh(std::move(m)));
+    }
+    t.meshes.resize(count);
+    if (t.weightTexture == 0) {
+        TextureAsset w;
+        w.name = t.name + "#weights";
+        w.srgb = false;
+        w.width = w.height = static_cast<std::uint32_t>(t.side());
+        w.data.assign(static_cast<std::size_t>(t.side()) * static_cast<std::size_t>(t.side()) * 4, 0);
+        t.weightTexture = addTexture(std::move(w));
+    }
+    if (t.collision == nullptr) t.collision = std::make_unique<CollisionMesh>(&t);
+    terrainChanged(t, {0, 0, t.cells, t.cells}, true, true);
+    return true;
+}
+
+TerrainAsset* AssetLibrary::terrain(const std::string& name) {
+    if (name.empty()) return nullptr;
+    std::unique_ptr<TerrainAsset>& t = terrains_[name];
+    if (t == nullptr) {
+        t = std::make_unique<TerrainAsset>();
+        t->name = name;
+        loadTerrainFile(*t);
+    }
+    return t->cells > 0 ? t.get() : nullptr;
+}
+
+void AssetLibrary::terrainChanged(TerrainAsset& t, const TerrainRect& r, bool heights, bool weights) {
+    if (r.empty()) return;
+    ++t.version;
+    if (heights) {
+        t.updateBlocks(r.x0, r.z0, r.x1, r.z1);
+        const int side = t.chunkSide();
+        const auto chunkOf = [&](int point) { return std::clamp(point / TerrainAsset::kChunk, 0, side - 1); };
+        // Normals look one point further, and chunks share their borders.
+        for (int z = chunkOf(r.z0 - 2); z <= chunkOf(r.z1 + 1); ++z) {
+            for (int x = chunkOf(r.x0 - 2); x <= chunkOf(r.x1 + 1); ++x) {
+                const int id = t.meshes[static_cast<std::size_t>(z * side + x)];
+                t.buildChunk(z * side + x, meshes_[static_cast<std::size_t>(id)]);
+                if (std::find(changedMeshes_.begin(), changedMeshes_.end(), id) == changedMeshes_.end()) changedMeshes_.push_back(id);
+            }
+        }
+        ++meshVersion;
+    }
+    if (weights) {
+        TextureAsset& w = textures_[static_cast<std::size_t>(t.weightTexture)];
+        w.width = w.height = static_cast<std::uint32_t>(t.side());
+        w.data.resize(t.weights.size() * 4);
+        std::memcpy(w.data.data(), t.weights.data(), w.data.size());
+        if (std::find(changedTextures_.begin(), changedTextures_.end(), t.weightTexture) == changedTextures_.end()) changedTextures_.push_back(t.weightTexture);
+    }
+}
+
+bool AssetLibrary::saveTerrain(const std::string& name) {
+    TerrainAsset* t = terrain(name);
+    if (t == nullptr || !t->write(resolve(name))) return false;
+    t->modified = modifiedTime(resolve(name));
+    return true;
+}
+
+void AssetLibrary::reloadTerrain(const std::string& name) {
+    if (const auto it = terrains_.find(name); it != terrains_.end()) loadTerrainFile(*it->second);
+}
+
+int AssetLibrary::setMaterial(MaterialAsset m) {
+    const auto it = materialIds_.find(m.name);
+    if (it == materialIds_.end()) return addMaterial(std::move(m));
+    MaterialAsset& old = materials_[static_cast<std::size_t>(it->second)];
+    const Vec4& a = old.baseColor;
+    const Vec4& b = m.baseColor;
+    const bool same = old.terrain == m.terrain && old.weights == m.weights && std::equal(old.layers, old.layers + 4, m.layers) && a.x == b.x && a.y == b.y && a.z == b.z && a.w == b.w;
+    if (same) return it->second;
+    old = std::move(m);
+    ++materialVersion;
+    return it->second;
+}
+
 int AssetLibrary::mesh(const std::string& name) {
     if (const auto it = meshIds_.find(name); it != meshIds_.end()) return it->second;
+    if (const std::size_t end = name.find(".terrain#"); end != std::string::npos) {
+        terrain(name.substr(0, end + 8));
+        if (const auto it = meshIds_.find(name); it != meshIds_.end()) return it->second;
+    }
     std::vector<SourceVertex> v;
     std::vector<std::uint32_t> idx;
     if (generatePrimitive(name, v, idx)) return addMesh(buildMesh(name, std::move(v), std::move(idx)));
@@ -728,6 +823,14 @@ bool AssetLibrary::pollChanges() {
             ORANGE_INFO("Reloaded %s", t.name.c_str());
         }
         t.modified = now;
+    }
+    for (auto& [name, t] : terrains_) {
+        const auto now = modifiedTime(resolve(name));
+        if (now == fs::file_time_type{} || now == t->modified) continue;
+        if (loadTerrainFile(*t)) {
+            changed = true;
+            ORANGE_INFO("Reloaded %s", name.c_str());
+        }
     }
     for (auto& [name, file] : graphs_) {
         const auto now = modifiedTime(resolve(name));

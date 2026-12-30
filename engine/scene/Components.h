@@ -19,6 +19,7 @@ struct Info {
     // Link to a prefab, see Prefab.h.
     std::string prefab;                  // On the top entity of an instance.
     std::uint64_t source = 0;            // On the entities below it.
+    bool transient = false;              // Made by the engine, never saved or listed.
     std::shared_ptr<const Json> packed;  // An instance whose prefab is missing, as it was in the file.
 };
 
@@ -360,11 +361,36 @@ struct BoneAttachment {
     }
 };
 
+// Ground from a .terrain file. Move and scale it, but do not turn it.
+struct Terrain {
+    static constexpr const char* kName = "Terrain";
+    std::string file;
+    std::string ground;
+    std::string soil;
+    std::string rock;
+    std::string top;
+    bool castShadows = true;
+    bool solid = true;
+    float friction = 0.8f;
+
+    template <class V>
+    void reflect(V& v) {
+        v.field("file", file, kind(FieldKind::TerrainFile, "Heights and painted layers. Edit them in the Terrain panel"));
+        v.field("ground", ground, kind(FieldKind::Material, "Layer 1, covers flat land"));
+        v.field("soil", soil, kind(FieldKind::Material, "Layer 2"));
+        v.field("rock", rock, kind(FieldKind::Material, "Layer 3, covers steep slopes"));
+        v.field("top", top, kind(FieldKind::Material, "Layer 4, covers high places"));
+        v.field("castShadows", castShadows);
+        v.field("solid", solid);
+        v.field("friction", friction, range(0.0f, 2.0f, 0.01f));
+    }
+};
+
 // Every component except the always present Info and Transform.
 template <class... Ts>
 struct TypeList {};
 using OptionalComponents = TypeList<MeshRenderer, Light, Camera, RigidBody, Collider, CharacterController, Script,
-                                    AudioSource, ParticleEmitter, Animator, BoneAttachment, Joint>;
+                                    AudioSource, ParticleEmitter, Animator, BoneAttachment, Joint, Terrain>;
 
 template <class Fn, class... Ts>
 void forEachType(TypeList<Ts...>, Fn&& fn) {

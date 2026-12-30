@@ -1,0 +1,14 @@
+{
+ "baseColor": [
+  0.45,
+  0.43,
+  0.4,
+  1
+ ],
+ "roughness": 0.85,
+ "uvScale": 0.16,
+ "normalStrength": 1.2,
+ "albedoMap": "builtin:noise",
+ "normalMap": "builtin:bumps",
+ "worldUv": true
+}

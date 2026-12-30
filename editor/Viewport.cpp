@@ -145,6 +145,9 @@ void Editor::frameSelection() {
     if (lo.x > hi.x) return;
     camera.focus = std::clamp(length(hi - lo) * 0.95f, 1.5f, 400.0f);
     camera.position = (lo + hi) * 0.5f - rotate(camera.rotation(), Vec3{0, 0, -1}) * camera.focus;
+    Vec3 ground;
+    Vec3 normal;
+    if (TerrainSystem::ground(s, world_.assets, camera.position.x, camera.position.z, ground, normal)) camera.position.y = std::max(camera.position.y, ground.y + 2);
 }
 
 void Editor::mouseRay(const ImVec2& origin, const ImVec2& size, Vec3& from, Vec3& direction) {
@@ -166,7 +169,7 @@ Entity Editor::pick(const Vec3& origin, const Vec3& direction, float* distance) 
     for (std::size_t i = 0; i < pool.size(); ++i) {
         const Entity e = pool.entities()[i];
         const MeshRenderer& r = pool.data()[i];
-        if (!r.visible) continue;
+        if (!r.visible || s.info(e).transient) continue;
         const Mat4& world = s.transform(e).display;
         const MeshAsset& mesh = world_.assets.meshes()[static_cast<std::size_t>(world_.assets.mesh(r.mesh))];
         const float scale = std::max({length(transformDirection(world, Vec3{1, 0, 0})), length(transformDirection(world, Vec3{0, 1, 0})), length(transformDirection(world, Vec3{0, 0, 1}))});
@@ -179,6 +182,18 @@ Entity Editor::pick(const Vec3& origin, const Vec3& direction, float* distance) 
         const Mat4 inv = inverse(world);
         float d = nearest;
         if (AssetLibrary::rayMesh(mesh, transformPoint(inv, origin), transformDirection(inv, direction), d) && d < nearest) {
+            nearest = d;
+            best = e;
+        }
+    }
+    for (std::size_t i = 0; i < s.pool<Terrain>().size(); ++i) {
+        const Entity e = s.pool<Terrain>().entities()[i];
+        const TerrainAsset* t = world_.assets.terrain(s.pool<Terrain>().data()[i].file);
+        if (t == nullptr || !s.activeInHierarchy(e)) continue;
+        const Mat4 inv = inverse(s.transform(e).display);
+        float d = nearest;
+        Vec3 normal;
+        if (t->raycast(transformPoint(inv, origin), transformDirection(inv, direction), d, normal) && d < nearest) {
             nearest = d;
             best = e;
         }
@@ -340,6 +355,7 @@ void Editor::buildLines() {
         }
         for (const Entity e : s.pool<CharacterController>().entities()) collider(e);
     }
+    brushLines();
     std::size_t shown = 0;
     for (const Entity e : selection_) {
         if (!s.valid(e) || ++shown > 64) continue;
@@ -470,8 +486,13 @@ void Editor::drawViewport(float dt) {
     }
     hudTimer_ = 0;
     navigate(dt, hovered);
+    Vec3 brushFrom;
+    Vec3 brushDirection;
+    mouseRay(origin, size, brushFrom, brushDirection);
+    const bool sculpting = sculpt(brushFrom, brushDirection, hovered, dt);
     drawIcons(origin, size);
-    drawGizmo(origin, size);
+    if (sculpting) gizmoUsed_ = false;
+    else drawGizmo(origin, size);
 
     // Orientation cube.
     Mat4 view = SceneRenderer::viewMatrix(editorView());
@@ -493,7 +514,7 @@ void Editor::drawViewport(float dt) {
         }
     }
     const bool overCube = ImGuizmo::IsViewManipulateHovered() || ImGuizmo::IsUsingViewManipulate();
-    if (hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !ImGui::GetIO().KeyAlt && !(ImGuizmo::IsOver() && gizmo_ != 0 && !selection_.empty()) && !overCube) {
+    if (hovered && !sculpting && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !ImGui::GetIO().KeyAlt && !(ImGuizmo::IsOver() && gizmo_ != 0 && !selection_.empty()) && !overCube) {
         Vec3 from;
         Vec3 direction;
         mouseRay(origin, size, from, direction);

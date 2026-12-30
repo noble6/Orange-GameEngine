@@ -5,6 +5,7 @@
 import math
 import random
 import shutil
+import struct
 from pathlib import Path
 
 import make_character
@@ -17,6 +18,8 @@ OUT = HERE.parent / "projects" / "templates"
 NOISE = {"albedoMap": "builtin:noise", "normalMap": "builtin:bumps", "worldUv": True}
 MATERIALS = {
     "ground": {"baseColor": [0.4, 0.47, 0.3, 1], "roughness": 0.95, "uvScale": 0.25, "normalStrength": 0.5, **NOISE},
+    "soil": {"baseColor": [0.42, 0.32, 0.21, 1], "roughness": 0.95, "uvScale": 0.35, "normalStrength": 0.7, **NOISE},
+    "rock": {"baseColor": [0.45, 0.43, 0.4, 1], "roughness": 0.85, "uvScale": 0.16, "normalStrength": 1.2, **NOISE},
     "floor": {"baseColor": [0.55, 0.56, 0.6, 1], "roughness": 0.6, "albedoMap": "builtin:grid", "worldUv": True, "uvScale": 0.5},
     "wall": {"baseColor": [0.74, 0.73, 0.7, 1], "roughness": 0.85, "uvScale": 0.3, "normalStrength": 0.35, **NOISE},
     "block": {"baseColor": [0.3, 0.42, 0.62, 1], "roughness": 0.6, "uvScale": 0.4, "normalStrength": 0.2, **NOISE},
@@ -92,43 +95,43 @@ def player(s, name, position, yaw=0, body=True, graph=None, **properties):
     return root
 
 
-def terrain(path, cells, size, height):
-    """A height field with a flat middle, written as a plain .obj."""
-    lines = []
-    for z in range(cells + 1):
-        for x in range(cells + 1):
-            px, pz = (x / cells - 0.5) * size, (z / cells - 0.5) * size
-            lines.append(f"v {px:.3f} {height(px, pz):.3f} {pz:.3f}")
-    for z in range(cells + 1):
-        for x in range(cells + 1):
-            px, pz, e = (x / cells - 0.5) * size, (z / cells - 0.5) * size, size / cells
-            n = (height(px - e, pz) - height(px + e, pz), 2 * e, height(px, pz - e) - height(px, pz + e))
-            length = math.sqrt(sum(v * v for v in n))
-            lines.append("vn " + " ".join(f"{v / length:.3f}" for v in n))
-    for z in range(cells):
-        for x in range(cells):
-            a = z * (cells + 1) + x + 1
-            b = a + cells + 1
-            lines.append(f"f {a}//{a} {b}//{b} {b + 1}//{b + 1}")
-            lines.append(f"f {a}//{a} {b + 1}//{b + 1} {a + 1}//{a + 1}")
+def terrain(path, cells, cell, height):
+    """A .terrain file: heights, and how much of four layers lies on each point. See engine/terrain/Terrain.h."""
+    side = cells + 1
+    h = [height((x - cells / 2) * cell, (z - cells / 2) * cell) for z in range(side) for x in range(side)]
+
+    def at(x, z):
+        return h[min(max(z, 0), cells) * side + min(max(x, 0), cells)]
+    weights = []
+    r = random.Random(9)
+    for z in range(side):
+        for x in range(side):
+            slope = math.hypot(at(x + 1, z) - at(x - 1, z), at(x, z + 1) - at(x, z - 1)) / (2 * cell)
+            rock = min(1, max(0, (slope - 0.42) / 0.2))
+            hollow = (at(x - 3, z) + at(x + 3, z) + at(x, z - 3) + at(x, z + 3)) / 4 - at(x, z)
+            soil = min(1, max(0, hollow * 2 + r.random() * 0.12)) * (1 - rock)
+            w = [0, int(soil * 200), int(rock * 255), 0]
+            w[1] = min(w[1], 255 - w[2])
+            w[0] = 255 - w[1] - w[2]
+            weights.append(w[0] | w[1] << 8 | w[2] << 16)
     target = make_samples.ROOT / path
     target.parent.mkdir(exist_ok=True)
-    target.write_text("\n".join(lines) + "\n")
+    target.write_bytes(b"OTR1" + struct.pack("<if", cells, cell) + struct.pack(f"<{len(h)}f", *h) + struct.pack(f"<{len(weights)}I", *weights))
 
 
 def third_person():
-    begin("third_person", "Third Person", "Animated character with an orbit camera on rolling hills.", ("ground", "wall", "block", "accent", "crate"),
+    begin("third_person", "Third Person", "Animated character with an orbit camera on rolling hills.", ("ground", "soil", "rock", "wall", "block", "accent", "crate"),
           {"third_person": "player", "platform": "platform"})
 
     def height(x, z):
         away = min(1, max(0, (math.hypot(x, z) - 17) / 14))
         rim = min(1, max(0, (max(abs(x), abs(z)) - 48) / 12))
         return away * away * (3 - 2 * away) * (1.4 + 1.5 * math.sin(x * 0.17 + 0.6) * math.cos(z * 0.14) + 0.7 * math.sin(x * 0.31 + z * 0.23)) + 9 * rim * rim
-    terrain("models/terrain.obj", 80, 120, height)
+    terrain("terrain/hills.terrain", 128, 1.0, height)
     s = Scene(21, **DAY)
     sun(s)
     s.add("Main Camera", (0, 2.4, 13.5), (-10, 0, 0), Camera={"fov": 62})
-    s.add("Terrain", MeshRenderer={"mesh": "models/terrain.obj", "material": mat("ground")}, Collider=MESH)
+    s.add("Terrain", Terrain={"file": "terrain/hills.terrain", "ground": mat("ground"), "soil": mat("soil"), "rock": mat("rock"), "top": mat("rock")})
     write("models/character.anim", CHARACTER)
     player(s, "player", (0, 0.1, 9), graph="models/character.anim")
     course = s.group("Course")

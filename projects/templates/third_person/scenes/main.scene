@@ -110,12 +110,12 @@
       1
      ]
     },
-    "MeshRenderer": {
-     "mesh": "models/terrain.obj",
-     "material": "materials/ground.mat"
-    },
-    "Collider": {
-     "shape": "Mesh"
+    "Terrain": {
+     "file": "terrain/hills.terrain",
+     "ground": "materials/ground.mat",
+     "soil": "materials/soil.mat",
+     "rock": "materials/rock.mat",
+     "top": "materials/rock.mat"
     }
    }
   },

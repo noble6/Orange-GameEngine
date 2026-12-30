@@ -71,7 +71,7 @@ std::vector<std::string> listAssets(const fs::path& root, FieldKind kind) {
         }
         const AssetType t = assetType(it->path());
         const bool match = ((kind == FieldKind::Mesh || kind == FieldKind::Rig) && t == AssetType::Model) || (kind == FieldKind::Material && t == AssetType::Material) || (kind == FieldKind::Texture && t == AssetType::Texture) ||
-                           (kind == FieldKind::ScriptFile && t == AssetType::Script) || (kind == FieldKind::Sound && t == AssetType::Sound) || (kind == FieldKind::AnimationGraph && t == AssetType::Animation);
+                           (kind == FieldKind::ScriptFile && t == AssetType::Script) || (kind == FieldKind::Sound && t == AssetType::Sound) || (kind == FieldKind::AnimationGraph && t == AssetType::Animation) || (kind == FieldKind::TerrainFile && t == AssetType::Terrain);
         if (match) out.push_back(it->path().lexically_relative(root).generic_string());
     }
     std::sort(out.begin(), out.end());
@@ -114,7 +114,7 @@ bool assetField(const char* id, std::string& value, FieldKind kind, AssetLibrary
             const std::string path(static_cast<const char*>(p->Data));
             const AssetType t = assetType(path);
             const bool match = ((kind == FieldKind::Mesh || kind == FieldKind::Rig) && t == AssetType::Model) || (kind == FieldKind::Material && t == AssetType::Material) || (kind == FieldKind::Texture && t == AssetType::Texture) ||
-                               (kind == FieldKind::ScriptFile && t == AssetType::Script) || (kind == FieldKind::Sound && t == AssetType::Sound) || (kind == FieldKind::AnimationGraph && t == AssetType::Animation);
+                               (kind == FieldKind::ScriptFile && t == AssetType::Script) || (kind == FieldKind::Sound && t == AssetType::Sound) || (kind == FieldKind::AnimationGraph && t == AssetType::Animation) || (kind == FieldKind::TerrainFile && t == AssetType::Terrain);
             if (match && p->IsDelivery()) {
                 value = path;
                 changed = true;
@@ -225,7 +225,7 @@ struct FieldEditor {
 
 const char* componentIcon(const char* name) {
     const std::pair<const char*, const char*> icons[] = {{"MeshRenderer", ICON_FA_CUBE}, {"Light", ICON_FA_LIGHTBULB}, {"Camera", ICON_FA_VIDEO}, {"RigidBody", ICON_FA_WEIGHT_HANGING}, {"Collider", ICON_FA_VECTOR_SQUARE},
-                                                         {"CharacterController", ICON_FA_PERSON_RUNNING}, {"Script", ICON_FA_CODE}, {"AudioSource", ICON_FA_VOLUME_HIGH}, {"ParticleEmitter", ICON_FA_FIRE}, {"Animator", ICON_FA_PERSON_WALKING}, {"BoneAttachment", ICON_FA_BONE}, {"Joint", ICON_FA_LINK}};
+                                                         {"CharacterController", ICON_FA_PERSON_RUNNING}, {"Script", ICON_FA_CODE}, {"AudioSource", ICON_FA_VOLUME_HIGH}, {"ParticleEmitter", ICON_FA_FIRE}, {"Animator", ICON_FA_PERSON_WALKING}, {"BoneAttachment", ICON_FA_BONE}, {"Joint", ICON_FA_LINK}, {"Terrain", ICON_FA_MOUNTAIN}};
     for (const auto& [n, icon] : icons) {
         if (std::strcmp(n, name) == 0) return icon;
     }
@@ -239,7 +239,8 @@ const char* componentIcon(const char* name) {
 void Editor::drawHierarchyNode(Entity e) {
     Scene& s = world_.scene;
     const Info& info = s.info(e);
-    const std::vector<Entity> children = s.transform(e).children;
+    std::vector<Entity> children = s.transform(e).children;
+    std::erase_if(children, [&](Entity c) { return s.info(c).transient; });
     visibleRows_.push_back(e);
     ImGui::PushID(static_cast<int>(e));
     ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_OpenOnDoubleClick | ImGuiTreeNodeFlags_SpanAvailWidth | ImGuiTreeNodeFlags_FramePadding | ImGuiTreeNodeFlags_DrawLinesToNodes;

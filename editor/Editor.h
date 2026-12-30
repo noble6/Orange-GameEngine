@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <functional>
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -19,7 +20,7 @@ constexpr ImU32 kAccent = IM_COL32(255, 138, 30, 255);
 constexpr const char* kAssetPayload = "ORANGE_ASSET";
 constexpr const char* kEntityPayload = "ORANGE_ENTITY";
 
-enum class AssetType { Folder, Scene, Prefab, Script, Material, Texture, Model, Animation, Sound, Other };
+enum class AssetType { Folder, Scene, Prefab, Script, Material, Texture, Model, Animation, Terrain, Sound, Other };
 AssetType assetType(const std::filesystem::path& path);
 const char* assetIcon(AssetType type);
 ImU32 assetColor(AssetType type);
@@ -37,6 +38,13 @@ struct Change {
     std::vector<Item> items;
     Json environmentBefore;
     Json environmentAfter;
+    // A stroke on a terrain: what changed inside a rectangle. Heights or weights are empty when they stayed.
+    std::string terrain;
+    TerrainRect rect;
+    std::vector<float> heightsBefore;
+    std::vector<float> heightsAfter;
+    std::vector<std::uint32_t> weightsBefore;
+    std::vector<std::uint32_t> weightsAfter;
 };
 
 struct Action {
@@ -162,6 +170,19 @@ private:
     void drawEnvironment();
     void drawMaterialEditor();
     bool assetPicker(const char* id, std::string& value, FieldKind kind);
+
+    // TerrainPanel.cpp
+    void drawTerrain();
+    TerrainAsset* editedTerrain(Entity* entity);
+    Entity createTerrain(int cells, float cell, const TerrainRecipe* recipe);
+    void beginStroke(TerrainAsset& t);
+    void endStroke(TerrainAsset& t, const std::string& label);
+    void applyTerrain(const Change& change, bool forward);
+    void brushAt(TerrainAsset& t, Entity e, const Vec3& world, int mode, float seconds);
+    bool sculpt(const Vec3& from, const Vec3& direction, bool hovered, float dt);
+    void brushLines();
+    void saveTerrains();
+    void dropTerrainEdits();
 
     // AnimationPanel.cpp
     void drawAnimation();
@@ -295,6 +316,23 @@ private:
     std::string selectedAsset_;
     std::string materialName_;
     bool materialDirty_ = false;
+
+    bool sculpting_ = true;
+    TerrainBrush brush_;
+    bool brushShown_ = false;
+    Vec3 brushPoint_;
+    std::vector<float> strokeHeights_;  // From before the stroke. Empty when there is none.
+    std::vector<std::uint32_t> strokeWeights_;
+    TerrainRect strokeRect_;
+    float strokeTarget_ = 0;
+    std::uint32_t strokeSeed_ = 1;
+    std::set<std::string> dirtyTerrains_;
+    TerrainRecipe recipe_;
+    float terrainSteep_ = 34;
+    float terrainSnow_ = 0.72f;
+    int newCells_ = 512;
+    float newCell_ = 1;
+    std::unordered_map<std::string, bool> panelVisible_;
 
     // The graph being edited is a copy. Every change goes to the assets at once, and to the file on save.
     std::string graphName_;

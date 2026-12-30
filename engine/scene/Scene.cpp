@@ -337,6 +337,7 @@ Json Scene::saveSubtree(Entity e) {
     collectSubtree(e, all);
     Json list = Json::array();
     for (const Entity c : all) {
+        if (info(c).transient) continue;
         list.push_back(saveEntity(c));
     }
     list[0].erase("parent");
@@ -395,6 +396,7 @@ Json Scene::save() {
         collectSubtree(r, all);
     }
     for (const Entity e : all) {
+        if (info(e).transient) continue;
         list.push_back(saveEntity(e));
     }
     return json;

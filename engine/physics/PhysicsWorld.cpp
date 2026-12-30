@@ -152,6 +152,19 @@ void PhysicsWorld::buildBody(Scene& scene, Entity e, Body& body) const {
     scale = Vec3{std::fabs(scale.x), std::fabs(scale.y), std::fabs(scale.z)};
 
     body.entity = e;
+    const Terrain* terrain = scene.get<Terrain>(e);
+    const TerrainAsset* land = terrain != nullptr && terrain->solid && assets_ != nullptr ? assets_->terrain(terrain->file) : nullptr;
+    if (land != nullptr) {
+        body.type = RigidBody::Static;
+        body.shape = Collider::Mesh;
+        body.mesh = land->collision.get();
+        body.meshScale = signedScale;
+        body.friction = terrain->friction;
+        body.rotation = rotation;
+        body.position = position;
+        updateBounds(body, kMargin);
+        return;
+    }
     if (cc != nullptr) {
         body.type = RigidBody::Kinematic;
         body.character = true;
@@ -169,7 +182,7 @@ void PhysicsWorld::buildBody(Scene& scene, Entity e, Body& body) const {
         if (body.shape == Collider::Mesh) {
             const MeshRenderer* renderer = scene.get<MeshRenderer>(e);
             const CollisionMesh* mesh = assets_ != nullptr && renderer != nullptr ? assets_->collision(renderer->mesh) : nullptr;
-            if (mesh != nullptr && body.type != RigidBody::Dynamic && !mesh->triangles().empty()) {
+            if (mesh != nullptr && body.type != RigidBody::Dynamic && !mesh->empty()) {
                 body.mesh = mesh;
                 body.meshScale = signedScale;
             } else {
@@ -246,13 +259,15 @@ void PhysicsWorld::stop() {
 
 // Rebuilds the body list when entities or components were added or removed, keeping existing motion.
 void PhysicsWorld::sync(Scene& scene) {
-    const std::uint64_t version = scene.structureVersion + scene.pool<Collider>().version() + scene.pool<RigidBody>().version() +
-                                  scene.pool<CharacterController>().version() + scene.pool<Joint>().version() + (hasMeshes_ ? scene.pool<MeshRenderer>().version() : 0);
-    if (version == structure_) return;
+    const auto version = [&] {
+        return scene.structureVersion + scene.pool<Collider>().version() + scene.pool<RigidBody>().version() + scene.pool<CharacterController>().version() + scene.pool<Joint>().version() + scene.pool<Terrain>().version() +
+               (hasMeshes_ ? scene.pool<MeshRenderer>().version() : 0);
+    };
+    if (version() == structure_) return;
+    scene.updateTransforms();  // A script may have made something this very tick, and its body starts where it is.
     hasMeshes_ = false;
     for (std::size_t i = 0; i < scene.pool<Collider>().size() && !hasMeshes_; ++i) hasMeshes_ = scene.pool<Collider>().data()[i].shape == Collider::Mesh;
-    structure_ = scene.structureVersion + scene.pool<Collider>().version() + scene.pool<RigidBody>().version() + scene.pool<CharacterController>().version() + scene.pool<Joint>().version() +
-                 (hasMeshes_ ? scene.pool<MeshRenderer>().version() : 0);
+    structure_ = version();
 
     std::vector<Body> old = std::move(bodies_);
     const std::unordered_map<Entity, int> oldIndex = std::move(index_);
@@ -279,6 +294,10 @@ void PhysicsWorld::sync(Scene& scene) {
         index_[e] = static_cast<int>(bodies_.size());
         bodies_.push_back(body);
     };
+    for (std::size_t i = 0; i < scene.pool<Terrain>().size(); ++i) {
+        const Terrain& t = scene.pool<Terrain>().data()[i];
+        if (t.solid && assets_ != nullptr && assets_->terrain(t.file) != nullptr) addBody(scene.pool<Terrain>().entities()[i]);
+    }
     for (const Entity e : scene.pool<Collider>().entities()) addBody(e);
     for (const Entity e : scene.pool<CharacterController>().entities()) addBody(e);
 

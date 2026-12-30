@@ -9,6 +9,7 @@
 
 #include "engine/anim/Animation.h"
 #include "engine/physics/CollisionMesh.h"
+#include "engine/terrain/Terrain.h"
 #include "engine/scene/Reflect.h"
 
 namespace orange {
@@ -54,6 +55,7 @@ struct MeshAsset {
     Vec3 boundsMax{};
     Vec3 center{};
     float radius = 0.0f;
+    int indicesOf = -1;  // Another mesh with the same indices, which is not stored again on the GPU.
 };
 
 struct TextureAsset {
@@ -81,6 +83,10 @@ struct MaterialAsset {
     float uvScale = 1.0f;
     bool worldUv = false;
     bool transparent = false;
+    // Terrain, made by TerrainSystem. baseColor then maps world x and z into the weights.
+    bool terrain = false;
+    int weights = 0;
+    int layers[4] = {0, 0, 0, 0};
     std::filesystem::file_time_type modified{};
 
     template <class V>
@@ -119,6 +125,14 @@ public:
     const AnimGraph* animGraph(const std::string& name);  // By .anim file. Null if it cannot be read.
     AnimGraph* setAnimGraph(const std::string& name, AnimGraph graph);  // Replaces it for every user, unsaved.
 
+    TerrainAsset* terrain(const std::string& name);  // By .terrain file. Null if it cannot be read.
+    // Call after changing heights or weights of these points.
+    void terrainChanged(TerrainAsset& t, const TerrainRect& rect, bool heights, bool weights);
+    bool saveTerrain(const std::string& name);
+    void reloadTerrain(const std::string& name);  // Forgets unsaved edits.
+    int setMaterial(MaterialAsset material);  // Adds it or replaces the one of that name.
+    std::vector<int>& changedMeshes() { return changedMeshes_; }
+
     const std::vector<MeshAsset>& meshes() const { return meshes_; }
     const std::vector<TextureAsset>& textures() const { return textures_; }
     std::vector<MaterialAsset>& materials() { return materials_; }
@@ -137,9 +151,11 @@ public:
     static const std::vector<const char*>& builtinTextures();
 
     std::uint64_t materialVersion = 1;
+    std::uint64_t meshVersion = 1;  // Counts meshes that changed in place.
 
     // Exposed for tests and tools.
     static MeshAsset buildMesh(std::string name, std::vector<SourceVertex> vertices, std::vector<std::uint32_t> indices, bool skinned = false);
+    static PackedVertex pack(const SourceVertex& v);
     static bool rayMesh(const MeshAsset& mesh, const Vec3& origin, const Vec3& direction, float& distance);
 
 private:
@@ -155,6 +171,9 @@ private:
     std::vector<TextureAsset> textures_;
     std::vector<MaterialAsset> materials_;
     std::vector<int> changedTextures_;
+    std::vector<int> changedMeshes_;
+    bool loadTerrainFile(TerrainAsset& t);
+    std::unordered_map<std::string, std::unique_ptr<TerrainAsset>> terrains_;
     std::unordered_map<std::string, int> meshIds_;
     std::unordered_map<std::string, int> textureIds_;
     std::unordered_map<std::string, int> materialIds_;

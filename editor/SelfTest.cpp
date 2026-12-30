@@ -181,6 +181,75 @@ int Editor::selfTest() {
         runAction("Delete");
     }
 
+    // Terrain: generate, sculpt, paint, undo, save, throw away.
+    {
+        const Json start = s.save();
+        const std::size_t steps = undo_.size();
+        const EditorCamera eye = camera;
+        showPanel("Terrain");
+        TerrainRecipe recipe;
+        const Entity land = createTerrain(256, 1, &recipe);
+        frames(3);
+        TerrainAsset* t = editedTerrain(nullptr);
+        check(t != nullptr && t->meshes.size() == 16 && s.transform(land).children.size() == 16, "create a terrain");
+        if (t != nullptr) {
+            const std::uint64_t landId = s.info(land).uuid;
+            const std::string file = t->name;
+            const std::vector<float> first = t->heights;
+            const std::vector<std::uint32_t> painted = t->weights;
+            const float was = t->height(5, 5);
+            brush_.radius = 12;
+            sculpting_ = false;  // Or the viewport ends the stroke, as no button is down.
+            const auto begin = std::chrono::steady_clock::now();
+            beginStroke(*t);
+            for (int i = 0; i < 20; ++i) {
+                brushAt(*t, land, Vec3{5, 0, 5}, TerrainBrush::Raise, 0.05f);
+                frames(1);
+            }
+            const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count() / 20;
+            endStroke(*t, "Sculpt");
+            std::printf("sculpting: %.1f ms per frame\n", ms);
+            check(t->height(5, 5) > was + 3 && undo_.back().terrain == file, "sculpt");
+            const std::vector<float> raised = t->heights;
+            undo();
+            frames(1);
+            check(t->heights == first, "undo sculpting");
+            redo();
+            check(t->heights == raised, "redo sculpting");
+            brush_.layer = 3;
+            beginStroke(*t);
+            for (int i = 0; i < 20; ++i) brushAt(*t, land, Vec3{5, 0, 5}, TerrainBrush::Paint, 0.05f);
+            endStroke(*t, "Paint");
+            check(t->layerAt(5, 5) == 3 && t->heights == raised, "paint a layer");
+            undo();
+            check(t->weights == painted, "undo painting");
+            select(s.findUuid(landId));
+            runAction("Delete");
+            frames(2);
+            check(s.pool<MeshRenderer>().size() == 0 || s.findUuid(landId) == kNoEntity, "delete a terrain");
+            for (const Entity e : s.pool<MeshRenderer>().entities()) check(!s.info(e).transient, "no chunk stays behind");
+            undo();
+            frames(2);
+            check(s.valid(s.findUuid(landId)) && s.transform(s.findUuid(landId)).children.size() == 16, "undo deleting a terrain");
+            float distance = 0;
+            check(pick(Vec3{5, 200, 5}, Vec3{0, -1, 0}, &distance) == s.findUuid(landId) && std::fabs(200 - distance - t->height(5, 5)) < 0.01f, "click on a terrain");
+            check(saveScene("scenes/land.scene") && dirtyTerrains_.empty(), "save a terrain");
+            beginStroke(*t);
+            brushAt(*t, s.findUuid(landId), Vec3{5, 0, 5}, TerrainBrush::Lower, 0.05f);
+            endStroke(*t, "Sculpt");
+            check(openScene("scenes/land.scene") && t->heights == raised, "unsaved sculpting is dropped with the scene");
+            frames(2);
+        }
+        s.load(start);
+        undo_.resize(std::min(steps, undo_.size()));
+        redo_.clear();
+        scenePath_ = "scenes/main.scene";
+        camera = eye;
+        showPanel("Inspector");
+        frames(2);
+        select(s.roots().back());
+    }
+
     // Linked prefabs: a lamp post with a lamp, placed twice.
     {
         const Json start = s.save();
@@ -350,9 +419,16 @@ int Editor::selfTest() {
         // Share of the values that are clearly different.
         double difference(const Picture& other, int tolerance = 24) const {
             if (rgb.empty() || rgb.size() != other.rgb.size()) return 1;
+            // Only the inside of the viewport. Panels show times and thumbnails, which always change.
             std::size_t wrong = 0;
-            for (std::size_t i = 0; i < rgb.size(); ++i) wrong += std::abs(rgb[i] - other.rgb[i]) > tolerance;
-            return static_cast<double>(wrong) / static_cast<double>(rgb.size());
+            std::size_t all = 0;
+            for (int y = h * 11 / 100; y < h * 52 / 100; ++y) {
+                for (int x = w * 16 / 100 * 3; x < w * 70 / 100 * 3; ++x, ++all) {
+                    const std::size_t i = static_cast<std::size_t>(y * w * 3 + x);
+                    wrong += std::abs(rgb[i] - other.rgb[i]) > tolerance;
+                }
+            }
+            return static_cast<double>(wrong) / static_cast<double>(all);
         }
     };
     const auto shoot = [&] {
@@ -376,11 +452,36 @@ int Editor::selfTest() {
         camera.position = home;
         return p;
     };
+    const Json crowded = s.save();
+    s.clear();
+    select(kNoEntity);
+    gridVisible = false;
+    showStats_ = false;
+    const Entity light = s.create("Sun");
+    s.transform(light).rotation = fromEuler(Vec3{-45, 35, 0});
+    s.add<Light>(light).type = Light::Directional;
+    s.get<Light>(light)->intensity = 3;
+    for (int i = 0; i < 40; ++i) {
+        const Entity e = s.create("Block");
+        s.transform(e).position = i == 0 ? Vec3{0, -0.5f, 0} : Vec3{static_cast<float>(i % 8) * 3 - 10, 1, static_cast<float>(i / 8) * -4.0f};
+        s.transform(e).scale = i == 0 ? Vec3{80, 1, 80} : Vec3{1, 2, 1};
+        s.add<MeshRenderer>(e);
+    }
+    s.updateTransforms();
+    camera.position = Vec3{0, 6, 12};
+    camera.pitch = -25;
+    camera.yaw = 0;
     const Picture cached = shadowed(true);
-    const double wrong = cached.difference(shadowed(false));
+    app_.renderer.settings.shadows = false;
+    const double bare = cached.difference(shadowed(true));
+    app_.renderer.settings.shadows = true;
+    const Picture drawn = shadowed(false);
+    const double wrong = cached.difference(drawn);
+    const double noise = drawn.difference(shadowed(false));  // Two pictures without the cache are not equal either.
     app_.renderer.settings.shadowCaching = true;
-    std::printf("shadow cache: %.3f%% differs\n", wrong * 100);
-    check(wrong < 0.005, "cached shadows match");
+    std::printf("shadow cache: %.3f%% differs, %.3f%% without it, %.1f%% is in shadow\n", wrong * 100, noise * 100, bare * 100);
+    check(bare > 0.02, "the picture has shadows");
+    check(wrong < noise * 1.5 + 0.001, "cached shadows match");
 
     // Temporal antialiasing shows the same picture as the plain one, also right after the camera jumped.
     {
@@ -419,6 +520,9 @@ int Editor::selfTest() {
         check(app_.renderer.stats().renderScale > 1.99f, "and lets go of it");
         r = RenderSettings{};
     }
+    s.load(crowded);
+    gridVisible = true;
+    showStats_ = true;
 
     // A closed room that the sun enters from one side: without bounced light its ceiling is black.
     {

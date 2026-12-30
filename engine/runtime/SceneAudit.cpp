@@ -14,7 +14,7 @@ std::string number(double v, const char* format = "%.0f") {
 }
 
 bool missing(AssetLibrary& assets, const std::string& name) {
-    if (name.empty() || name.rfind("builtin:", 0) == 0) return false;
+    if (name.empty() || name.rfind("builtin:", 0) == 0 || name.rfind("terrain:", 0) == 0) return false;
     std::error_code ec;
     return !std::filesystem::exists(assets.resolve(name.substr(0, name.find('#'))), ec);
 }
@@ -62,6 +62,14 @@ SceneAudit auditScene(Scene& scene, AssetLibrary& assets) {
         const Info& info = scene.pool<Info>().data()[i];
         const std::string file = info.packed && info.packed->contains("prefab") ? (*info.packed)["prefab"].get<std::string>() : info.prefab;
         if (!file.empty()) require("prefab", file, scene.pool<Info>().entities()[i]);
+    }
+    for (std::size_t i = 0; i < scene.pool<Terrain>().size(); ++i) {
+        const Terrain& t = scene.pool<Terrain>().data()[i];
+        const Entity e = scene.pool<Terrain>().entities()[i];
+        require("terrain", t.file, e);
+        for (const std::string* m : {&t.ground, &t.soil, &t.rock, &t.top}) {
+            if (!m->empty()) require("material", *m, e);
+        }
     }
     for (auto& [key, users] : lost) {
         Finding& f = add(Finding::Error, "missing-file", "Missing " + key.first + ": " + key.second, "Used by " + number(static_cast<double>(users.size())) + " entities. Restore the file or pick another one.");

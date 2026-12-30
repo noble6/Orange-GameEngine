@@ -656,6 +656,18 @@ bool SceneRenderer::ensure(GpuBuffer& b, VkDeviceSize size, VkBufferUsageFlags u
 
 void SceneRenderer::uploadMeshes() {
     const std::vector<MeshAsset>& meshes = assets_->meshes();
+    std::vector<int>& changed = assets_->changedMeshes();
+    if (!changed.empty()) {
+        bool waited = false;
+        for (const int id : changed) {
+            const std::size_t i = static_cast<std::size_t>(id);
+            if (i >= meshSlots_.size()) continue;  // Not up there yet.
+            if (!waited) vk_->waitIdle();  // Frames in flight still draw the old shape.
+            waited = true;
+            vk_->uploadBuffer(vertices_, static_cast<VkDeviceSize>(meshSlots_[i].vertexOffset) * sizeof(PackedVertex), meshes[i].vertices.data(), meshes[i].vertices.size() * sizeof(PackedVertex));
+        }
+        changed.clear();
+    }
     if (meshSlots_.size() == meshes.size()) return;
     ORANGE_PROFILE("mesh upload");
     std::vector<PackedVertex> v;
@@ -664,13 +676,14 @@ void SceneRenderer::uploadMeshes() {
     for (std::size_t i = meshSlots_.size(); i < meshes.size(); ++i) {
         MeshSlot slot;
         slot.firstIndex = static_cast<std::uint32_t>(indexCount_ + idx.size());
+        if (meshes[i].indicesOf >= 0) slot.firstIndex = meshSlots_[static_cast<std::size_t>(meshes[i].indicesOf)].firstIndex;
         slot.vertexOffset = static_cast<std::int32_t>(vertexCount_ + v.size());
         slot.skinned = !meshes[i].skin.empty();
         slot.skinDelta = static_cast<std::int32_t>(skinCount_ + skin.size()) - slot.vertexOffset;
         skin.insert(skin.end(), meshes[i].skin.begin(), meshes[i].skin.end());
         meshSlots_.push_back(slot);
         v.insert(v.end(), meshes[i].vertices.begin(), meshes[i].vertices.end());
-        idx.insert(idx.end(), meshes[i].indices.begin(), meshes[i].indices.end());
+        if (meshes[i].indicesOf < 0) idx.insert(idx.end(), meshes[i].indices.begin(), meshes[i].indices.end());
     }
     const auto append = [&](GpuBuffer& b, std::size_t used, const void* data, std::size_t bytes, VkBufferUsageFlags usage) {
         if (b.size < used + bytes) {
@@ -780,6 +793,12 @@ void SceneRenderer::syncMaterials(Frame& frame) {
         for (std::size_t i = 0; i < materials.size(); ++i) {
             const MaterialAsset& m = materials[i];
             GpuMaterial& g = packed[i];
+            if (m.terrain) {
+                g = GpuMaterial{{m.baseColor.x, m.baseColor.y, m.baseColor.z, m.baseColor.w}, {0, 0, 0, 0},
+                                {static_cast<float>(m.layers[0]), static_cast<float>(m.layers[1]), static_cast<float>(m.layers[2]), static_cast<float>(m.layers[3])},
+                                {static_cast<std::uint32_t>(m.weights), 1, 0, 2}};
+                continue;
+            }
             const Vec4 base = color4(Vec3{m.baseColor.x, m.baseColor.y, m.baseColor.z}, m.baseColor.w);
             const Vec4 emissive = color4(m.emissive, 0);
             const auto map = [&](const std::string& name, bool srgb, std::uint32_t fallback) {
@@ -798,7 +817,7 @@ void SceneRenderer::syncMaterials(Frame& frame) {
         frame.materialVersion = assets_->materialVersion;
     }
     const std::vector<MeshAsset>& meshes = assets_->meshes();
-    if (frame.meshCount != meshes.size()) {
+    if (frame.meshCount != meshes.size() || frame.meshVersion != assets_->meshVersion) {
         std::vector<GpuMesh> packed(meshes.size());
         for (std::size_t i = 0; i < meshes.size(); ++i) {
             const MeshAsset& m = meshes[i];
@@ -817,6 +836,7 @@ void SceneRenderer::syncMaterials(Frame& frame) {
         ensure(frame.buffers[Meshes], packed.size() * sizeof(GpuMesh), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true);
         std::memcpy(frame.buffers[Meshes].mapped, packed.data(), packed.size() * sizeof(GpuMesh));
         frame.meshCount = meshes.size();
+        frame.meshVersion = assets_->meshVersion;
     }
 }
 

@@ -25,6 +25,7 @@ AssetType assetType(const fs::path& path) {
     if (x == ".mat") return AssetType::Material;
     if (x == ".png" || x == ".jpg" || x == ".jpeg" || x == ".tga" || x == ".bmp" || x == ".ogt") return AssetType::Texture;
     if (x == ".obj" || x == ".gltf" || x == ".glb") return AssetType::Model;
+    if (x == ".terrain") return AssetType::Terrain;
     if (x == ".anim") return AssetType::Animation;
     if (x == ".wav" || x == ".sfx") return AssetType::Sound;
     return AssetType::Other;
@@ -39,6 +40,7 @@ const char* assetIcon(AssetType type) {
         case AssetType::Material: return ICON_FA_CIRCLE_HALF_STROKE;
         case AssetType::Texture: return ICON_FA_IMAGE;
         case AssetType::Model: return ICON_FA_CUBE;
+        case AssetType::Terrain: return ICON_FA_MOUNTAIN;
         case AssetType::Animation: return ICON_FA_PERSON_WALKING;
         case AssetType::Sound: return ICON_FA_VOLUME_HIGH;
         case AssetType::Other: break;
@@ -55,6 +57,7 @@ ImU32 assetColor(AssetType type) {
         case AssetType::Material: return IM_COL32(214, 120, 200, 255);
         case AssetType::Texture: return IM_COL32(100, 200, 205, 255);
         case AssetType::Model: return IM_COL32(150, 160, 255, 255);
+        case AssetType::Terrain: return IM_COL32(150, 190, 110, 255);
         case AssetType::Animation: return IM_COL32(255, 128, 128, 255);
         case AssetType::Sound: return IM_COL32(240, 205, 90, 255);
         case AssetType::Other: break;
@@ -73,7 +76,7 @@ Editor::Editor(App& app, std::string settingsDirectory) : app_(app), world_(app.
 // ---- Settings and projects ----------------------------------------------------------------------------
 
 void Editor::defaultPanels() {
-    for (const char* name : {"Viewport", "Hierarchy", "Inspector", "Assets", "Console", "Profiler", "Optimizer", "Environment", "Render Settings", "Material"}) panels_[name] = true;
+    for (const char* name : {"Viewport", "Hierarchy", "Inspector", "Assets", "Console", "Profiler", "Optimizer", "Environment", "Render Settings", "Material", "Terrain"}) panels_[name] = true;
     panels_["Render Graph"] = false;
     panels_["Script"] = false;
     panels_["Animation"] = false;
@@ -215,6 +218,7 @@ void Editor::newScene() {
 bool Editor::openScene(const std::string& name) {
     if (playing()) stop();
     if (world_.prefabsChanged()) world_.clearPrefabCache();
+    dropTerrainEdits();
     if (!world_.scene.loadFile(world_.assets.resolve(name).string())) return false;
     scenePath_ = name;
     audited_ = false;
@@ -247,6 +251,7 @@ bool Editor::saveScene(const std::string& name) {
     std::error_code ec;
     fs::create_directories(path.parent_path(), ec);
     if (!world_.scene.saveFile(path.string())) return false;
+    saveTerrains();
     scenePath_ = name;
     savedAt_ = undo_.size();
     ORANGE_INFO("Saved %s", name.c_str());
@@ -350,7 +355,7 @@ Editor::Snapshot Editor::capture(const std::vector<Entity>& entities) {
     while (!stack.empty()) {
         const Entity e = stack.back();
         stack.pop_back();
-        if (!world_.scene.valid(e) || !seen.insert(e).second) continue;
+        if (!world_.scene.valid(e) || !seen.insert(e).second || world_.scene.info(e).transient) continue;
         out.push_back({world_.scene.info(e).uuid, {world_.scene.saveEntity(e), siblingIndex(e)}});
         const std::vector<Entity>& c = world_.scene.transform(e).children;
         stack.insert(stack.end(), c.rbegin(), c.rend());
@@ -393,6 +398,10 @@ void Editor::push(Change change) {
 }
 
 void Editor::apply(const Change& change, bool forward) {
+    if (!change.terrain.empty()) {
+        applyTerrain(change, forward);
+        return;
+    }
     Scene& s = world_.scene;
     std::unordered_set<std::uint64_t> doomed;
     for (const Change::Item& i : change.items) {
@@ -403,6 +412,7 @@ void Editor::apply(const Change& change, bool forward) {
         if (e == kNoEntity) continue;
         // Destroying takes children along, so move out the ones that stay.
         for (const Entity c : std::vector<Entity>(s.transform(e).children)) {
+            if (s.info(c).transient) continue;
             // Members that a newer version of the prefab brought go along with their instance.
             const Entity top = s.info(c).source != 0 ? s.instanceOf(c) : kNoEntity;
             if (top != kNoEntity && doomed.count(s.info(top).uuid) != 0) continue;
@@ -779,6 +789,7 @@ void Editor::buildActions() {
             world_.scene.transform(e).rotation = camera.rotation();
         });
     }, {}, true);
+    add("Create", "Terrain", ICON_FA_MOUNTAIN, 0, [this] { showPanel("Terrain"); });
     add("Create", "Particle emitter", ICON_FA_FIRE, 0, [this] { createEntity("Particles", [&](Entity e) { world_.scene.add<ParticleEmitter>(e); }); });
     add("Create", "Sound", ICON_FA_VOLUME_HIGH, 0, [this] { createEntity("Sound", [&](Entity e) { world_.scene.add<AudioSource>(e); }); });
     add("Create", "Character", ICON_FA_PERSON, 0, [this] {
@@ -995,7 +1006,7 @@ void Editor::defaultLayout(ImGuiID dockspace) {
     const ImGuiID left = ImGui::DockBuilderSplitNode(center, ImGuiDir_Left, 0.19f, nullptr, &center);
     for (const char* name : {"Viewport", "Script", "Render Graph"}) ImGui::DockBuilderDockWindow(name, center);
     ImGui::DockBuilderDockWindow("Hierarchy", left);
-    for (const char* name : {"Inspector", "Material", "Environment", "Render Settings"}) ImGui::DockBuilderDockWindow(name, right);
+    for (const char* name : {"Inspector", "Material", "Terrain", "Environment", "Render Settings"}) ImGui::DockBuilderDockWindow(name, right);
     for (const char* name : {"Assets", "Console", "Animation", "Profiler", "Optimizer"}) ImGui::DockBuilderDockWindow(name, bottom);
     ImGui::DockBuilderFinish(dockspace);
 }
@@ -1442,6 +1453,7 @@ RenderView Editor::frame(float dt) {
     drawEnvironment();
     drawMaterialEditor();
     drawAnimation();
+    drawTerrain();
     drawAssets();
     drawScriptEditor();
     drawConsole();

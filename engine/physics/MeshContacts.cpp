@@ -4,6 +4,7 @@
 #include <cmath>
 #include <limits>
 
+#include "engine/physics/HeightField.h"
 #include "engine/physics/PhysicsWorld.h"
 
 namespace orange {
@@ -272,8 +273,7 @@ void PhysicsWorld::collideMesh(const Body& mesh, const Body& other, bool flip, s
 
     static thread_local std::vector<Contact> contacts;
     contacts.clear();
-    mesh.mesh->query(minVec(p, q), maxVec(p, q), [&](int index) {
-        const CollisionMesh::Triangle& t = mesh.mesh->triangles()[static_cast<std::size_t>(index)];
+    mesh.mesh->query(minVec(p, q), maxVec(p, q), [&](const CollisionMesh::Triangle& t) {
         Face f;
         for (int i = 0; i < 3; ++i) f.v[i] = t.v[i] * k;
         f.active = t.activeEdges;
