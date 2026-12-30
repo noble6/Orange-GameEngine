@@ -1183,6 +1183,94 @@ return Swim
     CHECK(map.spanCount() > dry + 400);
 }
 
+void testSequence() {
+    const TempFolder folder("sequence");
+    folder.write("scripts/film.lua", R"(
+local Film = {}
+function Film:start() self.heard = "" self.ends = 0 end
+function Film:on_sequence(name) self.heard = self.heard .. name .. "@" .. string.format("%.1f", Sequence.time(self.entity) or -1) .. " " end
+function Film:on_sequence_end() self.ends = self.ends + 1 end
+return Film
+)");
+    World w;
+    w.assets.setRoot(folder.path);
+    Scene& s = w.scene;
+    const Entity film = s.create("Film");
+    s.add<Script>(film).file = "scripts/film.lua";
+    const Entity door = s.create("Door", film);
+    const Entity lamp = s.create("Lamp");
+    s.add<Light>(lamp).intensity = 1;
+    const Entity eye = s.create("Eye");
+    s.transform(eye).position = Vec3{0, 0, 10};
+    s.markDirty(eye);
+    s.add<Camera>(eye);
+    const Entity other = s.create("Other");
+    s.transform(other).position = Vec3{8, 0, 10};
+    s.markDirty(other);
+    s.add<Camera>(other).primary = false;
+    const auto ref = [&](Entity e) { return Json{{"id", uuidToString(s.info(e).uuid)}, {"name", s.info(e).name}}; };
+    Sequence& q = s.add<Sequence>(film);
+    q.length = 2;
+    q.playOnStart = true;
+    Json move = ref(door);
+    move.update({{"component", "Transform"}, {"field", "position"}, {"keys", {{{"t", 0}, {"v", {0, 0, 0}}, {"ease", "linear"}}, {{"t", 1}, {"v", {4, 0, 0}}}, {{"t", 2}, {"v", {4, 2, 0}}}}}});
+    Json turn = ref(door);
+    turn.update({{"component", "Transform"}, {"field", "rotation"}, {"keys", {{{"t", 0}, {"v", {0, 0, 0, 1}}, {"ease", "linear"}}, {{"t", 1}, {"v", {0, -0.70710678, 0, -0.70710678}}}}}});
+    Json light = ref(lamp);
+    light.update({{"component", "Light"}, {"field", "intensity"}, {"keys", {{{"t", 0}, {"v", 1}, {"ease", "hold"}}, {{"t", 1}, {"v", 5}}}}});
+    Json hide = ref(lamp);
+    hide.update({{"component", "Entity"}, {"field", "active"}, {"keys", {{{"t", 0}, {"v", true}}, {{"t", 1.5}, {"v", false}}}}});
+    Json cut = ref(other);
+    cut.update({{"t", 1.0}, {"blend", 0.5}});
+    q.tracks = Json::array({move, turn, light, hide, {{"kind", "camera"}, {"keys", {cut}}}, {{"kind", "event"}, {"keys", {{{"t", 0}, {"v", "begin"}}, {{"t", 1.25}, {"v", "bang"}}}}}, {{"kind", "text"}, {"keys", {{{"t", 0.5}, {"v", "Hello"}, {"length", 0.25}}}}}});
+    s.updateTransforms();
+    const Json saved = s.save();
+    CHECK(saved["entities"][0]["components"]["Sequence"]["tracks"].size() == 7);
+
+    w.startPlay();
+    const auto run = [&](int ticks) {
+        for (int i = 0; i < ticks; ++i) w.tick();
+    };
+    run(1);
+    CHECK(near(s.transform(door).position.x, 0) && w.sequences.shot.active == false);
+    run(30);
+    CHECK(near(s.transform(door).position.x, 2, 1e-2f) && near(std::fabs(toEuler(s.transform(door).rotation).y), 45, 1) && near(s.get<Light>(lamp)->intensity, 1));
+    CHECK(!w.ui.empty() && w.ui.back().text == "Hello");
+    run(31);
+    CHECK(near(s.get<Light>(lamp)->intensity, 5) && w.ui.empty());
+    run(14);
+    CameraView view;
+    CHECK(w.activeCamera(view) && near(view.position.x, 4, 0.05f));  // Half way from one camera to the other.
+    run(30);
+    CHECK(w.activeCamera(view) && near(view.position.x, 8) && !s.info(lamp).active);
+    run(20);
+    CHECK(near(s.transform(door).position.y, 2) && w.activeCamera(view) && near(view.position.x, 0));
+    CHECK(w.scripts.evaluate("Scene.find('Film'):script().heard") == "begin@0.0 bang@1.3 ");
+    CHECK(w.scripts.evaluate("Scene.find('Film'):script().ends") == "1" && w.scripts.evaluate("Sequence.time(Scene.find('Film')) == nil") == "true");
+
+    // Skipping leaves everything as the end would, and tells the script what it missed.
+    s.transform(door).position = Vec3{};
+    s.setActive(lamp, true);
+    w.scripts.evaluate("Sequence.play(Scene.find('Film'), 0.5)");
+    run(5);
+    w.scripts.evaluate("Sequence.skip(Scene.find('Film'))");
+    run(2);
+    CHECK(near(s.transform(door).position.y, 2) && !s.info(lamp).active && w.scripts.evaluate("Scene.find('Film'):script().ends") == "2");
+    CHECK(w.scripts.evaluate("#Scene.find('Film'):script().heard") == std::to_string(std::string("begin@0.0 bang@1.3 bang@-1.0 ").size()));
+    w.stopPlay();
+
+    // A copy moves its own door.
+    s.load(saved);
+    const Entity twin = s.loadSubtree(s.saveSubtree(s.find("Film")));
+    const SequenceTracks tracks = SequenceTracks::read(s, twin);
+    CHECK(tracks.tracks[0].target != kNoEntity && s.transform(tracks.tracks[0].target).parent == twin && tracks.tracks[2].target == s.find("Lamp"));
+
+    // Values that turn back do not swing past their keys.
+    float most = 0;
+    for (float t = 0; t < 2; t += 0.01f) most = std::max(most, sampleKeys(tracks.tracks[0], t).x);
+    CHECK(most < 4.0001f);
+}
+
 void testNavigation() {
     const TempFolder folder("navigation");
     World w;
@@ -1326,7 +1414,7 @@ void testNavigation() {
     }
 }
 
-const std::pair<const char*, void (*)()> kTests[] = {{"scene", testScene}, {"prefabs", testPrefabs}, {"serialization", testSerialization}, {"physics", testPhysics}, {"characters", testCharacters}, {"mesh_colliders", testMeshColliders}, {"animation", testAnimation}, {"animation_graph", testAnimationGraph}, {"terrain", testTerrain}, {"scatter", testScatter}, {"decals", testDecals}, {"water", testWater}, {"navigation", testNavigation}, {"joints", testJoints}, {"scripts", testScripts}, {"script_kit", testScriptKit}, {"assets", testAssets}, {"textures", testTextures},
+const std::pair<const char*, void (*)()> kTests[] = {{"scene", testScene}, {"prefabs", testPrefabs}, {"serialization", testSerialization}, {"physics", testPhysics}, {"characters", testCharacters}, {"mesh_colliders", testMeshColliders}, {"animation", testAnimation}, {"animation_graph", testAnimationGraph}, {"terrain", testTerrain}, {"scatter", testScatter}, {"decals", testDecals}, {"water", testWater}, {"sequence", testSequence}, {"navigation", testNavigation}, {"joints", testJoints}, {"scripts", testScripts}, {"script_kit", testScriptKit}, {"assets", testAssets}, {"textures", testTextures},
                                                      {"render_graph", testRenderGraph}, {"audit", testAudit}, {"determinism", testDeterminism}, {"frame_rate", testFrameRate}};
 
 }  // namespace

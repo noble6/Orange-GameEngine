@@ -31,6 +31,7 @@ bool writeJson(const fs::path& path, const Json& json) {
 void Editor::refreshPrefabs() {
     if (playing()) return;
     updateEdit();
+    const Unposed plain(*this);
     const std::unordered_map<std::string, Json> old = world_.loadedPrefabs();
     world_.clearPrefabCache();
     std::unordered_set<std::string> affected;
@@ -119,6 +120,7 @@ void Editor::linkInstance(Entity e, const std::string& file) {
 }
 
 void Editor::savePrefab(Entity e) {
+    const Unposed plain(*this);
     Scene& s = world_.scene;
     if (!s.valid(e) || playing()) return;
     std::string stem = s.info(e).name;
@@ -154,6 +156,7 @@ void Editor::savePrefab(Entity e) {
 
 // Writes what this instance changed into the prefab. Every other instance follows.
 bool Editor::applyInstance(Entity e) {
+    const Unposed plain(*this);
     Scene& s = world_.scene;
     e = s.instanceOf(e);
     if (e == kNoEntity || playing()) return false;
@@ -224,6 +227,7 @@ bool Editor::applyInstance(Entity e) {
 }
 
 void Editor::revertInstance(Entity e) {
+    const Unposed plain(*this);
     Scene& s = world_.scene;
     e = s.instanceOf(e);
     const Json* base = e != kNoEntity ? world_.prefabEntities(s.info(e).prefab) : nullptr;

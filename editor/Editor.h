@@ -198,6 +198,54 @@ private:
     bool graphShortcut(const std::string& action);
     bool scriptProperties(Script& script);
 
+    // Sequencer.cpp
+    // One value that the preview of a sequence changed.
+    struct Posed {
+        std::uint64_t uuid = 0;
+        std::string component;
+        std::string field;
+        Json original;
+        Json applied;
+        int track = -1;
+    };
+    // Shows the scene without the preview while it lives.
+    struct Unposed {
+        explicit Unposed(Editor& e) : editor(e), was(!e.posed_.empty()) {
+            if (was) editor.poseOff();
+        }
+        ~Unposed() {
+            if (was) editor.poseOn();
+        }
+        Unposed(const Unposed&) = delete;
+        Unposed& operator=(const Unposed&) = delete;
+        Editor& editor;
+        bool was;
+    };
+    void drawSequencer(float dt);
+    Entity sequenceEntity();
+    void poseOn();
+    void poseOff();
+    void updatePose();
+    void absorbPose();
+    Json savedEntity(Entity e);
+    static void setKey(Json& track, float time, const Json& value);
+    void addKey(const Json& track, const Json& value);
+    void keySelection();
+    void trackMenu(Entity owner);
+    bool keyFields(Entity owner, Json& track, Json& key);
+    std::uint64_t sequence_ = 0;  // The one in the panel.
+    bool sequencePreview_ = false;
+    bool sequencePlaying_ = false;
+    bool sequenceThrough_ = true;
+    float sequenceTime_ = 0;
+    float sequenceZoom_ = 1;
+    float sequenceScroll_ = 0;
+    int sequenceTrack_ = -1;
+    int sequenceKey_ = -1;
+    std::vector<Posed> posed_;
+    float posedTime_ = 0;
+    Json posedTracks_;
+
     // Assets.cpp
     void drawAssets();
     void drawFolderTree(const std::filesystem::path& folder);

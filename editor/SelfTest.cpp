@@ -727,6 +727,66 @@ int Editor::selfTest() {
         frames(2);
     }
 
+    // The timeline: keys, the preview, posing by hand, undo, and saving while the preview is on.
+    {
+        const Entity door = s.create("Door");
+        s.add<MeshRenderer>(door);
+        const std::uint64_t doorId = s.info(door).uuid;
+        const auto place = [&]() -> Vec3& { return s.transform(s.findUuid(doorId)).position; };
+        runAction("Sequence");
+        frames(3);
+        const Entity owner = sequenceEntity();
+        const std::uint64_t ownerId = s.info(owner).uuid;
+        check(owner != kNoEntity && owner == primary(), "create a sequence");
+        const auto tracks = [&]() -> Json& { return s.get<Sequence>(s.findUuid(ownerId))->tracks; };
+        select(door);
+        frames(2);
+        const Json track{{"id", uuidToString(doorId)}, {"name", "Door"}, {"component", "Transform"}, {"field", "position"}};
+        addKey(track, Json{0.0f, 1.0f, 0.0f});
+        sequenceTime_ = 2;
+        addKey(track, Json{4.0f, 1.0f, 0.0f});
+        frames(2);
+        check(tracks().size() == 1 && tracks()[0]["keys"].size() == 2 && place().x == 0 && place().y == 0, "keys do not move the scene");
+        sequencePreview_ = true;
+        sequenceTime_ = 1;
+        frames(3);
+        check(std::fabs(place().x - 2) < 0.01f && std::fabs(place().y - 1) < 0.01f, "the preview shows the pose");
+        place().y = 5;  // By hand, as the gizmo does.
+        s.markDirty(s.findUuid(doorId));
+        frames(3);
+        check(tracks()[0]["keys"].size() == 3 && std::fabs(place().y - 5) < 0.01f, "posing sets a key");
+        check(savedEntity(s.findUuid(doorId))["components"]["Transform"]["position"][1] == 0.0f, "undo never sees the pose");
+        saveScene("scenes/film.scene");
+        Scene written;
+        written.loadFile((project_.root / "scenes/film.scene").string());
+        check(written.transform(written.find("Door")).position.y == 0 && std::fabs(place().y - 5) < 0.01f, "saving keeps the scene as it was");
+        runAction("Undo");
+        frames(3);
+        check(tracks()[0]["keys"].size() == 2 && std::fabs(place().y - 1) < 0.01f, "undo a pose");
+        sequenceTime_ = 0;
+        sequencePlaying_ = true;
+        frames(60);
+        check(std::fabs(sequenceTime_ - 1) < 0.05f && place().x > 1, "play a sequence in the editor");
+        sequencePlaying_ = false;
+        sequencePreview_ = false;
+        frames(3);
+        check(place().x == 0 && place().y == 0, "everything returns after the preview");
+        s.get<Sequence>(s.findUuid(ownerId))->playOnStart = true;
+        sequencePreview_ = true;
+        frames(2);
+        play();
+        frames(90);
+        check(place().x > 1 && s.get<Sequence>(s.findUuid(ownerId))->playing, "a sequence plays in the game");
+        stop();
+        frames(3);
+        check(place().x == 0, "the game leaves no trace");
+        s.destroy(s.findUuid(doorId));
+        s.destroy(s.findUuid(ownerId));
+        select(kNoEntity);
+        frames(3);
+        panels_["Sequencer"] = false;
+    }
+
     // Grass grows where a layer that has some is painted, and nowhere else.
     {
         const Json blocks = s.save();

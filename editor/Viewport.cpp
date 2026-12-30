@@ -41,6 +41,11 @@ CameraView Editor::editorView() const {
     v.rotation = camera.rotation();
     v.fov = 60;
     v.nearPlane = 0.05f;
+    if (!posed_.empty() || world_.sequences.shot.active) {
+        // The preview of a sequence can show its own cameras.
+        CameraView shown = v;
+        if (!playing() && world_.sequences.shot.active && world_.activeCamera(shown)) return shown;
+    }
     return v;
 }
 

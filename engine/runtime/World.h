@@ -4,6 +4,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "engine/anim/Sequence.h"
 #include "engine/assets/AssetLibrary.h"
 #include "engine/audio/AudioEngine.h"
 #include "engine/fx/ParticleSystem.h"
@@ -76,6 +77,7 @@ public:
     TerrainSystem terrains;
     ScatterSystem scatters;
     NavSystem navigation;
+    SequenceSystem sequences;
     Input input;
     ScriptEngine scripts;
 
@@ -100,6 +102,8 @@ private:
     std::vector<Entity> interpolated_;
     std::vector<Entity> destroyQueue_;
     void changeScene();
+    void cameraOf(Entity e, CameraView& view);
+    bool gameCamera(CameraView& view);
     int sinceSave_ = 0;
     std::string nextScene_;
     std::unordered_map<std::string, Json> prefabs_;  // To spawn from.

@@ -41,6 +41,7 @@ add_library(orange_engine STATIC
     engine/assets/Foliage.cpp
     engine/assets/Primitives.cpp
     engine/anim/Animation.cpp
+    engine/anim/Sequence.cpp
     engine/anim/AnimGraph.cpp
     engine/nav/NavMap.cpp
     engine/nav/NavSystem.cpp

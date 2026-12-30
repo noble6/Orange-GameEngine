@@ -239,7 +239,7 @@ struct FieldEditor {
 
 const char* componentIcon(const char* name) {
     const std::pair<const char*, const char*> icons[] = {{"MeshRenderer", ICON_FA_CUBE}, {"Light", ICON_FA_LIGHTBULB}, {"Camera", ICON_FA_VIDEO}, {"RigidBody", ICON_FA_WEIGHT_HANGING}, {"Collider", ICON_FA_VECTOR_SQUARE},
-                                                         {"CharacterController", ICON_FA_PERSON_RUNNING}, {"Script", ICON_FA_CODE}, {"AudioSource", ICON_FA_VOLUME_HIGH}, {"ParticleEmitter", ICON_FA_FIRE}, {"Animator", ICON_FA_PERSON_WALKING}, {"BoneAttachment", ICON_FA_BONE}, {"Joint", ICON_FA_LINK}, {"Terrain", ICON_FA_MOUNTAIN}, {"Scatter", ICON_FA_TREE}, {"Water", ICON_FA_WATER}, {"Decal", ICON_FA_STAMP}, {"NavArea", ICON_FA_ROUTE}, {"NavAgent", ICON_FA_PERSON_WALKING_ARROW_RIGHT}};
+                                                         {"CharacterController", ICON_FA_PERSON_RUNNING}, {"Script", ICON_FA_CODE}, {"AudioSource", ICON_FA_VOLUME_HIGH}, {"ParticleEmitter", ICON_FA_FIRE}, {"Animator", ICON_FA_PERSON_WALKING}, {"BoneAttachment", ICON_FA_BONE}, {"Joint", ICON_FA_LINK}, {"Terrain", ICON_FA_MOUNTAIN}, {"Scatter", ICON_FA_TREE}, {"Sequence", ICON_FA_FILM}, {"Water", ICON_FA_WATER}, {"Decal", ICON_FA_STAMP}, {"NavArea", ICON_FA_ROUTE}, {"NavAgent", ICON_FA_PERSON_WALKING_ARROW_RIGHT}};
     for (const auto& [n, icon] : icons) {
         if (std::strcmp(n, name) == 0) return icon;
     }
@@ -654,6 +654,9 @@ void Editor::drawInspector() {
                     if (c->failed) ImGui::TextColored(ImVec4(1, 0.45f, 0.38f, 1), "Stopped after an error, see Console");
                 }
                 f.changed |= scriptProperties(*c);
+            }
+            if constexpr (std::is_same_v<T, Sequence>) {
+                if (ImGui::Button(ICON_FA_FILM "  Open in the Sequencer", ImVec2(-1, 0))) showPanel("Sequencer");
             }
             if constexpr (std::is_same_v<T, MeshRenderer>) {
                 if (c->material.rfind("builtin:", 0) != 0) {

@@ -31,6 +31,7 @@ public:
     void gui(float dt);
     void dispatch(const std::vector<CollisionEvent>& events);
     void dispatch(const std::vector<std::pair<Entity, std::string>>& animationEvents);
+    void sequenceEvents(const std::vector<std::pair<Entity, std::string>>& events, const std::vector<Entity>& ended);
     void arrived(const std::vector<Entity>& agents);
     void entityDestroyed(Script& script);
 

@@ -27,6 +27,7 @@ void World::startPlay(unsigned seed) {
     particles.clear();
     physics.start(scene, &assets);
     navigation.start(scene, assets);
+    sequences.start(scene);
     scripts.start(seed);
     audio.setPaused(false);
 }
@@ -35,6 +36,7 @@ void World::stopPlay() {
     if (!playing_) return;
     playing_ = false;
     scripts.stop();
+    sequences.clear();
     saves.flush();
     physics.stop();
     navigation.stop();
@@ -221,6 +223,22 @@ void World::tick() {
         scripts.gui(kTick);
     }
     flushDestroyed();
+    sequences.advance(scene, assets, &audio, kTick);
+    for (const std::string& text : sequences.subtitles) {
+        UiItem item;
+        item.type = UiItem::Text;
+        item.align = 1;
+        item.fontSize = 28;
+        item.text = text;
+        item.position = Vec2{360 * aspect + 1.5f, 721.5f - 90};
+        item.color = 0xC0000000u;
+        ui.push_back(item);
+        item.position = Vec2{360 * aspect, 720 - 90};
+        item.color = 0xFFFFFFFFu;
+        ui.push_back(std::move(item));
+    }
+    scripts.sequenceEvents(std::exchange(sequences.events, {}), std::exchange(sequences.ended, {}));
+    flushDestroyed();
     navigation.update(scene, physics, kTick);
     scripts.arrived(navigation.arrived());
     flushDestroyed();
@@ -302,7 +320,40 @@ void World::frame(float dt) {
     }
 }
 
+void World::cameraOf(Entity e, CameraView& view) {
+    const Camera& c = *scene.get<Camera>(e);
+    Vec3 scale;
+    decomposeTransform(scene.transform(e).display, view.position, view.rotation, scale);
+    view.fov = c.fov;
+    view.nearPlane = c.nearPlane;
+    view.focus = c.focus;
+    view.focusBlur = c.focusBlur;
+    view.motionBlur = c.motionBlur;
+}
+
 bool World::activeCamera(CameraView& view) {
+    const Shot& shot = sequences.shot;
+    const auto usable = [&](Entity e) { return scene.valid(e) && scene.get<Camera>(e) != nullptr; };
+    if (!shot.active) return gameCamera(view);
+    if (usable(shot.camera)) cameraOf(shot.camera, view);
+    else if (!gameCamera(view)) return false;
+    if (shot.mix >= 1) return true;
+    CameraView from;
+    if (usable(shot.from)) cameraOf(shot.from, from);
+    else if (!gameCamera(from)) return true;
+    const float t = shot.mix;
+    const Quat q = view.rotation;
+    const float sign = q.x * from.rotation.x + q.y * from.rotation.y + q.z * from.rotation.z + q.w * from.rotation.w < 0 ? -1.0f : 1.0f;
+    const auto mix = [&](float a, float b) { return mathLerp(a, b, t); };
+    view.rotation = normalized(Quat{mix(from.rotation.x, q.x * sign), mix(from.rotation.y, q.y * sign), mix(from.rotation.z, q.z * sign), mix(from.rotation.w, q.w * sign)});
+    view.position = from.position + (view.position - from.position) * t;
+    view.fov = mix(from.fov, view.fov);
+    if (from.focus > 0 && view.focus > 0) view.focus = mix(from.focus, view.focus);
+    view.motionBlur = mix(from.motionBlur, view.motionBlur);
+    return true;
+}
+
+bool World::gameCamera(CameraView& view) {
     Pool<Camera>& pool = scene.pool<Camera>();
     int best = -1;
     for (std::size_t i = 0; i < pool.size(); ++i) {
@@ -310,14 +361,7 @@ bool World::activeCamera(CameraView& view) {
         if (best < 0 || (pool.data()[i].primary && !pool.data()[static_cast<std::size_t>(best)].primary)) best = static_cast<int>(i);
     }
     if (best < 0) return false;
-    const Camera& c = pool.data()[static_cast<std::size_t>(best)];
-    Vec3 scale;
-    decomposeTransform(scene.transform(pool.entities()[static_cast<std::size_t>(best)]).display, view.position, view.rotation, scale);
-    view.fov = c.fov;
-    view.nearPlane = c.nearPlane;
-    view.focus = c.focus;
-    view.focusBlur = c.focusBlur;
-    view.motionBlur = c.motionBlur;
+    cameraOf(pool.entities()[static_cast<std::size_t>(best)], view);
     return true;
 }
 

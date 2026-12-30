@@ -507,6 +507,29 @@ struct Water {
     }
 };
 
+// A cutscene or any other choreography: values of components over time, camera shots, clips, sounds, subtitles and
+// calls into scripts. Edited in the Sequencer panel, played by Sequence.cpp.
+struct Sequence {
+    static constexpr const char* kName = "Sequence";
+    float length = 5.0f;
+    float speed = 1.0f;
+    bool playOnStart = false;
+    bool loop = false;
+    Json tracks = Json::array();
+
+    float time = 0.0f;
+    bool playing = false;
+    bool fresh = false;  // Has not shown its first frame yet.
+
+    template <class V>
+    void reflect(V& v) {
+        v.field("length", length, range(0.05f, 3600.0f, 0.05f, "Seconds"));
+        v.field("speed", speed, range(0.0f, 20.0f, 0.01f));
+        v.field("playOnStart", playOnStart);
+        v.field("loop", loop);
+    }
+};
+
 // Finds the places in a box where agents can walk, when the game starts. One per scene.
 struct NavArea {
     static constexpr const char* kName = "NavArea";
@@ -566,7 +589,7 @@ struct NavAgent {
 template <class... Ts>
 struct TypeList {};
 using OptionalComponents = TypeList<MeshRenderer, Light, Camera, RigidBody, Collider, CharacterController, Script,
-                                    AudioSource, ParticleEmitter, Animator, BoneAttachment, Joint, Terrain, Scatter, Decal, Water, NavArea, NavAgent>;
+                                    AudioSource, ParticleEmitter, Animator, BoneAttachment, Joint, Terrain, Scatter, Decal, Water, Sequence, NavArea, NavAgent>;
 
 template <class Fn, class... Ts>
 void forEachType(TypeList<Ts...>, Fn&& fn) {

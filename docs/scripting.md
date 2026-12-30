@@ -66,6 +66,7 @@ Properties: `name`, `active`, `position`, `rotation` (degrees), `scale`, `veloci
 | `Physics` | `raycast(origin, direction, distance, ignore)` returns `{entity, point, normal, distance}` or nil, `overlap_sphere(center, radius)` |
 | `Nav` | Paths and places to stand, see [navigation](navigation.md) |
 | `Terrain` | `ground(x, z)` returns height, normal and layer (1 to 4), or nil |
+| `Sequence` | `play(e, from)`, `stop(e)`, `skip(e)`, `time(e)`, see [sequences](sequences.md) |
 | `Water` | `height(x, z)` returns the height of the waves and their normal, or nil. `depth(point)` is how far under water a point is |
 | `Task` | Functions that wait, see below |
 | `Save` | `get(name, default)`, `set(name, value)`, `clear()` |

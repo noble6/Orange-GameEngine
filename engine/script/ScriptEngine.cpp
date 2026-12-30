@@ -620,7 +620,37 @@ int entityPlay(lua_State* L) {
     return 0;
 }
 
-// Height, normal and layer (1 to 4) of the ground at x, z, or nil.
+Entity sequenceOf(lua_State* L) {
+    const Entity e = toEntity(L, 1);
+    if (worldOf(L).scene.get<Sequence>(e) == nullptr) luaL_error(L, "the entity has no Sequence");
+    return e;
+}
+
+int sequencePlay(lua_State* L) {
+    worldOf(L).sequences.play(worldOf(L).scene, sequenceOf(L), static_cast<float>(luaL_optnumber(L, 2, 0)));
+    return 0;
+}
+
+int sequenceStop(lua_State* L) {
+    World& w = worldOf(L);
+    w.sequences.stop(w.scene, w.assets, &w.audio, sequenceOf(L), false);
+    return 0;
+}
+
+int sequenceSkip(lua_State* L) {
+    World& w = worldOf(L);
+    w.sequences.stop(w.scene, w.assets, &w.audio, sequenceOf(L), true);
+    return 0;
+}
+
+// Seconds since it began, or nil when it is not playing.
+int sequenceTime(lua_State* L) {
+    const Sequence& s = *worldOf(L).scene.get<Sequence>(sequenceOf(L));
+    if (s.playing) lua_pushnumber(L, static_cast<double>(s.time));
+    else lua_pushnil(L);
+    return 1;
+}
+
 // Height and normal of the surface at a time that matches what is drawn, or nil.
 int waterHeight(lua_State* L) {
     World& world = worldOf(L);
@@ -643,6 +673,7 @@ int waterDepth(lua_State* L) {
     return 1;
 }
 
+// Height, normal and layer (1 to 4) of the ground at x, z, or nil.
 int terrainGround(lua_State* L) {
     World& world = worldOf(L);
     Vec3 point;
@@ -1405,6 +1436,7 @@ void ScriptEngine::start(unsigned seed) {
     setFunctions(L, "Physics", {{"raycast", physicsRaycast}, {"overlap_sphere", physicsOverlap}});
     setFunctions(L, "Nav", {{"path", navPath}, {"nearest", navNearest}, {"random", navRandom}, {"clear", navClear}, {"rebuild", navRebuild}});
     setFunctions(L, "Terrain", {{"ground", terrainGround}});
+    setFunctions(L, "Sequence", {{"play", sequencePlay}, {"stop", sequenceStop}, {"skip", sequenceSkip}, {"time", sequenceTime}});
     setFunctions(L, "Water", {{"height", waterHeight}, {"depth", waterDepth}});
     setFunctions(L, "Audio", {{"play", audioPlay}, {"volume", audioVolume}});
     setFunctions(L, "UI", {{"text", uiText}, {"rect", uiRect}, {"image", uiImage}, {"size", uiSize}});
@@ -1615,6 +1647,22 @@ void ScriptEngine::arrived(const std::vector<Entity>& agents) {
         if (s == nullptr || !s->started) continue;
         lua_pushboolean(lua_, a->complete);
         callMethod(e, "on_arrive", 1);
+    }
+}
+
+void ScriptEngine::sequenceEvents(const std::vector<std::pair<Entity, std::string>>& events, const std::vector<Entity>& ended) {
+    if (lua_ == nullptr) return;
+    const auto listens = [&](Entity e) {
+        const Script* s = world_.scene.valid(e) ? world_.scene.get<Script>(e) : nullptr;
+        return s != nullptr && s->started;
+    };
+    for (const auto& [e, name] : events) {
+        if (!listens(e)) continue;
+        lua_pushstring(lua_, name.c_str());
+        callMethod(e, "on_sequence", 1);
+    }
+    for (const Entity e : ended) {
+        if (listens(e)) callMethod(e, "on_sequence_end", 0);
     }
 }
 

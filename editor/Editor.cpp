@@ -34,7 +34,7 @@ AssetType assetType(const fs::path& path) {
 const char* assetIcon(AssetType type) {
     switch (type) {
         case AssetType::Folder: return ICON_FA_FOLDER;
-        case AssetType::Scene: return ICON_FA_CLAPPERBOARD;
+        case AssetType::Scene: return ICON_FA_FILM;
         case AssetType::Prefab: return ICON_FA_CUBES;
         case AssetType::Script: return ICON_FA_FILE_CODE;
         case AssetType::Material: return ICON_FA_CIRCLE_HALF_STROKE;
@@ -80,6 +80,7 @@ void Editor::defaultPanels() {
     panels_["Render Graph"] = false;
     panels_["Script"] = false;
     panels_["Animation"] = false;
+    panels_["Sequencer"] = false;
 }
 
 void Editor::loadSettings() {
@@ -190,6 +191,8 @@ bool Editor::createProject(const fs::path& directory, const std::string& name, c
 
 void Editor::newScene() {
     if (playing()) stop();
+    sequencePreview_ = sequencePlaying_ = false;
+    poseOff();
     Scene& s = world_.scene;
     s.clear();
     s.environment = Environment{};
@@ -221,6 +224,8 @@ bool Editor::openScene(const std::string& name) {
     if (playing()) stop();
     if (world_.prefabsChanged()) world_.clearPrefabCache();
     dropTerrainEdits();
+    sequencePreview_ = sequencePlaying_ = false;
+    poseOff();
     if (!world_.scene.loadFile(world_.assets.resolve(name).string())) return false;
     scenePath_ = name;
     audited_ = false;
@@ -250,6 +255,7 @@ bool Editor::saveScene(const std::string& name) {
         return false;
     }
     const fs::path path = world_.assets.resolve(name);
+    const Unposed plain(*this);
     std::error_code ec;
     fs::create_directories(path.parent_path(), ec);
     if (!world_.scene.saveFile(path.string())) return false;
@@ -301,6 +307,8 @@ bool Editor::exportGame(std::string& result) {
 void Editor::play() {
     if (playing()) return;
     updateEdit();
+    sequencePreview_ = sequencePlaying_ = false;
+    poseOff();
     playSnapshot_ = world_.scene.save();
     playSelection_.clear();
     for (const Entity e : selection_) {
@@ -360,7 +368,7 @@ Editor::Snapshot Editor::capture(const std::vector<Entity>& entities) {
         const Entity e = stack.back();
         stack.pop_back();
         if (!world_.scene.valid(e) || !seen.insert(e).second || world_.scene.info(e).transient) continue;
-        out.push_back({world_.scene.info(e).uuid, {world_.scene.saveEntity(e), siblingIndex(e)}});
+        out.push_back({world_.scene.info(e).uuid, {savedEntity(e), siblingIndex(e)}});
         const std::vector<Entity>& c = world_.scene.transform(e).children;
         stack.insert(stack.end(), c.rbegin(), c.rend());
     }
@@ -380,7 +388,7 @@ void Editor::record(const std::string& label, const Snapshot& before, const std:
     for (Change::Item& item : change.items) {
         const Entity e = world_.scene.findUuid(item.uuid);
         if (e == kNoEntity) continue;
-        item.after = world_.scene.saveEntity(e);
+        item.after = savedEntity(e);
         item.orderAfter = siblingIndex(e);
     }
     for (auto& [uuid, state] : capture(afterEntities)) {
@@ -407,6 +415,7 @@ void Editor::apply(const Change& change, bool forward) {
         applyTerrain(change, forward);
         return;
     }
+    const Unposed plain(*this);
     Scene& s = world_.scene;
     std::unordered_set<std::uint64_t> doomed;
     for (const Change::Item& i : change.items) {
@@ -508,8 +517,10 @@ void Editor::updateEdit() {
     // Only the selected entities themselves: inspector and gizmo never touch children's own data.
     idleSnapshot_.clear();
     for (const Entity e : selection_) {
-        if (world_.scene.valid(e)) idleSnapshot_.push_back({world_.scene.info(e).uuid, {world_.scene.saveEntity(e), siblingIndex(e)}});
+        if (world_.scene.valid(e)) idleSnapshot_.push_back({world_.scene.info(e).uuid, {savedEntity(e), siblingIndex(e)}});
     }
+    // Its panel edits it without selecting it.
+    if (const Entity e = panels_["Sequencer"] ? sequenceEntity() : kNoEntity; e != kNoEntity && !selected(e)) idleSnapshot_.push_back({sequence_, {savedEntity(e), siblingIndex(e)}});
     idleEnvironment_ = Json();
     JsonWriter w{idleEnvironment_};
     world_.scene.environment.reflect(w);
@@ -833,6 +844,16 @@ void Editor::buildActions() {
     add("Create", "Navigation area", ICON_FA_ROUTE, 0, [this] {
         createEntity("Navigation", [&](Entity e) { world_.scene.add<NavArea>(e); });
     }, [this] { return world_.scene.pool<NavArea>().size() == 0; });
+    add("Create", "Sequence", ICON_FA_FILM, 0, [this] {
+        const Entity e = createEntity("Sequence", [&](Entity n) { world_.scene.add<Sequence>(n); });
+        world_.scene.transform(e).position = Vec3{};
+        world_.scene.markDirty(e);
+        sequencePreview_ = sequencePlaying_ = false;
+        sequence_ = world_.scene.info(e).uuid;
+        sequenceTrack_ = sequenceKey_ = -1;
+        sequenceTime_ = 0;
+        showPanel("Sequencer");
+    });
     add("Create", "Particle emitter", ICON_FA_FIRE, 0, [this] { createEntity("Particles", [&](Entity e) { world_.scene.add<ParticleEmitter>(e); }); });
     add("Create", "Sound", ICON_FA_VOLUME_HIGH, 0, [this] { createEntity("Sound", [&](Entity e) { world_.scene.add<AudioSource>(e); }); });
     add("Create", "Character", ICON_FA_PERSON, 0, [this] {
@@ -1057,7 +1078,7 @@ void Editor::defaultLayout(ImGuiID dockspace) {
     for (const char* name : {"Viewport", "Script", "Render Graph"}) ImGui::DockBuilderDockWindow(name, center);
     ImGui::DockBuilderDockWindow("Hierarchy", left);
     for (const char* name : {"Inspector", "Material", "Terrain", "Environment", "Render Settings", "Input"}) ImGui::DockBuilderDockWindow(name, right);
-    for (const char* name : {"Assets", "Console", "Animation", "Profiler", "Optimizer"}) ImGui::DockBuilderDockWindow(name, bottom);
+    for (const char* name : {"Assets", "Console", "Animation", "Sequencer", "Profiler", "Optimizer"}) ImGui::DockBuilderDockWindow(name, bottom);
     ImGui::DockBuilderFinish(dockspace);
 }
 
@@ -1066,7 +1087,7 @@ bool Editor::beginPanel(const char* name, ImGuiWindowFlags flags) {
     if (!open) return false;
     if (focusPanel_ == name) ImGui::SetNextWindowFocus();
     // A panel that a saved layout does not know yet joins the one it belongs with.
-    const bool low = std::string(name) == "Animation" || std::string(name) == "Profiler" || std::string(name) == "Optimizer";
+    const bool low = std::string(name) == "Animation" || std::string(name) == "Sequencer" || std::string(name) == "Profiler" || std::string(name) == "Optimizer";
     if (const ImGuiWindow* beside = ImGui::FindWindowByName(low ? "Assets" : "Inspector"); beside != nullptr && beside->DockId != 0) ImGui::SetNextWindowDockID(beside->DockId, ImGuiCond_FirstUseEver);
     const bool visible = ImGui::Begin(name, &open, flags | ImGuiWindowFlags_NoCollapse);
     if (visible) return true;
@@ -1270,7 +1291,7 @@ void Editor::drawDialogs() {
                     }
                     if (assetType(it->path()) != AssetType::Scene) continue;
                     const std::string name = it->path().lexically_relative(project_.root).generic_string();
-                    if (ImGui::Selectable((std::string(ICON_FA_CLAPPERBOARD "  ") + name).c_str(), name == scenePath_)) {
+                    if (ImGui::Selectable((std::string(ICON_FA_FILM "  ") + name).c_str(), name == scenePath_)) {
                         openScene(name);
                         close();
                         break;
@@ -1499,6 +1520,7 @@ RenderView Editor::frame(float dt) {
     }
     recordHistory();
     updateMeasuring();
+    updatePose();
     handleShortcuts();
     drawChrome();
     drawHierarchy();
@@ -1506,6 +1528,7 @@ RenderView Editor::frame(float dt) {
     drawEnvironment();
     drawMaterialEditor();
     drawAnimation();
+    drawSequencer(dt);
     drawTerrain();
     drawAssets();
     drawScriptEditor();
@@ -1521,6 +1544,7 @@ RenderView Editor::frame(float dt) {
     drawHub();
     if (layoutFrames_ > 2) focusPanel_.clear();
     for (const auto& run : std::exchange(deferred_, {})) run();
+    absorbPose();
     updateEdit();
 
     world_.aspect = viewportSize_.x / viewportSize_.y;

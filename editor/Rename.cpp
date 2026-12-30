@@ -83,6 +83,7 @@ bool Editor::renameAsset(const std::string& from, const std::string& to, std::st
 
     world_.clearPrefabCache();  // Instances and their prefabs were changed alike.
     // The open scene may have unsaved edits, so it is updated in place, and so is its undo history.
+    const Unposed plain(*this);
     Json live = world_.scene.save();
     if (follow(live, from, to) > 0) {
         std::vector<std::uint64_t> kept;

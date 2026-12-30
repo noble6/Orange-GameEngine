@@ -281,6 +281,7 @@ Json Scene::saveEntity(Entity e) {
             if constexpr (std::is_same_v<T, Script>) {
                 out["properties"] = c->properties;
             }
+            if constexpr (std::is_same_v<T, Sequence>) out["tracks"] = c->tracks;
         }
     });
     return json;
@@ -317,6 +318,10 @@ void Scene::applyEntity(Entity e, const Json& json) {
             if (p != c->end() && p->is_object()) {
                 fresh.properties = *p;
             }
+        }
+        if constexpr (std::is_same_v<T, Sequence>) {
+            const auto p = c->find("tracks");
+            if (p != c->end() && p->is_array()) fresh.tracks = *p;
         }
         add<T>(e) = std::move(fresh);
         pool<T>().touch();
