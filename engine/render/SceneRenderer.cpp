@@ -1128,11 +1128,6 @@ void SceneRenderer::planSunShadows(const RenderView& view, const Vec3& toSun, fl
         c.matrix = orthographic(center.x - radius, center.x + radius, center.y - radius, center.y + radius, -(center.z + radius + 60.0f), -(center.z - radius)) * rot;
         c.scale = Vec4{1 / radius, 1 / radius, 1 / depth, 2 * radius / static_cast<float>(settings.shadowResolution)};
     };
-    // A cascade that will run out of margin soon is drawn early, in a frame that draws no other distant one.
-    int early = -1;
-    float used = 0.5f;
-    Vec3 earlyCenter{};
-    bool distant = false;
     for (std::uint32_t i = 0; i < kCascades; ++i) {
         const float p = static_cast<float>(i + 1) / static_cast<float>(kCascades);
         const float base = std::max(zn, 0.5f);
@@ -1166,18 +1161,9 @@ void SceneRenderer::planSunShadows(const RenderView& view, const Vec3& toSun, fl
         const float moved = length(wanted - c.center);
         const bool covered = c.valid && c.radius == radius && !turned && (kMargin[i] > 0 ? moved + needed <= c.radius : lengthSquared(center - c.center) == 0);
         const bool wait = c.valid && !castersChanged_ && c.age < kLag[i] && (covered || turned);
-        if (settings.shadowCaching && ((covered && !c.dirty) || wait)) {
-            if (covered && kMargin[i] > 0 && moved / (radius - needed) > used) {
-                used = moved / (radius - needed);
-                early = static_cast<int>(i);
-                earlyCenter = center;
-            }
-            continue;
-        }
+        if (settings.shadowCaching && ((covered && !c.dirty) || wait)) continue;
         draw(c, center, radius);
-        distant = distant || i > 0;
     }
-    if (early >= 0 && !distant) draw(cascades_[static_cast<std::size_t>(early)], earlyCenter, cascades_[static_cast<std::size_t>(early)].radius);
     castersChanged_ = false;
     movedCasters_.clear();
 }
