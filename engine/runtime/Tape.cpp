@@ -4,6 +4,8 @@
 //   2: fingerprint, 8 bytes
 #include "engine/runtime/Tape.h"
 
+#include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <fstream>
 #include <iterator>
@@ -14,7 +16,7 @@
 namespace orange {
 namespace {
 
-constexpr char kMagic[] = "OTAPE1\n";
+constexpr char kMagic[] = "OTAPE2\n";
 constexpr std::uint32_t kEvery = 60;
 
 void putNumber(std::vector<std::uint8_t>& out, std::size_t v) {
@@ -35,11 +37,19 @@ bool getNumber(const std::vector<std::uint8_t>& in, std::size_t& at, std::size_t
 
 void begin(World& world, const Json& start) {
     world.stopPlay();
-    world.input.setActions(start.value("actions", Json::object()));
-    world.saves.values = start.value("saves", Json::object());
-    world.audio.masterVolume = start.value("volume", world.audio.masterVolume);
-    world.audio.groupVolume = start.value("volumes", world.audio.groupVolume);
-    world.startPlay(start.value("seed", 1234u));
+    // The file may come from somebody else, so nothing is taken for granted.
+    const auto part = [&](const char* name) { return start.contains(name) ? start[name] : Json(); };
+    const auto loudness = [](const Json& j, float& to) {
+        if (j.is_number() && std::isfinite(j.get<float>())) to = std::clamp(j.get<float>(), 0.0f, 4.0f);
+    };
+    const Json saves = part("saves");
+    const Json volumes = part("volumes");
+    const Json seed = part("seed");
+    world.input.setActions(part("actions"));
+    world.saves.values = saves.is_object() ? saves : Json::object();
+    loudness(part("volume"), world.audio.masterVolume);
+    for (std::size_t i = 0; volumes.is_array() && i < std::min(volumes.size(), world.audio.groupVolume.size()); ++i) loudness(volumes[i], world.audio.groupVolume[i]);
+    world.startPlay(seed.is_number_integer() ? seed.get<unsigned>() : 1234u);
 }
 
 }  // namespace
@@ -142,7 +152,7 @@ void Tape::before(World& world) {
             return;
         }
         std::memcpy(&aspect, state_.data() + state_.size() - sizeof aspect, sizeof aspect);
-        world.aspect = aspect;
+        if (std::isfinite(aspect) && aspect > 0.05f && aspect < 20.0f) world.aspect = aspect;
         world.input.setState(state_);
         return;
     }

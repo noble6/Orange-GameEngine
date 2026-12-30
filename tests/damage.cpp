@@ -14,6 +14,7 @@
 #include "engine/core/Log.h"
 #include "engine/runtime/Project.h"
 #include "engine/runtime/SceneAudit.h"
+#include "engine/runtime/Tape.h"
 #include "engine/runtime/World.h"
 
 namespace fs = std::filesystem;
@@ -91,6 +92,41 @@ void use(const fs::path& root) {
     for (int i = 0; i < 40; ++i) w.audio.mix(sound.data(), 512);
 }
 
+// Recordings and saved progress are passed around between people as well.
+void makeRecording(const fs::path& root, const fs::path& tapeFile, const fs::path& saveFile) {
+    Project project;
+    project.load(root);
+    World w;
+    w.assets.setRoot(root);
+    w.input.setActions(project.input);
+    if (!w.scene.loadFile((root / project.startScene).string())) return;
+    w.saves.open(saveFile.string());
+    Tape tape;
+    tape.record(w, 1);
+    for (int i = 0; i < 90; ++i) {
+        w.input.setKey(Input::scancode(i % 20 < 10 ? "W" : "D"), i % 3 != 0);
+        w.input.addMouse(static_cast<float>(i % 7), 1);
+        if (i % 30 == 0) w.input.type("text");
+        w.tick();
+    }
+    tape.save(tapeFile.string());
+    tape.eject(w);
+    w.stopPlay();
+    std::ofstream(saveFile) << R"({"address": "host", "level": 3, "best": {"time": 12.5, "names": ["a", "b"]}})";
+}
+
+void useRecording(const fs::path& root, const fs::path& tapeFile, const fs::path& saveFile) {
+    World w;
+    w.assets.setRoot(root);
+    w.saves.open(saveFile.string());
+    Tape tape;
+    if (!tape.load(tapeFile.string())) return;
+    tape.rewind(w);
+    for (int i = 0; i < 100; ++i) w.tick();
+    tape.eject(w);
+    w.stopPlay();
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -110,9 +146,38 @@ int main(int argc, char** argv) {
     for (const fs::path& f : files) kinds.push_back(f.extension());
     std::sort(kinds.begin(), kinds.end());
     kinds.erase(std::unique(kinds.begin(), kinds.end()), kinds.end());
+    const fs::path tapeFile = root / "session.tape";
+    const fs::path saveFile = root / "progress.json";
+    makeRecording(root, tapeFile, saveFile);
     double slowest = 0;
     for (unsigned round = first; round < first + rounds; ++round) {
         std::mt19937 random(round * 7919u + 1);
+        if (round % 8 == 7) {
+            const fs::path& file = random() % 4 == 0 ? saveFile : tapeFile;
+            const std::string good = read(file);
+            std::string bad = good;
+            // Most of a recording is its scene, so half of the damage is aimed at what comes after that.
+            const std::size_t ticks = good.find('\n', 7);
+            Json head = file == tapeFile && ticks != std::string::npos ? Json::parse(good.substr(7, ticks - 7), nullptr, false) : Json();
+            if (head.is_object() && random() % 3 == 0) {
+                // The few values besides the scene, or anything in it.
+                if (random() % 2 == 0) damageValue(head, random);
+                else damageValue(std::next(head.begin(), static_cast<std::ptrdiff_t>(random() % head.size())).value(), random);
+                bad = good.substr(0, 7) + head.dump() + good.substr(ticks);
+            } else if (file == tapeFile && ticks != std::string::npos && random() % 2 == 0) {
+                std::string end = good.substr(ticks + 1);
+                damageBytes(end, random);
+                bad = good.substr(0, ticks + 1) + end;
+            } else {
+                damageBytes(bad, random);
+            }
+            std::ofstream(file, std::ios::binary) << bad;
+            std::fprintf(stdout, "round %u: %s\n", round, file.filename().string().c_str());
+            std::fflush(stdout);
+            useRecording(root, tapeFile, saveFile);
+            std::ofstream(file, std::ios::binary) << good;
+            continue;
+        }
         // Every kind of file gets its turn, however many there are of it. Scenes are most of what can go wrong.
         std::vector<fs::path> same;
         const fs::path kind = random() % 4 == 0 ? fs::path(".scene") : kinds[random() % kinds.size()];

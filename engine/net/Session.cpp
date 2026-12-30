@@ -29,7 +29,7 @@
 namespace orange {
 namespace {
 
-constexpr int kProtocol = 1;
+constexpr int kProtocol = 2;
 constexpr std::size_t kFromGuest = 1u << 16;  // No message of a guest is longer.
 constexpr std::size_t kFromHost = 1u << 28;
 constexpr std::uint32_t kCompareEvery = 60;
