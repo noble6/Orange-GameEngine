@@ -12,6 +12,7 @@ Makefile
 # Binary artifacts
 *.o
 *.obj
+!projects/**/*.obj
 *.a
 *.so
 *.dll
@@ -22,3 +23,7 @@ third_person_shooter
 # Editor/OS
 .vscode/
 .DS_Store
+
+# Editor
+.trash/
+projects/*/build/

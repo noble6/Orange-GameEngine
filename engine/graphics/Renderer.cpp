@@ -34,6 +34,8 @@ const char* resourceStateName(RenderResourceState state) noexcept {
             return "transfer_dst";
         case RenderResourceState::Present:
             return "present";
+        case RenderResourceState::IndirectArgument:
+            return "indirect_argument";
     }
     return "unknown";
 }

@@ -1,39 +1,20 @@
-cmake_minimum_required(VERSION 3.16)
+cmake_minimum_required(VERSION 3.18)
 
-project(third_person_shooter_engine LANGUAGES CXX)
+project(orange_engine VERSION 3.0.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
-include(FetchContent)
+option(ORANGE_BUILD_ENGINE "Build the engine, editor and player (needs SDL2, Vulkan and glslc)" ON)
+option(ORANGE_BUILD_LEGACY "Build the original terminal prototype and 2D demo" ON)
+option(ORANGE_BUILD_TOOLS "Build the texture compressor" ON)
+option(ORANGE_BUILD_TESTS "Build the test suite" ON)
 
-FetchContent_Declare(
-    nlohmann_json
-    GIT_REPOSITORY https://github.com/nlohmann/json.git
-    GIT_TAG v3.11.3
-)
-FetchContent_MakeAvailable(nlohmann_json)
-
-FetchContent_Declare(
-    stb
-    GIT_REPOSITORY https://github.com/nothings/stb.git
-    GIT_TAG 31c1ad37456438565541f4919958214b6e762fb4
-)
-FetchContent_MakeAvailable(stb)
-
-FetchContent_Declare(
-    bc7enc_rdo
-    GIT_REPOSITORY https://github.com/richgel999/bc7enc_rdo.git
-    GIT_TAG dbe416d28a5530b4e8cc45b14bf034dc6b96bbde
-)
-FetchContent_MakeAvailable(bc7enc_rdo)
-
-# Fix missing includes in bc7enc_rdo
-if(TARGET bc7enc)
-    target_compile_options(bc7enc PRIVATE -include cstdint)
-endif()
+# Third party sources are pinned release archives, checked by hash. Only the files listed in
+# cmake/ThirdParty.cmake are compiled; none of their own build scripts run.
+include(cmake/ThirdParty.cmake)
 
 if(NOT CMAKE_BUILD_TYPE)
     set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
@@ -46,8 +27,12 @@ set(TPS_ENGINE_REQUIRE_VULKAN_DEFAULT OFF)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     set(TPS_ENGINE_REQUIRE_VULKAN_DEFAULT ON)
 endif()
+if(ORANGE_VULKAN_LOADER)
+    set(Vulkan_FOUND TRUE)
+endif()
 option(TPS_ENGINE_REQUIRE_VULKAN "Require Vulkan SDK and fail configure if missing" ${TPS_ENGINE_REQUIRE_VULKAN_DEFAULT})
 
+# The terminal prototype this project started as. Kept working as a renderer free reference.
 set(TPS_ENGINE_SOURCES
     main.cpp
     engine/core/Engine.cpp
@@ -66,6 +51,7 @@ set(TPS_ENGINE_SOURCES
     game/enemies/Enemy.cpp
 )
 
+if(ORANGE_BUILD_LEGACY)
 add_executable(third_person_shooter ${TPS_ENGINE_SOURCES})
 
 target_include_directories(third_person_shooter PRIVATE 
@@ -79,22 +65,14 @@ set(TPS_DEMO_SOURCES
     demo/PlayableDemo.cpp
 )
 
-add_executable(orange_texcomp tools/orange_texcomp.cpp)
-target_include_directories(orange_texcomp PRIVATE 
-    ${stb_SOURCE_DIR}
-    ${bc7enc_rdo_SOURCE_DIR}
-)
-
-
-find_package(Vulkan QUIET)
 find_package(SDL2 QUIET)
 
 if(Vulkan_FOUND)
-    target_link_libraries(third_person_shooter PRIVATE Vulkan::Vulkan)
+    target_link_libraries(third_person_shooter PRIVATE orange_vulkan)
     target_compile_definitions(third_person_shooter PRIVATE TPS_HAS_VULKAN=1)
 else()
     if(TPS_ENGINE_REQUIRE_VULKAN)
-        message(FATAL_ERROR "Vulkan SDK not found. Install Vulkan packages (Arch: vulkan-headers vulkan-icd-loader vulkan-tools) or configure with -DTPS_ENGINE_REQUIRE_VULKAN=OFF")
+        message(FATAL_ERROR "Vulkan loader not found. Install it (Arch: vulkan-icd-loader, Debian/Ubuntu: libvulkan-dev) or configure with -DTPS_ENGINE_REQUIRE_VULKAN=OFF")
     endif()
     message(STATUS "Vulkan SDK not found: vulkan backend will use stub mode")
 endif()
@@ -172,4 +150,17 @@ if(SDL2_FOUND)
     endif()
 else()
     message(STATUS "SDL2 not found: playable demo target will be skipped")
+endif()
+endif() # ORANGE_BUILD_LEGACY
+
+if(ORANGE_BUILD_ENGINE)
+    include(cmake/Engine.cmake)
+endif()
+
+if(ORANGE_BUILD_TOOLS)
+    find_package(Threads REQUIRED)
+    add_executable(orange_texcomp tools/orange_texcomp.cpp ${bc7enc_rdo_SOURCE_DIR}/bc7enc.cpp ${bc7enc_rdo_SOURCE_DIR}/bc7decomp.cpp ${bc7enc_rdo_SOURCE_DIR}/rgbcx.cpp)
+    target_link_libraries(orange_texcomp PRIVATE Threads::Threads)
+    target_include_directories(orange_texcomp SYSTEM PRIVATE ${stb_SOURCE_DIR} ${bc7enc_rdo_SOURCE_DIR})
+    set_source_files_properties(${bc7enc_rdo_SOURCE_DIR}/bc7enc.cpp ${bc7enc_rdo_SOURCE_DIR}/bc7decomp.cpp ${bc7enc_rdo_SOURCE_DIR}/rgbcx.cpp PROPERTIES COMPILE_OPTIONS "-w;-fno-strict-aliasing;-include;cstdint")
 endif()

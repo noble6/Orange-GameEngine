@@ -1,0 +1,102 @@
+find_package(SDL2 REQUIRED)
+if(NOT ORANGE_VULKAN_LOADER)
+    message(FATAL_ERROR "The Vulkan loader was not found. Install it, or configure with -DORANGE_BUILD_ENGINE=OFF")
+endif()
+find_program(ORANGE_GLSLC glslc)
+if(NOT ORANGE_GLSLC)
+    message(FATAL_ERROR "glslc was not found (Arch: shaderc, Debian/Ubuntu: glslc). It compiles the shaders.")
+endif()
+
+# ---- Third party code, built without our warning flags --------------------------------------------
+file(GLOB ORANGE_LUA_SOURCES ${lua_SOURCE_DIR}/l*.c)
+list(REMOVE_ITEM ORANGE_LUA_SOURCES ${lua_SOURCE_DIR}/lua.c ${lua_SOURCE_DIR}/luac.c ${lua_SOURCE_DIR}/ltests.c)
+# As C++, so that script errors are exceptions and run destructors on the way out.
+set_source_files_properties(${ORANGE_LUA_SOURCES} PROPERTIES LANGUAGE CXX)
+file(GLOB ORANGE_MESHOPT_SOURCES ${meshoptimizer_SOURCE_DIR}/src/*.cpp)
+
+add_library(orange_thirdparty STATIC
+    ${ORANGE_LUA_SOURCES}
+    ${ORANGE_MESHOPT_SOURCES}
+    ${imgui_SOURCE_DIR}/imgui.cpp
+    ${imgui_SOURCE_DIR}/imgui_draw.cpp
+    ${imgui_SOURCE_DIR}/imgui_tables.cpp
+    ${imgui_SOURCE_DIR}/imgui_widgets.cpp
+    ${imgui_SOURCE_DIR}/misc/cpp/imgui_stdlib.cpp
+    ${imgui_SOURCE_DIR}/backends/imgui_impl_sdl2.cpp
+    ${imgui_SOURCE_DIR}/backends/imgui_impl_vulkan.cpp
+    ${imguizmo_SOURCE_DIR}/src/ImGuizmo.cpp
+    ${PROJECT_SOURCE_DIR}/cmake/single_headers.cpp)
+target_include_directories(orange_thirdparty SYSTEM PUBLIC
+    ${lua_SOURCE_DIR} ${meshoptimizer_SOURCE_DIR}/src ${imgui_SOURCE_DIR} ${imguizmo_SOURCE_DIR}/src
+    ${cgltf_SOURCE_DIR} ${stb_SOURCE_DIR})
+target_link_libraries(orange_thirdparty PUBLIC orange_vulkan SDL2::SDL2 nlohmann_json::nlohmann_json)
+target_compile_options(orange_thirdparty PRIVATE -w)
+
+# ---- Engine ----------------------------------------------------------------------------------------
+add_library(orange_engine STATIC
+    engine/core/Log.cpp
+    engine/scene/Scene.cpp
+    engine/assets/AssetLibrary.cpp
+    engine/assets/Primitives.cpp
+    engine/physics/PhysicsWorld.cpp
+    engine/audio/AudioEngine.cpp
+    engine/fx/ParticleSystem.cpp
+    engine/script/ScriptEngine.cpp
+    engine/graphics/RenderGraph.cpp
+    engine/render/VulkanContext.cpp
+    engine/render/SceneRenderer.cpp
+    engine/runtime/Input.cpp
+    engine/runtime/World.cpp
+    engine/runtime/Project.cpp
+    engine/runtime/App.cpp)
+target_include_directories(orange_engine PUBLIC ${PROJECT_SOURCE_DIR})
+target_link_libraries(orange_engine PUBLIC orange_thirdparty)
+target_compile_definitions(orange_engine PUBLIC
+    ORANGE_DEFAULT_PROJECT="${PROJECT_SOURCE_DIR}/projects/samples"
+    ORANGE_SHADER_SOURCE="${PROJECT_SOURCE_DIR}/shaders"
+    ORANGE_GLSLC="${ORANGE_GLSLC}")
+target_compile_options(orange_engine PRIVATE -Wall -Wextra -Wshadow -Wnon-virtual-dtor -Wno-missing-field-initializers)
+if(TPS_ENGINE_WARNINGS_AS_ERRORS)
+    target_compile_options(orange_engine PRIVATE -Werror)
+endif()
+
+# ---- Shaders ---------------------------------------------------------------------------------------
+set(ORANGE_SHADER_DIR ${PROJECT_BINARY_DIR}/shaders)
+file(MAKE_DIRECTORY ${ORANGE_SHADER_DIR})
+# output name | source | defines. shaders/variants.txt is shared with hot reload in the editor.
+file(STRINGS ${PROJECT_SOURCE_DIR}/shaders/variants.txt ORANGE_SHADER_VARIANTS REGEX "^[a-z]")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/shaders/variants.txt)
+set(ORANGE_SPIRV)
+foreach(line ${ORANGE_SHADER_VARIANTS})
+    separate_arguments(parts UNIX_COMMAND "${line}")
+    list(GET parts 0 output)
+    list(GET parts 1 source)
+    list(REMOVE_AT parts 0 1)
+    add_custom_command(OUTPUT ${ORANGE_SHADER_DIR}/${output}.spv
+        COMMAND ${ORANGE_GLSLC} --target-env=vulkan1.3 -O ${parts} ${PROJECT_SOURCE_DIR}/shaders/${source} -o ${ORANGE_SHADER_DIR}/${output}.spv
+        DEPENDS shaders/${source} shaders/common.glsl shaders/lighting.glsl
+        COMMENT "Shader ${output}")
+    list(APPEND ORANGE_SPIRV ${ORANGE_SHADER_DIR}/${output}.spv)
+endforeach()
+file(GLOB ORANGE_FONTS ${PROJECT_SOURCE_DIR}/resources/fonts/*)
+add_custom_target(orange_resources ALL DEPENDS ${ORANGE_SPIRV}
+    COMMAND ${CMAKE_COMMAND} -E make_directory ${PROJECT_BINARY_DIR}/resources/fonts
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${ORANGE_FONTS} ${PROJECT_BINARY_DIR}/resources/fonts)
+
+# ---- Programs --------------------------------------------------------------------------------------
+add_executable(orange_player player/main.cpp)
+target_link_libraries(orange_player PRIVATE orange_engine)
+add_dependencies(orange_player orange_resources)
+
+if(EXISTS ${PROJECT_SOURCE_DIR}/editor/main.cpp)
+    file(GLOB ORANGE_EDITOR_SOURCES CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/editor/*.cpp)
+    add_executable(orange_editor ${ORANGE_EDITOR_SOURCES})
+    target_link_libraries(orange_editor PRIVATE orange_engine)
+    target_compile_options(orange_editor PRIVATE -Wall -Wextra -Wshadow -Wno-missing-field-initializers)
+    add_dependencies(orange_editor orange_resources orange_player)
+endif()
+
+if(ORANGE_BUILD_TESTS AND EXISTS ${PROJECT_SOURCE_DIR}/tests/tests.cpp)
+    enable_testing()
+    include(cmake/Tests.cmake)
+endif()

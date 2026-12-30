@@ -20,7 +20,8 @@ enum class RenderResourceState : unsigned char {
     UnorderedAccess = 5,
     TransferSrc = 6,
     TransferDst = 7,
-    Present = 8
+    Present = 8,
+    IndirectArgument = 9
 };
 
 struct RenderResourceUsage {

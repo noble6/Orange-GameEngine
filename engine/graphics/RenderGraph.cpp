@@ -259,6 +259,8 @@ void RenderGraph::synthesizeBarriers() noexcept {
 
     // Track the running state of each physical resource during execution order
     std::unordered_map<std::string, RenderResourceState> currentStates = persistentResourceStates_;
+    std::unordered_map<std::string, bool> writtenSinceBarrier;
+    std::unordered_map<std::string, bool> readSinceBarrier;
 
     for (std::size_t passIndex : executionOrder_) {
         const RenderPassNodeDesc& node = nodes_[passIndex];
@@ -280,13 +282,18 @@ void RenderGraph::synthesizeBarriers() noexcept {
             auto it = currentStates.find(name);
             const RenderResourceState currentState = (it != currentStates.end()) ? it->second : RenderResourceState::Undefined;
 
-            // Synthesis condition: state mismatch requires explicit transition barrier
-            if (currentState != usage.requiredState) {
+            // A state change needs a transition. Staying in the same state still needs a barrier when
+            // either side writes, otherwise the second pass could overtake the first one.
+            const bool writes = isWriteAccess(usage.access);
+            const bool hazard = writtenSinceBarrier[name] || (writes && readSinceBarrier[name]);
+            if (currentState != usage.requiredState || hazard) {
                 RenderGraphBarrier barrier;
                 barrier.resourceName = name;
                 barrier.stateBefore = currentState;
                 barrier.stateAfter = usage.requiredState;
                 compiled.prePassBarriers.push_back(std::move(barrier));
+                writtenSinceBarrier[name] = false;
+                readSinceBarrier[name] = false;
 
                 // Update the current state of the resource
                 currentStates[name] = usage.requiredState;
@@ -295,6 +302,7 @@ void RenderGraph::synthesizeBarriers() noexcept {
                     persistentResourceStates_[name] = usage.requiredState;
                 }
             }
+            (writes ? writtenSinceBarrier : readSinceBarrier)[name] = true;
         }
         
         compiledPasses_.push_back(std::move(compiled));
