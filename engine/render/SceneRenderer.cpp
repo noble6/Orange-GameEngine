@@ -1386,14 +1386,17 @@ std::uint32_t SceneRenderer::gatherDecals(World& world, Frame& frame) {
         const float fade = d.life > 0 && d.fade > 0 ? std::clamp((d.life - d.age) / d.fade, 0.0f, 1.0f) : 1.0f;
         const Mat4 inv = inverse(m);
         const Vec3 up = normalizedOrZero(cross(z, x)) * (dot(cross(z, x), y) < 0 ? -1.0f : 1.0f);
+        // A material that was loaded just now is not in the table of this frame yet, so it shows from the next one on.
+        const std::uint32_t material = static_cast<std::uint32_t>(assets_->material(d.material));
+        if (material >= materialMaps_.size()) continue;
         GpuDecal& g = list.emplace_back(d.order, GpuDecal{}).second;
         for (int r = 0; r < 3; ++r) {
             for (int c = 0; c < 4; ++c) g.rows[r * 4 + c] = inv.m[c][r];
         }
         const float numbers[12] = {center.x, center.y, center.z, radius, up.x, up.y, up.z, 0, d.opacity * fade, std::cos(radians(std::min(d.maxAngle, 179.0f))) - 0.15f, 0, 0};
         std::memcpy(g.sphere, numbers, sizeof numbers);
-        g.material[0] = static_cast<std::uint32_t>(assets_->material(d.material));
-        if (g.material[0] < materialMaps_.size()) {
+        g.material[0] = material;
+        {
             const float side = 2 * std::sqrt(std::max(lengthSquared(x), lengthSquared(z)));
             const float pixels = side * cullScale_ / std::max(length(center - cullEye_) - radius, 0.1f);
             for (const std::uint32_t id : materialMaps_[g.material[0]].maps) {
@@ -1704,7 +1707,8 @@ void SceneRenderer::planGrass(World& world, const RenderView& view, Frame& frame
         for (int l = 0; l < 4; ++l) {
             const int id = assets_->material(names[l]->empty() ? "builtin:default" : *names[l]);
             const MaterialAsset& m = assets_->materials()[static_cast<std::size_t>(id)];
-            const float density = m.grassHeight > 0 ? std::clamp(m.grassDensity * settings.grassDensity, 0.0f, 1.0f) : 0.0f;
+            const bool known = static_cast<std::size_t>(id) < materialMaps_.size();  // As with decals.
+            const float density = known && m.grassHeight > 0 ? std::clamp(m.grassDensity * settings.grassDensity, 0.0f, 1.0f) : 0.0f;
             plan.layers[l].shape = Vec4{density > 0 ? m.grassHeight : 0.0f, density, m.grassWidth, static_cast<float>(id)};
             densest = std::max(densest, density);
         }
