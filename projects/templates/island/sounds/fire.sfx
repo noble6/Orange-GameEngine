@@ -1,0 +1,11 @@
+{
+ "wave": "sine",
+ "seconds": 2,
+ "frequency": 50,
+ "noise": 0.9,
+ "decay": 0,
+ "lowpass": 0.06,
+ "vibrato": 0.2,
+ "vibratoRate": 6,
+ "gain": 0.5
+}

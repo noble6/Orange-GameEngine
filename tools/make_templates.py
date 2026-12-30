@@ -2,6 +2,7 @@
 """Builds the project templates offered by the editor. The output is committed:
     python3 tools/make_templates.py
 """
+import json
 import math
 import random
 import shutil
@@ -10,7 +11,7 @@ from pathlib import Path
 
 import make_character
 import make_samples
-from make_samples import Scene, mat, mesh, script, write
+from make_samples import Scene, mat, mesh, quat, script, write
 
 HERE = Path(__file__).resolve().parent
 OUT = HERE.parent / "projects" / "templates"
@@ -98,7 +99,7 @@ def player(s, name, position, yaw=0, body=True, graph=None, **properties):
     return root
 
 
-def terrain(path, cells, cell, height):
+def terrain(path, cells, cell, height, paint=None):
     """A .terrain file: heights, and how much of four layers lies on each point. See engine/terrain/Terrain.h."""
     side = cells + 1
     h = [height((x - cells / 2) * cell, (z - cells / 2) * cell) for z in range(side) for x in range(side)]
@@ -113,10 +114,12 @@ def terrain(path, cells, cell, height):
             rock = min(1, max(0, (slope - 0.42) / 0.2))
             hollow = (at(x - 3, z) + at(x + 3, z) + at(x, z - 3) + at(x, z + 3)) / 4 - at(x, z)
             soil = min(1, max(0, hollow * 2 + r.random() * 0.12)) * (1 - rock)
+            soil, top = paint((x - cells / 2) * cell, (z - cells / 2) * cell, at(x, z), soil) if paint else (soil, 0)
             w = [0, int(soil * 200), int(rock * 255), 0]
-            w[1] = min(w[1], 255 - w[2])
-            w[0] = 255 - w[1] - w[2]
-            weights.append(w[0] | w[1] << 8 | w[2] << 16)
+            w[3] = min(int(top * 255), 255 - w[2])
+            w[1] = min(w[1], 255 - w[2] - w[3])
+            w[0] = 255 - w[1] - w[2] - w[3]
+            weights.append(w[0] | w[1] << 8 | w[2] << 16 | w[3] << 24)
     target = make_samples.ROOT / path
     target.parent.mkdir(exist_ok=True)
     target.write_bytes(b"OTR1" + struct.pack("<if", cells, cell) + struct.pack(f"<{len(h)}f", *h) + struct.pack(f"<{len(weights)}I", *weights))
@@ -125,7 +128,7 @@ def terrain(path, cells, cell, height):
 def plants():
     """The same trees as Create, Scattered trees makes in the editor."""
     def part(p, name, y, size, shape, material, top):
-        p.add(name, (0, y, 0), scale=size, parent=top, MeshRenderer={"mesh": f"builtin:{shape}", "material": mat(material)})
+        p.add(name, (0, y, 0), scale=size, parent=top, MeshRenderer={"mesh": f"builtin:{shape}", "material": mat(material), **({} if shape == "trunk" else {"clearView": 2.6})})
     stem = {"shape": "Capsule", "radius": 0.3, "height": 3, "offset": [0, 1.5, 0]}
     for seed, (name, parts) in enumerate((("tree", (("Trunk", 0, (0.9, 3.4, 0.9), "trunk", "bark"), ("Crown", 4.4, (5, 4.2, 5), "crown", "leaves"))),
                                           ("pine", (("Trunk", 0, (0.7, 5, 0.7), "trunk", "bark"), ("Needles", 0.4, (8.5, 8.5, 8.5), "pine", "needles"))),
@@ -235,7 +238,231 @@ def top_down():
     s.save("scenes/main.scene")
 
 
+# --- Beacon Island: a small complete game ---
+
+SITES = {"Ruin": (-16, 27), "Grove": (30, 13), "Islet": (70, -12), "Cliff": (-36, -9), "Fort": (8, -38)}
+HILL = (0, -6)
+PATHS = (((2, 46), (0, 30), (-16, 27)), ((0, 30), (10, 18), (30, 13), (46, -4)), ((10, 18), (5, 6), (0, -1)), ((0, 30), (-14, 10), (-26, -4), (-36, -9)), ((5, 6), (17, -10), (15, -28), (8, -38)))
+
+
+def smooth(t):
+    t = min(1, max(0, t))
+    return t * t * (3 - 2 * t)
+
+
+def island_base(x, z):
+    d = math.hypot(x, z) * (1 + 0.07 * math.sin(3 * math.atan2(z, x) + 1))
+    main = -5.5 + 7.6 * smooth((66 - d) / 28)
+    main += smooth((44 - d) / 20) * (0.5 * math.sin(x * 0.19 + 1) * math.cos(z * 0.16) + 0.25 * math.sin(x * 0.4 + z * 0.33))
+    main += 9 * math.exp(-((x - HILL[0]) ** 2 + (z - HILL[1]) ** 2) / (2 * 13 ** 2))
+    main += 5 * smooth((15 - math.hypot(x + 36, z + 9)) / (12 if x > -36 else 6))
+    islet = -5.5 + 7.8 * smooth((20 - math.hypot(x - 70, z + 12)) / 14)
+    return max(main, islet)
+
+
+def island_height(x, z):
+    h = island_base(x, z)
+    for (a, b), reach in [(s, 7) for s in SITES.values()] + [(HILL, 8)]:
+        d = math.hypot(x - a, z - b)
+        if d < reach:
+            level = island_base(a, b) - (0.6 if (a, b) == HILL else 0)
+            h += (level - h) * smooth((reach - d) / 3.5)
+    return h
+
+
+def off_path(x, z):
+    best = 1e9
+    for line in PATHS:
+        for (ax, az), (bx, bz) in zip(line, line[1:]):
+            t = min(1, max(0, ((x - ax) * (bx - ax) + (z - az) * (bz - az)) / ((bx - ax) ** 2 + (bz - az) ** 2)))
+            best = min(best, math.hypot(x - ax - t * (bx - ax), z - az - t * (bz - az)))
+    return best
+
+
+def facing(eye, target):
+    """Degrees that make a camera at eye look at target."""
+    x, y, z = (target[i] - eye[i] for i in range(3))
+    return math.degrees(math.atan2(y, math.hypot(x, z))), math.degrees(math.atan2(-x, -z)), 0
+
+
+def instance(s, prefab, top, position, yaw=0, parent=None, name=None, script_values=None):
+    """A linked copy of a prefab. top is the id of the first entity in its file."""
+    uid = f"{s.random.getrandbits(64) | 1:016x}"
+    change = {"components": {"Transform": {"position": [round(v, 4) for v in position], "rotation": [round(v, 6) for v in quat(0, yaw)]}}}
+    if script_values:
+        change["components"]["Script"] = {"properties": script_values}
+    if name:
+        change["name"] = name
+    s.entities.append({"id": uid, **({"parent": parent} if parent else {}), "prefab": f"prefabs/{prefab}.prefab", "changes": {top: change}})
+    return uid
+
+
+def keys(*rows, ease=None):
+    return [{"t": t, "v": v, **({"ease": ease} if ease else {})} for t, v in rows]
+
+
+def island():
+    begin("island", "Beacon Island", "A small complete game: menus, cutscenes, guards, swimming, saved best time.", ("ground", "soil", "rock", "wall", "crate", "bark", "leaves", "needles", "accent"),
+          {f"island_{n}": n for n in ("game", "player", "guard", "beacon")})
+    write("project.json", {"name": "Beacon Island", "startScene": "scenes/main.scene", "about": "A small complete game: menus, cutscenes, guards, swimming, saved best time.",
+                           "input": {"jump": ["Space", "pad a"], "run": ["Left Shift", "pad lb"], "use": ["E", "pad x"], "push": ["F", "mouse 1", "pad b"], "menu": ["Escape", "pad start"]}})
+    write(mat("sand"), {"baseColor": [0.72, 0.6, 0.42, 1], "roughness": 0.95, "uvScale": 0.5, "normalStrength": 0.5, **NOISE})
+    write(mat("wood"), {"baseColor": [0.42, 0.3, 0.2, 1], "roughness": 0.85, "uvScale": 0.7, "normalStrength": 0.6, **NOISE})
+    write(mat("iron"), {"baseColor": [0.2, 0.19, 0.19, 1], "metallic": 0.8, "roughness": 0.5, "albedoMap": "builtin:noise"})
+    write(mat("print"), {"baseColor": [0.3, 0.23, 0.15, 0.55], "roughness": 1, "albedoMap": "builtin:splat", "transparent": True})
+    write(mat("guard_shell"), {"baseColor": [0.32, 0.07, 0.05, 1], "roughness": 0.4})
+    write(mat("guard_visor"), {"baseColor": [0.1, 0.02, 0.01, 1], "roughness": 0.15, "emissive": [1, 0.2, 0.05], "emissiveStrength": 5})
+    for name, sound in {
+            "step": {"wave": "sine", "seconds": 0.09, "frequency": 95, "slide": -1.5, "noise": 0.8, "decay": 7, "lowpass": 0.2, "gain": 0.5},
+            "splash": {"wave": "sine", "seconds": 0.7, "frequency": 160, "slide": -1, "noise": 0.95, "decay": 5, "lowpass": 0.35, "gain": 0.6},
+            "swing": {"wave": "sine", "seconds": 0.2, "frequency": 200, "slide": 1, "noise": 0.9, "attack": 0.05, "decay": 6, "lowpass": 0.25, "gain": 0.5},
+            "thud": {"wave": "sine", "seconds": 0.3, "frequency": 90, "slide": -1.5, "noise": 0.4, "decay": 6, "lowpass": 0.25, "drive": 3, "gain": 0.7},
+            "alert": {"wave": "square", "seconds": 0.35, "frequency": 320, "slide": 0.8, "decay": 3, "lowpass": 0.3, "gain": 0.35},
+            "ignite": {"wave": "sine", "seconds": 1.4, "frequency": 70, "slide": 0.6, "noise": 0.85, "attack": 0.08, "decay": 3, "lowpass": 0.22, "drive": 2, "gain": 0.8},
+            "fire": {"wave": "sine", "seconds": 2, "frequency": 50, "noise": 0.9, "decay": 0, "lowpass": 0.06, "vibrato": 0.2, "vibratoRate": 6, "gain": 0.5},
+            "sea": {"wave": "sine", "seconds": 6, "frequency": 40, "noise": 0.97, "attack": 2, "decay": 0.5, "lowpass": 0.05, "gain": 0.6}}.items():
+        write(f"sounds/{name}.sfx", sound)
+
+    graph = json.loads(json.dumps(CHARACTER))
+    graph["parameters"] += [{"name": "push", "trigger": True}, {"name": "swimming", "value": 0}]
+    body = graph["layers"][0]
+    body["states"] += [state("Push", 520, 240, "Push", loop=False), state("Swim", 280, 300, "Swim")]
+    body["transitions"] = [{"to": "Swim", "fade": 0.35, "when": [when("swimming")]}, {"to": "Push", "fade": 0.05, "when": [when("push")]}] + body["transitions"] + [
+        {"from": "Push", "to": "Idle", "fade": 0.18, "after": 0.85}, {"from": "Swim", "to": "Idle", "fade": 0.3, "when": [when("swimming", "off")]}]
+    write("models/character.anim", graph)
+
+    def paint(x, z, h, soil):
+        sand = smooth((1.35 - h) / 0.5)
+        near = min(math.hypot(x - a, z - b) for a, b in list(SITES.values()) + [HILL])
+        worn = max(smooth((2.1 - off_path(x, z)) / 1.1), smooth((6.5 - near) / 2))
+        return max(soil * 0.5, worn), sand
+    terrain("terrain/island.terrain", 192, 1.0, island_height, paint)
+
+    flame = {"emitting": False, "rate": 90, "lifetime": 0.8, "speed": 1.6, "spread": 16, "radius": 0.28, "gravity": 1.5, "sizeStart": 0.42, "sizeEnd": 0.06, "colorStart": [1, 0.55, 0.14, 0.9], "colorEnd": [0.9, 0.12, 0.02, 0], "glow": 7}
+    p = Scene(70)
+    beacon = p.add("Beacon", Script=script("beacon"))
+    p.block("Foot", (0, 0.15, 0), (1.5, 0.3, 1.5), mat("wall"), beacon)
+    p.add("Stem", (0, 0.65, 0), scale=(0.6, 0.8, 0.6), parent=beacon, MeshRenderer={"mesh": "builtin:cylinder", "material": mat("wall")}, Collider={"shape": "Box"})
+    p.add("Bowl", (0, 1.12, 0), scale=(1.15, 0.24, 1.15), parent=beacon, MeshRenderer={"mesh": "builtin:cylinder", "material": mat("iron")}, Collider={"shape": "Box"})
+    p.add("Flame", (0, 1.3, 0), parent=beacon, ParticleEmitter=flame, Light={"type": "Point", "color": [1, 0.5, 0.16], "intensity": 0, "range": 16})
+    p.save("prefabs/beacon.prefab", prefab=True)
+
+    p = Scene(71)
+    guard = p.add("Guard", CharacterController={"radius": 0.32, "height": 1.8}, NavAgent={"speed": 1.5, "radius": 0.4, "acceleration": 12}, Script=script("guard"))
+    part = p.add("Body", parent=guard, Animator={"rig": "models/character.glb", "clip": "Idle", "graph": "models/character.anim"})
+    for i, material in enumerate(("models/character.glb#material0", mat("guard_shell"), mat("iron"), mat("guard_visor"))):
+        p.add(f"Body {i + 1}", parent=part, MeshRenderer={"mesh": f"models/character.glb#mesh0.{i}", "material": material})
+    p.save("prefabs/guard.prefab", prefab=True)
+
+    s = Scene(72, skyTop=[0.09, 0.16, 0.36], skyHorizon=[0.8, 0.54, 0.38], ground=[0.2, 0.18, 0.17], skyIntensity=0.95, ambient=1.3, fogColor=[0.5, 0.45, 0.47], fogDensity=0.003, fogHeight=0.04, fogLight=1.2, exposure=1.45, eyeAdaptation=0.3, bloom=0.07, saturation=1.0)
+    sun(s, -13, 118, 3.0, (1.0, 0.74, 0.5))
+    s.add("Main Camera", (2, 4, 52), (-8, 0, 0), Camera={"fov": 62, "motionBlur": 0.3})
+    s.add("Terrain", Terrain={"file": "terrain/island.terrain", "ground": mat("ground"), "soil": mat("soil"), "rock": mat("rock"), "top": mat("sand")})
+    s.add("Sea", (0, 0, 0), Water={"width": 1600, "length": 1600, "color": [0.12, 0.4, 0.42], "clarity": 5, "waveHeight": 0.28, "waveLength": 11, "waveDirection": 70, "foam": 1.2})
+    s.add("Navigation", (0, 6, 0), NavArea={"size": [112, 22, 112], "maxWater": 0.4, "agentRadius": 0.35})
+    player(s, "player", (2, island_height(2, 44) + 0.1, 44), graph="models/character.anim")
+
+    def on_ground(x, z, up=0.0):
+        return x, island_height(x, z) + up, z
+    beacons = s.group("Beacons")
+    for name, (x, z) in SITES.items():
+        instance(s, "beacon", beacon, on_ground(x, z), facing((x, 0, z), (0, 0, 0) if name != "Islet" else (60, 0, -10))[1], beacons, name)
+
+    guards = s.group("Guards")
+    for x, z in ((-11, 31), (34, 8), (-30, -5), (2, -34), (14, -33)):
+        instance(s, "guard", guard, on_ground(x, z, 0.05), s.random.random() * 360, guards)
+
+    ruins = s.group("Ruins")
+    r = random.Random(5)
+
+    def column(x, z, high):
+        y = island_height(x, z)
+        part = s.add("Column", (x, y - 0.3, z), (0, r.random() * 90, 0), parent=ruins)
+        s.add("Shaft", (0, high / 2, 0), scale=(0.7, high, 0.7), parent=part, MeshRenderer={"mesh": "builtin:cylinder", "material": mat("wall")}, Collider={"shape": "Capsule", "radius": 0.5, "height": 1})
+        s.block("Plinth", (0, 0.3, 0), (1.05, 0.5, 1.05), mat("wall"), part)
+        if high > 3:
+            s.block("Capital", (0, high, 0), (1.0, 0.3, 1.0), mat("wall"), part)
+    for name in ("Ruin", "Cliff", "Islet"):
+        x, z = SITES[name]
+        for i in range(7):
+            a = i / 7 * math.tau + 0.4
+            if name != "Ruin" and i % 2:
+                continue
+            column(x + 5 * math.cos(a), z + 5 * math.sin(a), r.choice((1.2, 2.1, 3.6, 3.6)))
+    s.add("Fallen column", on_ground(-11.5, 24, 0.3), (90, 35, 0), (0.7, 3.4, 0.7), ruins, MeshRenderer={"mesh": "builtin:cylinder", "material": mat("wall")}, Collider=MESH)
+    fx, fz = SITES["Fort"]
+    ground = island_height(fx, fz)
+    for name, dx, dz, w, d, h in (("Back wall", 0, -7, 14.8, 0.8, 3.6), ("West wall", -7, 0, 0.8, 14, 3.0), ("East wall", 7, -1.5, 0.8, 11, 3.0), ("Gate left", -4.7, 7, 5.4, 0.8, 3.2), ("Gate right", 4.7, 7, 5.4, 0.8, 2.0)):
+        s.block(name, (fx + dx, ground + h / 2 - 1, fz + dz), (w, h + 2, d), mat("wall"), ruins)
+    for dx, dz in ((-7, -7), (7, -7), (-7, 7), (7, 7)):
+        s.block("Corner", (fx + dx, ground + 1.2, fz + dz), (1.8, 6.4, 1.8), mat("wall"), ruins)
+    s.block("Cover", (fx - 3, ground + 0.6, fz + 3), (2.4, 1.3, 0.7), mat("wall"), ruins, (0, 25, 0))
+    s.block("Cover", (fx + 3.4, ground + 0.6, fz - 2), (2.0, 1.3, 0.7), mat("wall"), ruins, (0, -60, 0))
+
+    tower = s.add("Tower", on_ground(*HILL))
+    high = 7.5
+    for name, y, wide, tall, material in (("Step", 0.2, 6.4, 0.6, "wall"), ("Shaft", high / 2, 3.2, high, "wall"), ("Crown", high, 4.4, 0.5, "wall"), ("Bowl", high + 0.6, 2.8, 0.7, "iron")):
+        s.add(name, (0, y, 0), scale=(wide, tall, wide), parent=tower, MeshRenderer={"mesh": "builtin:cylinder", "material": mat(material)}, Collider=MESH)
+    great = s.add("Great flame", (0, high + 1, 0), parent=tower, ParticleEmitter={**flame, "rate": 260, "speed": 4, "radius": 0.8, "lifetime": 1.2, "sizeStart": 1.2, "sizeEnd": 0.2, "glow": 9}, Light={"type": "Point", "color": [1, 0.5, 0.16], "intensity": 0, "range": 60})
+
+    pier = s.group("Pier")
+    for i in range(9):
+        s.block("Plank", (6.5, 0.62, 45.5 + i * 1.25), (2.6, 0.12, 1.12), mat("wood"), pier, (0, r.uniform(-2, 2), 0))
+        if i % 2 == 0:
+            for side in (-1.25, 1.25):
+                s.add("Post", (6.5 + side, -0.8, 45.5 + i * 1.25), scale=(0.22, 3.6, 0.22), parent=pier, MeshRenderer={"mesh": "builtin:cylinder", "material": mat("wood")}, Collider={"shape": "Box"})
+    loose = s.group("Loose things")
+    for x, z, up in ((4.2, 43, .4), (4.9, 42.3, .4), (4.5, 42.7, 1.2), (52, -3, 3), (56, -9, 3), (55, -5, 3), (12, 54, 2.5), (-2, 53, 2.5), (-19, 23, .4), (5, -41, .4), (5.8, -41.3, .4)):
+        s.block("Crate", (x, max(0, island_height(x, z)) + up, z), (.8, .8, .8), mat("crate"), loose, (0, r.random() * 90, 0), body={"mass": 14})
+
+    plants()
+    s.add("Trees", (0, 0, 0), Scatter={"thing": "prefabs/tree.prefab", "radius": 46, "clearing": 9, "spacing": 6, "coverage": 0.42, "clumps": 0.6, "layer": "Ground", "maxSlope": 24})
+    s.add("Pines", (0, 0, 0), Scatter={"thing": "prefabs/pine.prefab", "radius": 50, "clearing": 11, "spacing": 5.6, "coverage": 0.36, "clumps": 0.7, "layer": "Ground", "maxSlope": 34, "seed": 3})
+    s.add("Bushes", (0, 0, 0), Scatter={"thing": "prefabs/bush.prefab", "radius": 52, "clearing": 9, "spacing": 3.4, "coverage": 0.3, "clumps": 0.7, "layer": "Ground", "seed": 5})
+    s.add("Rocks", (0, 0, 0), Scatter={"thing": "builtin:rock", "material": mat("rock"), "radius": 90, "clearing": 48, "spacing": 5, "coverage": 0.22, "clumps": 0.4, "minScale": 0.4, "maxScale": 2.6, "followGround": 1, "sink": 0.15, "maxSlope": 60, "seed": 7, "underwater": True})
+    s.add("Sea sound", (0, 1, 48), AudioSource={"clip": "sounds/sea.sfx", "loop": True, "volume": 0.5, "range": 90})
+
+    # The three sequences and their cameras.
+    cameras = s.group("Cameras")
+    top = island_height(*HILL) + high
+
+    def camera(name, eye, target, **more):
+        return s.add(name, eye, facing(eye, target), parent=cameras, Camera={"fov": 50, "primary": False, **more})
+
+    def shot(t, uid=None, name=None, blend=0):
+        return {"t": t, **({"id": uid, "name": name} if uid else {}), **({"blend": blend} if blend else {})}
+
+    def path(uid, name, rows, ease=None):
+        """rows: time, eye, target."""
+        common = {"kind": "value", "id": uid, "name": name, "component": "Transform"}
+        return [{**common, "field": "position", "keys": keys(*((t, list(eye)) for t, eye, _ in rows), ease=ease)},
+                {**common, "field": "rotation", "keys": keys(*((t, quat(*facing(eye, target))) for t, eye, target in rows), ease=ease)}]
+    around = camera("Title camera", (0, 22, 82), (0, 4, 0))
+    rows = [(i * 4, (math.sin(i / 16 * math.tau + 0.5) * 78, 17 + 5 * math.sin(i / 16 * math.tau), math.cos(i / 16 * math.tau + 0.5) * 78), (0, 5, 0)) for i in range(17)]
+    s.add("Title", Sequence={"length": 64, "loop": True, "tracks": [{"kind": "camera", "keys": [shot(0, around, "Title camera")]}, *path(around, "Title camera", rows, "linear")]})
+
+    sea, shore = camera("Sea camera", (40, 3, 84), (0, 8, 0)), camera("Shore camera", (8, 2, 40), (2, 1.6, 44), focus=7.2, focusBlur=0.9)
+    y = island_height(2, 44)
+    s.add("Game", Script=script("game"), Sequence={"length": 10, "tracks": [
+        {"kind": "camera", "keys": [shot(0, sea, "Sea camera"), shot(4.5, shore, "Shore camera"), shot(8, blend=2)]},
+        *path(sea, "Sea camera", [(0, (46, 2.2, 86), (0, 9, 0)), (4.6, (24, 7, 74), (0, 9, 0))]),
+        *path(shore, "Shore camera", [(4.5, (-3.5, y + 0.7, 40), (2, y + 1.3, 44)), (8.5, (-2, y + 1.7, 47.5), (2, y + 1.4, 44))]),
+        {"kind": "text", "keys": [{"t": 0.6, "v": "The keepers left, and the fires went out.", "length": 3.4}, {"t": 4.8, "v": "Nobody has come home by sea since.", "length": 2.8}]}]})
+
+    end = camera("Tower camera", (20, top + 2, 20), (0, top, HILL[1]))
+    circle = [(i * 1.5, (HILL[0] + math.sin(0.6 + i * 0.16) * (15 + i * 2.2), top - 4 + i * 1.5, HILL[1] + math.cos(0.6 + i * 0.16) * (15 + i * 2.2)), (HILL[0], top - 0.5 + i * 0.1, HILL[1])) for i in range(8)]
+    lamp = {"kind": "value", "id": great, "name": "Great flame"}
+    s.add("Finale", Sequence={"length": 10.5, "tracks": [
+        {"kind": "camera", "keys": [shot(0, end, "Tower camera", 1.2)]}, *path(end, "Tower camera", circle),
+        {**lamp, "component": "ParticleEmitter", "field": "emitting", "keys": keys((0, False), (2, True))},
+        {**lamp, "component": "Light", "field": "intensity", "keys": keys((0, 0.0), (2, 0.0), (2.6, 1500.0), (4, 900.0))},
+        {"kind": "sound", "keys": [{"t": 2, "v": "sounds/ignite.sfx", "volume": 1}]},
+        {"kind": "text", "keys": [{"t": 3.2, "v": "Far out, a sail turns towards the light.", "length": 5}]}]})
+    s.save("scenes/main.scene")
+
+
 if __name__ == "__main__":
+    island()
     third_person()
     first_person()
     top_down()

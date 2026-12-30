@@ -89,7 +89,8 @@
     },
     "MeshRenderer": {
      "mesh": "builtin:pine",
-     "material": "materials/needles.mat"
+     "material": "materials/needles.mat",
+     "clearView": 2.6
     }
    }
   }

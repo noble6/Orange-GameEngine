@@ -1,0 +1,291 @@
+{
+ "rig": "models/character.glb",
+ "parameters": [
+  {
+   "name": "speed",
+   "value": 0
+  },
+  {
+   "name": "pace",
+   "value": 1
+  },
+  {
+   "name": "grounded",
+   "value": 1
+  },
+  {
+   "name": "jump",
+   "trigger": true
+  },
+  {
+   "name": "wave",
+   "trigger": true
+  },
+  {
+   "name": "push",
+   "trigger": true
+  },
+  {
+   "name": "swimming",
+   "value": 0
+  }
+ ],
+ "layers": [
+  {
+   "name": "Body",
+   "start": "Idle",
+   "states": [
+    {
+     "name": "Idle",
+     "x": 40,
+     "y": 60,
+     "clip": "Idle"
+    },
+    {
+     "name": "Move",
+     "x": 280,
+     "y": 60,
+     "blend": "speed",
+     "motions": [
+      {
+       "clip": "Walk",
+       "at": 1.55
+      },
+      {
+       "clip": "Run",
+       "at": 5.6
+      }
+     ],
+     "speedParameter": "pace",
+     "events": [
+      {
+       "name": "step",
+       "phase": 0.0
+      },
+      {
+       "name": "step",
+       "phase": 0.5
+      }
+     ]
+    },
+    {
+     "name": "Jump",
+     "x": 40,
+     "y": 180,
+     "clip": "Jump",
+     "loop": false
+    },
+    {
+     "name": "Fall",
+     "x": 280,
+     "y": 180,
+     "clip": "Fall"
+    },
+    {
+     "name": "Land",
+     "x": 520,
+     "y": 120,
+     "clip": "Land",
+     "loop": false
+    },
+    {
+     "name": "Push",
+     "x": 520,
+     "y": 240,
+     "clip": "Push",
+     "loop": false
+    },
+    {
+     "name": "Swim",
+     "x": 280,
+     "y": 300,
+     "clip": "Swim"
+    }
+   ],
+   "transitions": [
+    {
+     "to": "Swim",
+     "fade": 0.35,
+     "when": [
+      {
+       "parameter": "swimming",
+       "is": "on"
+      }
+     ]
+    },
+    {
+     "to": "Push",
+     "fade": 0.05,
+     "when": [
+      {
+       "parameter": "push",
+       "is": "on"
+      }
+     ]
+    },
+    {
+     "from": "Idle",
+     "to": "Move",
+     "fade": 0.18,
+     "when": [
+      {
+       "parameter": "speed",
+       "is": ">",
+       "value": 0.3
+      }
+     ]
+    },
+    {
+     "from": "Move",
+     "to": "Idle",
+     "fade": 0.22,
+     "when": [
+      {
+       "parameter": "speed",
+       "is": "<",
+       "value": 0.2
+      }
+     ]
+    },
+    {
+     "to": "Jump",
+     "fade": 0.08,
+     "when": [
+      {
+       "parameter": "jump",
+       "is": "on"
+      }
+     ]
+    },
+    {
+     "from": "Jump",
+     "to": "Fall",
+     "fade": 0.25,
+     "after": 1.0
+    },
+    {
+     "from": "Idle",
+     "to": "Fall",
+     "fade": 0.2,
+     "when": [
+      {
+       "parameter": "grounded",
+       "is": "off"
+      }
+     ]
+    },
+    {
+     "from": "Move",
+     "to": "Fall",
+     "fade": 0.2,
+     "when": [
+      {
+       "parameter": "grounded",
+       "is": "off"
+      }
+     ]
+    },
+    {
+     "from": "Fall",
+     "to": "Move",
+     "fade": 0.12,
+     "when": [
+      {
+       "parameter": "grounded",
+       "is": "on"
+      },
+      {
+       "parameter": "speed",
+       "is": ">",
+       "value": 1
+      }
+     ]
+    },
+    {
+     "from": "Fall",
+     "to": "Land",
+     "fade": 0.06,
+     "when": [
+      {
+       "parameter": "grounded",
+       "is": "on"
+      }
+     ]
+    },
+    {
+     "from": "Land",
+     "to": "Move",
+     "fade": 0.15,
+     "when": [
+      {
+       "parameter": "speed",
+       "is": ">",
+       "value": 1
+      }
+     ]
+    },
+    {
+     "from": "Land",
+     "to": "Idle",
+     "fade": 0.2,
+     "after": 0.8
+    },
+    {
+     "from": "Push",
+     "to": "Idle",
+     "fade": 0.18,
+     "after": 0.85
+    },
+    {
+     "from": "Swim",
+     "to": "Idle",
+     "fade": 0.3,
+     "when": [
+      {
+       "parameter": "swimming",
+       "is": "off"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Arm",
+   "bone": "UpperArm.R",
+   "start": "Nothing",
+   "states": [
+    {
+     "name": "Nothing",
+     "x": 40,
+     "y": 60
+    },
+    {
+     "name": "Wave",
+     "x": 280,
+     "y": 60,
+     "clip": "Wave",
+     "loop": false
+    }
+   ],
+   "transitions": [
+    {
+     "from": "Nothing",
+     "to": "Wave",
+     "fade": 0.15,
+     "when": [
+      {
+       "parameter": "wave",
+       "is": "on"
+      }
+     ]
+    },
+    {
+     "from": "Wave",
+     "to": "Nothing",
+     "fade": 0.2,
+     "after": 0.9
+    }
+   ]
+  }
+ ]
+}

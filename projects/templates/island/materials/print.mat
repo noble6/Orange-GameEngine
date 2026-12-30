@@ -1,0 +1,11 @@
+{
+ "baseColor": [
+  0.3,
+  0.23,
+  0.15,
+  0.55
+ ],
+ "roughness": 1,
+ "albedoMap": "builtin:splat",
+ "transparent": true
+}

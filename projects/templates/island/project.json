@@ -1,0 +1,28 @@
+{
+ "name": "Beacon Island",
+ "startScene": "scenes/main.scene",
+ "about": "A small complete game: menus, cutscenes, guards, swimming, saved best time.",
+ "input": {
+  "jump": [
+   "Space",
+   "pad a"
+  ],
+  "run": [
+   "Left Shift",
+   "pad lb"
+  ],
+  "use": [
+   "E",
+   "pad x"
+  ],
+  "push": [
+   "F",
+   "mouse 1",
+   "pad b"
+  ],
+  "menu": [
+   "Escape",
+   "pad start"
+  ]
+ }
+}

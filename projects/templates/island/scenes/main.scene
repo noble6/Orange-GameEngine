@@ -1,0 +1,4978 @@
+{
+ "version": 1,
+ "environment": {
+  "skyTop": [
+   0.09,
+   0.16,
+   0.36
+  ],
+  "skyHorizon": [
+   0.8,
+   0.54,
+   0.38
+  ],
+  "ground": [
+   0.2,
+   0.18,
+   0.17
+  ],
+  "skyIntensity": 0.95,
+  "ambient": 1.3,
+  "fogColor": [
+   0.5,
+   0.45,
+   0.47
+  ],
+  "fogDensity": 0.003,
+  "fogHeight": 0.04,
+  "fogLight": 1.2,
+  "exposure": 1.45,
+  "eyeAdaptation": 0.3,
+  "bloom": 0.07,
+  "saturation": 1.0
+ },
+ "entities": [
+  {
+   "id": "c83edd4112cc16df",
+   "name": "Sun",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      20,
+      0
+     ],
+     "rotation": [
+      -0.058304,
+      0.851657,
+      0.097034,
+      0.511727
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    "Light": {
+     "type": "Directional",
+     "color": [
+      1.0,
+      0.74,
+      0.5
+     ],
+     "intensity": 3.0
+    }
+   }
+  },
+  {
+   "id": "bd0558b498281a61",
+   "name": "Main Camera",
+   "components": {
+    "Transform": {
+     "position": [
+      2,
+      4,
+      52
+     ],
+     "rotation": [
+      -0.069756,
+      0.0,
+      0.0,
+      0.997564
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    "Camera": {
+     "fov": 62,
+     "motionBlur": 0.3
+    }
+   }
+  },
+  {
+   "id": "2faf2ceafd4c656d",
+   "name": "Terrain",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    "Terrain": {
+     "file": "terrain/island.terrain",
+     "ground": "materials/ground.mat",
+     "soil": "materials/soil.mat",
+     "rock": "materials/rock.mat",
+     "top": "materials/sand.mat"
+    }
+   }
+  },
+  {
+   "id": "b2ec7273580f5877",
+   "name": "Sea",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    "Water": {
+     "width": 1600,
+     "length": 1600,
+     "color": [
+      0.12,
+      0.4,
+      0.42
+     ],
+     "clarity": 5,
+     "waveHeight": 0.28,
+     "waveLength": 11,
+     "waveDirection": 70,
+     "foam": 1.2
+    }
+   }
+  },
+  {
+   "id": "9eaa87fd8b41e63b",
+   "name": "Navigation",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      6,
+      0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    "NavArea": {
+     "size": [
+      112,
+      22,
+      112
+     ],
+     "maxWater": 0.4,
+     "agentRadius": 0.35
+    }
+   }
+  },
+  {
+   "id": "4e93127a5fd4c655",
+   "name": "Player",
+   "components": {
+    "Transform": {
+     "position": [
+      2,
+      1.7881,
+      44
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    "CharacterController": {
+     "radius": 0.32,
+     "height": 1.8
+    },
+    "Script": {
+     "file": "scripts/player.lua",
+     "properties": {}
+    }
+   }
+  },
+  {
+   "id": "b7bf3ce8bd56968d",
+   "name": "Body",
+   "parent": "4e93127a5fd4c655",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    "Animator": {
+     "rig": "models/character.glb",
+     "clip": "Idle",
+     "graph": "models/character.anim"
+    }
+   }
+  },
+  {
+   "id": "fc55f8e3af7a8e6b",
+   "name": "Body 1",
+   "parent": "b7bf3ce8bd56968d",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "models/character.glb#mesh0.0",
+     "material": "models/character.glb#material0"
+    }
+   }
+  },
+  {
+   "id": "210623929946349f",
+   "name": "Body 2",
+   "parent": "b7bf3ce8bd56968d",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "models/character.glb#mesh0.1",
+     "material": "models/character.glb#material1"
+    }
+   }
+  },
+  {
+   "id": "fd77804cf9e0781b",
+   "name": "Body 3",
+   "parent": "b7bf3ce8bd56968d",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "models/character.glb#mesh0.2",
+     "material": "models/character.glb#material2"
+    }
+   }
+  },
+  {
+   "id": "b1ffc1adb3f2468b",
+   "name": "Body 4",
+   "parent": "b7bf3ce8bd56968d",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "models/character.glb#mesh0.3",
+     "material": "models/character.glb#material3"
+    }
+   }
+  },
+  {
+   "id": "3b8650d157c3aee9",
+   "name": "Beacons",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    }
+   }
+  },
+  {
+   "id": "24b42dc561445417",
+   "parent": "3b8650d157c3aee9",
+   "prefab": "prefabs/beacon.prefab",
+   "changes": {
+    "1e51a921e8e6a305": {
+     "components": {
+      "Transform": {
+       "position": [
+        -16,
+        2.4447,
+        27
+       ],
+       "rotation": [
+        0.0,
+        -0.2643,
+        0.0,
+        0.964441
+       ]
+      }
+     },
+     "name": "Ruin"
+    }
+   }
+  },
+  {
+   "id": "06ecd200a23619ff",
+   "parent": "3b8650d157c3aee9",
+   "prefab": "prefabs/beacon.prefab",
+   "changes": {
+    "1e51a921e8e6a305": {
+     "components": {
+      "Transform": {
+       "position": [
+        30,
+        2.2067,
+        13
+       ],
+       "rotation": [
+        0.0,
+        0.548814,
+        0.0,
+        0.835945
+       ]
+      }
+     },
+     "name": "Grove"
+    }
+   }
+  },
+  {
+   "id": "cebe865fb127f405",
+   "parent": "3b8650d157c3aee9",
+   "prefab": "prefabs/beacon.prefab",
+   "changes": {
+    "1e51a921e8e6a305": {
+     "components": {
+      "Transform": {
+       "position": [
+        70,
+        2.3,
+        -12
+       ],
+       "rotation": [
+        0.0,
+        0.773342,
+        0.0,
+        0.633989
+       ]
+      }
+     },
+     "name": "Islet"
+    }
+   }
+  },
+  {
+   "id": "748b9bad38d4bf67",
+   "parent": "3b8650d157c3aee9",
+   "prefab": "prefabs/beacon.prefab",
+   "changes": {
+    "1e51a921e8e6a305": {
+     "components": {
+      "Transform": {
+       "position": [
+        -36,
+        7.4166,
+        -9
+       ],
+       "rotation": [
+        0.0,
+        -0.788205,
+        0.0,
+        0.615412
+       ]
+      }
+     },
+     "name": "Cliff"
+    }
+   }
+  },
+  {
+   "id": "035e5a54cf1c40b9",
+   "parent": "3b8650d157c3aee9",
+   "prefab": "prefabs/beacon.prefab",
+   "changes": {
+    "1e51a921e8e6a305": {
+     "components": {
+      "Transform": {
+       "position": [
+        8,
+        2.4922,
+        -38
+       ],
+       "rotation": [
+        0.0,
+        0.994623,
+        0.0,
+        0.103562
+       ]
+      }
+     },
+     "name": "Fort"
+    }
+   }
+  },
+  {
+   "id": "11aaf73e726ffc97",
+   "name": "Guards",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    }
+   }
+  },
+  {
+   "id": "8175e77c175086b9",
+   "parent": "11aaf73e726ffc97",
+   "prefab": "prefabs/guard.prefab",
+   "changes": {
+    "822a87dc52e17fd9": {
+     "components": {
+      "Transform": {
+       "position": [
+        -11,
+        2.1756,
+        31
+       ],
+       "rotation": [
+        0.0,
+        0.655634,
+        -0.0,
+        -0.755079
+       ]
+      }
+     }
+    }
+   }
+  },
+  {
+   "id": "df767a95048dd84f",
+   "parent": "11aaf73e726ffc97",
+   "prefab": "prefabs/guard.prefab",
+   "changes": {
+    "822a87dc52e17fd9": {
+     "components": {
+      "Transform": {
+       "position": [
+        34,
+        2.3117,
+        8
+       ],
+       "rotation": [
+        0.0,
+        0.840262,
+        0.0,
+        0.542181
+       ]
+      }
+     }
+    }
+   }
+  },
+  {
+   "id": "44f65b4c41075f0b",
+   "parent": "11aaf73e726ffc97",
+   "prefab": "prefabs/guard.prefab",
+   "changes": {
+    "822a87dc52e17fd9": {
+     "components": {
+      "Transform": {
+       "position": [
+        -30,
+        6.4732,
+        -5
+       ],
+       "rotation": [
+        0.0,
+        0.966149,
+        0.0,
+        0.257986
+       ]
+      }
+     }
+    }
+   }
+  },
+  {
+   "id": "5fac4c4f387b56a1",
+   "parent": "11aaf73e726ffc97",
+   "prefab": "prefabs/guard.prefab",
+   "changes": {
+    "822a87dc52e17fd9": {
+     "components": {
+      "Transform": {
+       "position": [
+        2,
+        3.2535,
+        -34
+       ],
+       "rotation": [
+        0.0,
+        0.886562,
+        0.0,
+        0.46261
+       ]
+      }
+     }
+    }
+   }
+  },
+  {
+   "id": "3fafc659a29ca12b",
+   "parent": "11aaf73e726ffc97",
+   "prefab": "prefabs/guard.prefab",
+   "changes": {
+    "822a87dc52e17fd9": {
+     "components": {
+      "Transform": {
+       "position": [
+        14,
+        2.7691,
+        -33
+       ],
+       "rotation": [
+        0.0,
+        0.449337,
+        -0.0,
+        -0.893362
+       ]
+      }
+     }
+    }
+   }
+  },
+  {
+   "id": "97ef771a598c1053",
+   "name": "Ruins",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    }
+   }
+  },
+  {
+   "id": "b27e89767f590d3f",
+   "name": "Column",
+   "parent": "97ef771a598c1053",
+   "components": {
+    "Transform": {
+     "position": [
+      -11.3947,
+      2.0238,
+      28.9471
+     ],
+     "rotation": [
+      0.0,
+      0.550195,
+      0.0,
+      0.835036
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    }
+   }
+  },
+  {
+   "id": "4cd2cd8c2f4c576f",
+   "name": "Shaft",
+   "parent": "b27e89767f590d3f",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      1.8,
+      0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      0.7,
+      3.6,
+      0.7
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:cylinder",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Capsule",
+     "radius": 0.5,
+     "height": 1
+    }
+   }
+  },
+  {
+   "id": "687c4e67f13a2141",
+   "name": "Plinth",
+   "parent": "b27e89767f590d3f",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      0.3,
+      0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1.05,
+      0.5,
+      1.05
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:cube",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Box"
+    }
+   }
+  },
+  {
+   "id": "d8c0c058e7cb6de9",
+   "name": "Capital",
+   "parent": "b27e89767f590d3f",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      3.6,
+      0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1.0,
+      0.3,
+      1.0
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:cube",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Box"
+    }
+   }
+  },
+  {
+   "id": "55e726cb9244f3cf",
+   "name": "Column",
+   "parent": "97ef771a598c1053",
+   "components": {
+    "Transform": {
+     "position": [
+      -14.6509,
+      1.9846,
+      31.8146
+     ],
+     "rotation": [
+      0.0,
+      0.613123,
+      0.0,
+      0.789987
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    }
+   }
+  },
+  {
+   "id": "7417d2062744d153",
+   "name": "Shaft",
+   "parent": "55e726cb9244f3cf",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      0.6,
+      0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      0.7,
+      1.2,
+      0.7
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:cylinder",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Capsule",
+     "radius": 0.5,
+     "height": 1
+    }
+   }
+  },
+  {
+   "id": "dff2b4d7f4000851",
+   "name": "Plinth",
+   "parent": "55e726cb9244f3cf",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      0.3,
+      0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1.05,
+      0.5,
+      1.05
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:cube",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Box"
+    }
+   }
+  },
+  {
+   "id": "0abec76f3776bdaf",
+   "name": "Column",
+   "parent": "97ef771a598c1053",
+   "components": {
+    "Transform": {
+     "position": [
+      -18.9231,
+      2.0293,
+      31.0566
+     ],
+     "rotation": [
+      0.0,
+      0.487918,
+      0.0,
+      0.872889
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    }
+   }
+  },
+  {
+   "id": "54701db80e11a4b1",
+   "name": "Shaft",
+   "parent": "0abec76f3776bdaf",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      1.05,
+      0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      0.7,
+      2.1,
+      0.7
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:cylinder",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Capsule",
+     "radius": 0.5,
+     "height": 1
+    }
+   }
+  },
+  {
+   "id": "0faca0b36b21c9ed",
+   "name": "Plinth",
+   "parent": "0abec76f3776bdaf",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      0.3,
+      0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1.05,
+      0.5,
+      1.05
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:cube",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Box"
+    }
+   }
+  },
+  {
+   "id": "12ac346d609cf3c1",
+   "name": "Column",
+   "parent": "97ef771a598c1053",
+   "components": {
+    "Transform": {
+     "position": [
+      -20.994,
+      2.065,
+      27.2439
+     ],
+     "rotation": [
+      0.0,
+      0.088795,
+      0.0,
+      0.99605
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    }
+   }
+  },
+  {
+   "id": "eb00855bd9a5b485",
+   "name": "Shaft",
+   "parent": "12ac346d609cf3c1",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      1.05,
+      0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      0.7,
+      2.1,
+      0.7
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:cylinder",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Capsule",
+     "radius": 0.5,
+     "height": 1
+    }
+   }
+  },
+  {
+   "id": "4c5b3121258355bb",
+   "name": "Plinth",
+   "parent": "12ac346d609cf3c1",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      0.3,
+      0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1.05,
+      0.5,
+      1.05
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:cube",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Box"
+    }
+   }
+  },
+  {
+   "id": "f75759af0f99f0db",
+   "name": "Column",
+   "parent": "97ef771a598c1053",
+   "components": {
+    "Transform": {
+     "position": [
+      -19.3044,
+      2.1465,
+      23.2476
+     ],
+     "rotation": [
+      0.0,
+      0.630405,
+      0.0,
+      0.776266
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    }
+   }
+  },
+  {
+   "id": "7d2eb1707106fc2b",
+   "name": "Shaft",
+   "parent": "f75759af0f99f0db",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      1.8,
+      0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      0.7,
+      3.6,
+      0.7
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:cylinder",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Capsule",
+     "radius": 0.5,
+     "height": 1
+    }
+   }
+  },
+  {
+   "id": "dd5ed2a80a97d919",
+   "name": "Plinth",
+   "parent": "f75759af0f99f0db",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      0.3,
+      0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1.05,
+      0.5,
+      1.05
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:cube",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Box"
+    }
+   }
+  },
+  {
+   "id": "8a67fb88a9b7c3c5",
+   "name": "Capital",
+   "parent": "f75759af0f99f0db",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      3.6,
+      0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1.0,
+      0.3,
+      1.0
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:cube",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Box"
+    }
+   }
+  },
+  {
+   "id": "8d6153237ceb8431",
+   "name": "Column",
+   "parent": "97ef771a598c1053",
+   "components": {
+    "Transform": {
+     "position": [
+      -15.1265,
+      2.4155,
+      22.0769
+     ],
+     "rotation": [
+      0.0,
+      0.414205,
+      0.0,
+      0.910184
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    }
+   }
+  },
+  {
+   "id": "e98d1ea7dfca38db",
+   "name": "Shaft",
+   "parent": "8d6153237ceb8431",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      1.8,
+      0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      0.7,
+      3.6,
+      0.7
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:cylinder",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Capsule",
+     "radius": 0.5,
+     "height": 1
+    }
+   }
+  },
+  {
+   "id": "64681db6ef739b09",
+   "name": "Plinth",
+   "parent": "8d6153237ceb8431",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      0.3,
+      0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1.05,
+      0.5,
+      1.05
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:cube",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Box"
+    }
+   }
+  },
+  {
+   "id": "1eeee1f93bf82c0f",
+   "name": "Capital",
+   "parent": "8d6153237ceb8431",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      3.6,
+      0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1.0,
+      0.3,
+      1.0
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:cube",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Box"
+    }
+   }
+  },
+  {
+   "id": "d5208369c9734955",
+   "name": "Column",
+   "parent": "97ef771a598c1053",
+   "components": {
+    "Transform": {
+     "position": [
+      -11.6063,
+      2.241,
+      24.6134
+     ],
+     "rotation": [
+      0.0,
+      0.0103,
+      0.0,
+      0.999947
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    }
+   }
+  },
+  {
+   "id": "8f03cc257fd9bac3",
+   "name": "Shaft",
+   "parent": "d5208369c9734955",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      1.05,
+      0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      0.7,
+      2.1,
+      0.7
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:cylinder",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Capsule",
+     "radius": 0.5,
+     "height": 1
+    }
+   }
+  },
+  {
+   "id": "b39b6951f350b871",
+   "name": "Plinth",
+   "parent": "d5208369c9734955",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      0.3,
+      0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1.05,
+      0.5,
+      1.05
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:cube",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Box"
+    }
+   }
+  },
+  {
+   "id": "42a48b291455a77f",
+   "name": "Column",
+   "parent": "97ef771a598c1053",
+   "components": {
+    "Transform": {
+     "position": [
+      -31.3947,
+      7.0448,
+      -7.0529
+     ],
+     "rotation": [
+      0.0,
+      0.315099,
+      0.0,
+      0.949059
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    }
+   }
+  },
+  {
+   "id": "555d846774db97bb",
+   "name": "Shaft",
+   "parent": "42a48b291455a77f",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      1.05,
+      0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      0.7,
+      2.1,
+      0.7
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:cylinder",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Capsule",
+     "radius": 0.5,
+     "height": 1
+    }
+   }
+  },
+  {
+   "id": "7ac701c2faf4f441",
+   "name": "Plinth",
+   "parent": "42a48b291455a77f",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      0.3,
+      0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1.05,
+      0.5,
+      1.05
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:cube",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Box"
+    }
+   }
+  },
+  {
+   "id": "14b320fc0e4c8d99",
+   "name": "Column",
+   "parent": "97ef771a598c1053",
+   "components": {
+    "Transform": {
+     "position": [
+      -38.9231,
+      7.0578,
+      -4.9434
+     ],
+     "rotation": [
+      0.0,
+      0.659156,
+      0.0,
+      0.752006
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    }
+   }
+  },
+  {
+   "id": "a618779b4df21253",
+   "name": "Shaft",
+   "parent": "14b320fc0e4c8d99",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      1.05,
+      0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      0.7,
+      2.1,
+      0.7
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:cylinder",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Capsule",
+     "radius": 0.5,
+     "height": 1
+    }
+   }
+  },
+  {
+   "id": "b197af424f45ffc5",
+   "name": "Plinth",
+   "parent": "14b320fc0e4c8d99",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      0.3,
+      0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1.05,
+      0.5,
+      1.05
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:cube",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Box"
+    }
+   }
+  },
+  {
+   "id": "3cf718af5ca1d5eb",
+   "name": "Column",
+   "parent": "97ef771a598c1053",
+   "components": {
+    "Transform": {
+     "position": [
+      -39.3044,
+      7.0071,
+      -12.7524
+     ],
+     "rotation": [
+      0.0,
+      0.125025,
+      0.0,
+      0.992154
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    }
+   }
+  },
+  {
+   "id": "d3b1d57ffe1af1d3",
+   "name": "Shaft",
+   "parent": "3cf718af5ca1d5eb",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      1.8,
+      0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      0.7,
+      3.6,
+      0.7
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:cylinder",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Capsule",
+     "radius": 0.5,
+     "height": 1
+    }
+   }
+  },
+  {
+   "id": "c86d6c4930e30aed",
+   "name": "Plinth",
+   "parent": "3cf718af5ca1d5eb",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      0.3,
+      0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1.05,
+      0.5,
+      1.05
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:cube",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Box"
+    }
+   }
+  },
+  {
+   "id": "807af107d2deeb3d",
+   "name": "Capital",
+   "parent": "3cf718af5ca1d5eb",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      3.6,
+      0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1.0,
+      0.3,
+      1.0
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:cube",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Box"
+    }
+   }
+  },
+  {
+   "id": "e3da7e2a444dcc97",
+   "name": "Column",
+   "parent": "97ef771a598c1053",
+   "components": {
+    "Transform": {
+     "position": [
+      -31.6063,
+      7.0264,
+      -11.3866
+     ],
+     "rotation": [
+      0.0,
+      0.108772,
+      0.0,
+      0.994067
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    }
+   }
+  },
+  {
+   "id": "f53cfb74dfdf69a1",
+   "name": "Shaft",
+   "parent": "e3da7e2a444dcc97",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      0.6,
+      0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      0.7,
+      1.2,
+      0.7
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:cylinder",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Capsule",
+     "radius": 0.5,
+     "height": 1
+    }
+   }
+  },
+  {
+   "id": "c7c90f4925921fbd",
+   "name": "Plinth",
+   "parent": "e3da7e2a444dcc97",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      0.3,
+      0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1.05,
+      0.5,
+      1.05
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:cube",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Box"
+    }
+   }
+  },
+  {
+   "id": "6b80fded19b93db7",
+   "name": "Column",
+   "parent": "97ef771a598c1053",
+   "components": {
+    "Transform": {
+     "position": [
+      74.6053,
+      2.0,
+      -10.0529
+     ],
+     "rotation": [
+      0.0,
+      0.099345,
+      0.0,
+      0.995053
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    }
+   }
+  },
+  {
+   "id": "a934a493fc6dba45",
+   "name": "Shaft",
+   "parent": "6b80fded19b93db7",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      1.8,
+      0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      0.7,
+      3.6,
+      0.7
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:cylinder",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Capsule",
+     "radius": 0.5,
+     "height": 1
+    }
+   }
+  },
+  {
+   "id": "0df693a80363abb3",
+   "name": "Plinth",
+   "parent": "6b80fded19b93db7",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      0.3,
+      0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1.05,
+      0.5,
+      1.05
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:cube",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Box"
+    }
+   }
+  },
+  {
+   "id": "7f2fa90ba4611577",
+   "name": "Capital",
+   "parent": "6b80fded19b93db7",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      3.6,
+      0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1.0,
+      0.3,
+      1.0
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:cube",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Box"
+    }
+   }
+  },
+  {
+   "id": "ffabeeee342950fb",
+   "name": "Column",
+   "parent": "97ef771a598c1053",
+   "components": {
+    "Transform": {
+     "position": [
+      67.0769,
+      2.0,
+      -7.9434
+     ],
+     "rotation": [
+      0.0,
+      0.691578,
+      0.0,
+      0.722301
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    }
+   }
+  },
+  {
+   "id": "0434e3f79420f031",
+   "name": "Shaft",
+   "parent": "ffabeeee342950fb",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      0.6,
+      0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      0.7,
+      1.2,
+      0.7
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:cylinder",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Capsule",
+     "radius": 0.5,
+     "height": 1
+    }
+   }
+  },
+  {
+   "id": "337f1be95155d6c7",
+   "name": "Plinth",
+   "parent": "ffabeeee342950fb",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      0.3,
+      0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1.05,
+      0.5,
+      1.05
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:cube",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Box"
+    }
+   }
+  },
+  {
+   "id": "d9e389559fcb77fb",
+   "name": "Column",
+   "parent": "97ef771a598c1053",
+   "components": {
+    "Transform": {
+     "position": [
+      66.6956,
+      2.0,
+      -15.7524
+     ],
+     "rotation": [
+      0.0,
+      0.163766,
+      0.0,
+      0.986499
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    }
+   }
+  },
+  {
+   "id": "d9b07b36ad878d81",
+   "name": "Shaft",
+   "parent": "d9e389559fcb77fb",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      0.6,
+      0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      0.7,
+      1.2,
+      0.7
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:cylinder",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Capsule",
+     "radius": 0.5,
+     "height": 1
+    }
+   }
+  },
+  {
+   "id": "366ff970bff06655",
+   "name": "Plinth",
+   "parent": "d9e389559fcb77fb",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      0.3,
+      0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1.05,
+      0.5,
+      1.05
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:cube",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Box"
+    }
+   }
+  },
+  {
+   "id": "5290d5161f2a5eef",
+   "name": "Column",
+   "parent": "97ef771a598c1053",
+   "components": {
+    "Transform": {
+     "position": [
+      74.3937,
+      2.0,
+      -14.3866
+     ],
+     "rotation": [
+      0.0,
+      0.68462,
+      0.0,
+      0.7289
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    }
+   }
+  },
+  {
+   "id": "706393fad4488c7b",
+   "name": "Shaft",
+   "parent": "5290d5161f2a5eef",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      1.05,
+      0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      0.7,
+      2.1,
+      0.7
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:cylinder",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Capsule",
+     "radius": 0.5,
+     "height": 1
+    }
+   }
+  },
+  {
+   "id": "5a8d5fc63d1ebb21",
+   "name": "Plinth",
+   "parent": "5290d5161f2a5eef",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      0.3,
+      0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1.05,
+      0.5,
+      1.05
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:cube",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Box"
+    }
+   }
+  },
+  {
+   "id": "a72c2cc497e73c4d",
+   "name": "Fallen column",
+   "parent": "97ef771a598c1053",
+   "components": {
+    "Transform": {
+     "position": [
+      -11.5,
+      2.9487,
+      24
+     ],
+     "rotation": [
+      0.67438,
+      0.212631,
+      -0.212631,
+      0.67438
+     ],
+     "scale": [
+      0.7,
+      3.4,
+      0.7
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:cylinder",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Mesh"
+    }
+   }
+  },
+  {
+   "id": "324f59d0cf4090f5",
+   "name": "Back wall",
+   "parent": "97ef771a598c1053",
+   "components": {
+    "Transform": {
+     "position": [
+      8,
+      3.2922,
+      -45
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      14.8,
+      5.6,
+      0.8
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:cube",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Box"
+    }
+   }
+  },
+  {
+   "id": "01d6730fc593fa75",
+   "name": "West wall",
+   "parent": "97ef771a598c1053",
+   "components": {
+    "Transform": {
+     "position": [
+      1,
+      2.9922,
+      -38
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      0.8,
+      5.0,
+      14
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:cube",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Box"
+    }
+   }
+  },
+  {
+   "id": "9edc7e8687d83509",
+   "name": "East wall",
+   "parent": "97ef771a598c1053",
+   "components": {
+    "Transform": {
+     "position": [
+      15,
+      2.9922,
+      -39.5
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      0.8,
+      5.0,
+      11
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:cube",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Box"
+    }
+   }
+  },
+  {
+   "id": "e49be9107f645ed5",
+   "name": "Gate left",
+   "parent": "97ef771a598c1053",
+   "components": {
+    "Transform": {
+     "position": [
+      3.3,
+      3.0922,
+      -31
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      5.4,
+      5.2,
+      0.8
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:cube",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Box"
+    }
+   }
+  },
+  {
+   "id": "61af0797277727ff",
+   "name": "Gate right",
+   "parent": "97ef771a598c1053",
+   "components": {
+    "Transform": {
+     "position": [
+      12.7,
+      2.4922,
+      -31
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      5.4,
+      4.0,
+      0.8
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:cube",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Box"
+    }
+   }
+  },
+  {
+   "id": "1a288a4ce11f841b",
+   "name": "Corner",
+   "parent": "97ef771a598c1053",
+   "components": {
+    "Transform": {
+     "position": [
+      1,
+      3.6922,
+      -45
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1.8,
+      6.4,
+      1.8
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:cube",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Box"
+    }
+   }
+  },
+  {
+   "id": "e0524eba984060d1",
+   "name": "Corner",
+   "parent": "97ef771a598c1053",
+   "components": {
+    "Transform": {
+     "position": [
+      15,
+      3.6922,
+      -45
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1.8,
+      6.4,
+      1.8
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:cube",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Box"
+    }
+   }
+  },
+  {
+   "id": "a128e313c585596b",
+   "name": "Corner",
+   "parent": "97ef771a598c1053",
+   "components": {
+    "Transform": {
+     "position": [
+      1,
+      3.6922,
+      -31
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1.8,
+      6.4,
+      1.8
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:cube",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Box"
+    }
+   }
+  },
+  {
+   "id": "55d28374f75de681",
+   "name": "Corner",
+   "parent": "97ef771a598c1053",
+   "components": {
+    "Transform": {
+     "position": [
+      15,
+      3.6922,
+      -31
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1.8,
+      6.4,
+      1.8
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:cube",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Box"
+    }
+   }
+  },
+  {
+   "id": "b3df6f3eb347ad5d",
+   "name": "Cover",
+   "parent": "97ef771a598c1053",
+   "components": {
+    "Transform": {
+     "position": [
+      5,
+      3.0922,
+      -35
+     ],
+     "rotation": [
+      0.0,
+      0.21644,
+      0.0,
+      0.976296
+     ],
+     "scale": [
+      2.4,
+      1.3,
+      0.7
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:cube",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Box"
+    }
+   }
+  },
+  {
+   "id": "f8ea5a2b4cd89e5b",
+   "name": "Cover",
+   "parent": "97ef771a598c1053",
+   "components": {
+    "Transform": {
+     "position": [
+      11.4,
+      3.0922,
+      -40
+     ],
+     "rotation": [
+      0.0,
+      -0.5,
+      0.0,
+      0.866025
+     ],
+     "scale": [
+      2.0,
+      1.3,
+      0.7
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:cube",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Box"
+    }
+   }
+  },
+  {
+   "id": "91345a377b034c6f",
+   "name": "Tower",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      10.5119,
+      -6
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    }
+   }
+  },
+  {
+   "id": "dd1b0fbd2c326c95",
+   "name": "Step",
+   "parent": "91345a377b034c6f",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      0.2,
+      0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      6.4,
+      0.6,
+      6.4
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:cylinder",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Mesh"
+    }
+   }
+  },
+  {
+   "id": "076b983346fd2c2b",
+   "name": "Shaft",
+   "parent": "91345a377b034c6f",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      3.75,
+      0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      3.2,
+      7.5,
+      3.2
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:cylinder",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Mesh"
+    }
+   }
+  },
+  {
+   "id": "d64d03c4db7995fb",
+   "name": "Crown",
+   "parent": "91345a377b034c6f",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      7.5,
+      0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      4.4,
+      0.5,
+      4.4
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:cylinder",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Mesh"
+    }
+   }
+  },
+  {
+   "id": "7b505614ab15a5b9",
+   "name": "Bowl",
+   "parent": "91345a377b034c6f",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      8.1,
+      0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      2.8,
+      0.7,
+      2.8
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:cylinder",
+     "material": "materials/iron.mat"
+    },
+    "Collider": {
+     "shape": "Mesh"
+    }
+   }
+  },
+  {
+   "id": "e600ded02abd8931",
+   "name": "Great flame",
+   "parent": "91345a377b034c6f",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      8.5,
+      0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    "ParticleEmitter": {
+     "emitting": false,
+     "rate": 260,
+     "lifetime": 1.2,
+     "speed": 4,
+     "spread": 16,
+     "radius": 0.8,
+     "gravity": 1.5,
+     "sizeStart": 1.2,
+     "sizeEnd": 0.2,
+     "colorStart": [
+      1,
+      0.55,
+      0.14,
+      0.9
+     ],
+     "colorEnd": [
+      0.9,
+      0.12,
+      0.02,
+      0
+     ],
+     "glow": 9
+    },
+    "Light": {
+     "type": "Point",
+     "color": [
+      1,
+      0.5,
+      0.16
+     ],
+     "intensity": 0,
+     "range": 60
+    }
+   }
+  },
+  {
+   "id": "83e48eab8588bf4d",
+   "name": "Pier",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    }
+   }
+  },
+  {
+   "id": "6280e0ac68ac2c53",
+   "name": "Plank",
+   "parent": "83e48eab8588bf4d",
+   "components": {
+    "Transform": {
+     "position": [
+      6.5,
+      0.62,
+      45.5
+     ],
+     "rotation": [
+      0.0,
+      -0.011664,
+      0.0,
+      0.999932
+     ],
+     "scale": [
+      2.6,
+      0.12,
+      1.12
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:cube",
+     "material": "materials/wood.mat"
+    },
+    "Collider": {
+     "shape": "Box"
+    }
+   }
+  },
+  {
+   "id": "b94a6971d0ef6bb3",
+   "name": "Post",
+   "parent": "83e48eab8588bf4d",
+   "components": {
+    "Transform": {
+     "position": [
+      5.25,
+      -0.8,
+      45.5
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      0.22,
+      3.6,
+      0.22
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:cylinder",
+     "material": "materials/wood.mat"
+    },
+    "Collider": {
+     "shape": "Box"
+    }
+   }
+  },
+  {
+   "id": "07c6f581d4e4d817",
+   "name": "Post",
+   "parent": "83e48eab8588bf4d",
+   "components": {
+    "Transform": {
+     "position": [
+      7.75,
+      -0.8,
+      45.5
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      0.22,
+      3.6,
+      0.22
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:cylinder",
+     "material": "materials/wood.mat"
+    },
+    "Collider": {
+     "shape": "Box"
+    }
+   }
+  },
+  {
+   "id": "d42c400e5a61e165",
+   "name": "Plank",
+   "parent": "83e48eab8588bf4d",
+   "components": {
+    "Transform": {
+     "position": [
+      6.5,
+      0.62,
+      46.75
+     ],
+     "rotation": [
+      0.0,
+      -0.011642,
+      0.0,
+      0.999932
+     ],
+     "scale": [
+      2.6,
+      0.12,
+      1.12
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:cube",
+     "material": "materials/wood.mat"
+    },
+    "Collider": {
+     "shape": "Box"
+    }
+   }
+  },
+  {
+   "id": "f80fe93015517977",
+   "name": "Plank",
+   "parent": "83e48eab8588bf4d",
+   "components": {
+    "Transform": {
+     "position": [
+      6.5,
+      0.62,
+      48.0
+     ],
+     "rotation": [
+      0.0,
+      -0.006505,
+      0.0,
+      0.999979
+     ],
+     "scale": [
+      2.6,
+      0.12,
+      1.12
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:cube",
+     "material": "materials/wood.mat"
+    },
+    "Collider": {
+     "shape": "Box"
+    }
+   }
+  },
+  {
+   "id": "82189ef1302931ed",
+   "name": "Post",
+   "parent": "83e48eab8588bf4d",
+   "components": {
+    "Transform": {
+     "position": [
+      5.25,
+      -0.8,
+      48.0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      0.22,
+      3.6,
+      0.22
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:cylinder",
+     "material": "materials/wood.mat"
+    },
+    "Collider": {
+     "shape": "Box"
+    }
+   }
+  },
+  {
+   "id": "6cef19cb907d2e11",
+   "name": "Post",
+   "parent": "83e48eab8588bf4d",
+   "components": {
+    "Transform": {
+     "position": [
+      7.75,
+      -0.8,
+      48.0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      0.22,
+      3.6,
+      0.22
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:cylinder",
+     "material": "materials/wood.mat"
+    },
+    "Collider": {
+     "shape": "Box"
+    }
+   }
+  },
+  {
+   "id": "75a25c8d5d3e4487",
+   "name": "Plank",
+   "parent": "83e48eab8588bf4d",
+   "components": {
+    "Transform": {
+     "position": [
+      6.5,
+      0.62,
+      49.25
+     ],
+     "rotation": [
+      0.0,
+      -0.010511,
+      0.0,
+      0.999945
+     ],
+     "scale": [
+      2.6,
+      0.12,
+      1.12
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:cube",
+     "material": "materials/wood.mat"
+    },
+    "Collider": {
+     "shape": "Box"
+    }
+   }
+  },
+  {
+   "id": "888b45a109058ef9",
+   "name": "Plank",
+   "parent": "83e48eab8588bf4d",
+   "components": {
+    "Transform": {
+     "position": [
+      6.5,
+      0.62,
+      50.5
+     ],
+     "rotation": [
+      0.0,
+      0.013129,
+      0.0,
+      0.999914
+     ],
+     "scale": [
+      2.6,
+      0.12,
+      1.12
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:cube",
+     "material": "materials/wood.mat"
+    },
+    "Collider": {
+     "shape": "Box"
+    }
+   }
+  },
+  {
+   "id": "37974798bea341cd",
+   "name": "Post",
+   "parent": "83e48eab8588bf4d",
+   "components": {
+    "Transform": {
+     "position": [
+      5.25,
+      -0.8,
+      50.5
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      0.22,
+      3.6,
+      0.22
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:cylinder",
+     "material": "materials/wood.mat"
+    },
+    "Collider": {
+     "shape": "Box"
+    }
+   }
+  },
+  {
+   "id": "fc5cd0579d522925",
+   "name": "Post",
+   "parent": "83e48eab8588bf4d",
+   "components": {
+    "Transform": {
+     "position": [
+      7.75,
+      -0.8,
+      50.5
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      0.22,
+      3.6,
+      0.22
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:cylinder",
+     "material": "materials/wood.mat"
+    },
+    "Collider": {
+     "shape": "Box"
+    }
+   }
+  },
+  {
+   "id": "b89a6199538c07cf",
+   "name": "Plank",
+   "parent": "83e48eab8588bf4d",
+   "components": {
+    "Transform": {
+     "position": [
+      6.5,
+      0.62,
+      51.75
+     ],
+     "rotation": [
+      0.0,
+      0.004389,
+      0.0,
+      0.99999
+     ],
+     "scale": [
+      2.6,
+      0.12,
+      1.12
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:cube",
+     "material": "materials/wood.mat"
+    },
+    "Collider": {
+     "shape": "Box"
+    }
+   }
+  },
+  {
+   "id": "b76b201607bfe983",
+   "name": "Plank",
+   "parent": "83e48eab8588bf4d",
+   "components": {
+    "Transform": {
+     "position": [
+      6.5,
+      0.62,
+      53.0
+     ],
+     "rotation": [
+      0.0,
+      -0.011112,
+      0.0,
+      0.999938
+     ],
+     "scale": [
+      2.6,
+      0.12,
+      1.12
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:cube",
+     "material": "materials/wood.mat"
+    },
+    "Collider": {
+     "shape": "Box"
+    }
+   }
+  },
+  {
+   "id": "acf4a4765ac46f49",
+   "name": "Post",
+   "parent": "83e48eab8588bf4d",
+   "components": {
+    "Transform": {
+     "position": [
+      5.25,
+      -0.8,
+      53.0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      0.22,
+      3.6,
+      0.22
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:cylinder",
+     "material": "materials/wood.mat"
+    },
+    "Collider": {
+     "shape": "Box"
+    }
+   }
+  },
+  {
+   "id": "c3e63b3d95fa72ef",
+   "name": "Post",
+   "parent": "83e48eab8588bf4d",
+   "components": {
+    "Transform": {
+     "position": [
+      7.75,
+      -0.8,
+      53.0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      0.22,
+      3.6,
+      0.22
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:cylinder",
+     "material": "materials/wood.mat"
+    },
+    "Collider": {
+     "shape": "Box"
+    }
+   }
+  },
+  {
+   "id": "2175f47b103ef079",
+   "name": "Plank",
+   "parent": "83e48eab8588bf4d",
+   "components": {
+    "Transform": {
+     "position": [
+      6.5,
+      0.62,
+      54.25
+     ],
+     "rotation": [
+      0.0,
+      0.016355,
+      0.0,
+      0.999866
+     ],
+     "scale": [
+      2.6,
+      0.12,
+      1.12
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:cube",
+     "material": "materials/wood.mat"
+    },
+    "Collider": {
+     "shape": "Box"
+    }
+   }
+  },
+  {
+   "id": "69fc360f1b6ae3ad",
+   "name": "Plank",
+   "parent": "83e48eab8588bf4d",
+   "components": {
+    "Transform": {
+     "position": [
+      6.5,
+      0.62,
+      55.5
+     ],
+     "rotation": [
+      0.0,
+      -0.010581,
+      0.0,
+      0.999944
+     ],
+     "scale": [
+      2.6,
+      0.12,
+      1.12
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:cube",
+     "material": "materials/wood.mat"
+    },
+    "Collider": {
+     "shape": "Box"
+    }
+   }
+  },
+  {
+   "id": "1e69550a0a8c9d55",
+   "name": "Post",
+   "parent": "83e48eab8588bf4d",
+   "components": {
+    "Transform": {
+     "position": [
+      5.25,
+      -0.8,
+      55.5
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      0.22,
+      3.6,
+      0.22
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:cylinder",
+     "material": "materials/wood.mat"
+    },
+    "Collider": {
+     "shape": "Box"
+    }
+   }
+  },
+  {
+   "id": "5668050b08084137",
+   "name": "Post",
+   "parent": "83e48eab8588bf4d",
+   "components": {
+    "Transform": {
+     "position": [
+      7.75,
+      -0.8,
+      55.5
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      0.22,
+      3.6,
+      0.22
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:cylinder",
+     "material": "materials/wood.mat"
+    },
+    "Collider": {
+     "shape": "Box"
+    }
+   }
+  },
+  {
+   "id": "ea59e5879cb45d99",
+   "name": "Loose things",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    }
+   }
+  },
+  {
+   "id": "89b37a4eb6ab4753",
+   "name": "Crate",
+   "parent": "ea59e5879cb45d99",
+   "components": {
+    "Transform": {
+     "position": [
+      4.2,
+      2.3016,
+      43
+     ],
+     "rotation": [
+      0.0,
+      0.687459,
+      0.0,
+      0.726223
+     ],
+     "scale": [
+      0.8,
+      0.8,
+      0.8
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:cube",
+     "material": "materials/crate.mat"
+    },
+    "Collider": {
+     "shape": "Box"
+    },
+    "RigidBody": {
+     "mass": 14
+    }
+   }
+  },
+  {
+   "id": "baf04884a36b198f",
+   "name": "Crate",
+   "parent": "ea59e5879cb45d99",
+   "components": {
+    "Transform": {
+     "position": [
+      4.9,
+      2.4069,
+      42.3
+     ],
+     "rotation": [
+      0.0,
+      0.296459,
+      0.0,
+      0.955046
+     ],
+     "scale": [
+      0.8,
+      0.8,
+      0.8
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:cube",
+     "material": "materials/crate.mat"
+    },
+    "Collider": {
+     "shape": "Box"
+    },
+    "RigidBody": {
+     "mass": 14
+    }
+   }
+  },
+  {
+   "id": "dca11eda518920db",
+   "name": "Crate",
+   "parent": "ea59e5879cb45d99",
+   "components": {
+    "Transform": {
+     "position": [
+      4.5,
+      3.1498,
+      42.7
+     ],
+     "rotation": [
+      0.0,
+      0.01694,
+      0.0,
+      0.999857
+     ],
+     "scale": [
+      0.8,
+      0.8,
+      0.8
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:cube",
+     "material": "materials/crate.mat"
+    },
+    "Collider": {
+     "shape": "Box"
+    },
+    "RigidBody": {
+     "mass": 14
+    }
+   }
+  },
+  {
+   "id": "b80bbca75ac2061f",
+   "name": "Crate",
+   "parent": "ea59e5879cb45d99",
+   "components": {
+    "Transform": {
+     "position": [
+      52,
+      3,
+      -3
+     ],
+     "rotation": [
+      0.0,
+      0.32013,
+      0.0,
+      0.947374
+     ],
+     "scale": [
+      0.8,
+      0.8,
+      0.8
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:cube",
+     "material": "materials/crate.mat"
+    },
+    "Collider": {
+     "shape": "Box"
+    },
+    "RigidBody": {
+     "mass": 14
+    }
+   }
+  },
+  {
+   "id": "91d4905a02fa3abf",
+   "name": "Crate",
+   "parent": "ea59e5879cb45d99",
+   "components": {
+    "Transform": {
+     "position": [
+      56,
+      3,
+      -9
+     ],
+     "rotation": [
+      0.0,
+      0.670565,
+      0.0,
+      0.741851
+     ],
+     "scale": [
+      0.8,
+      0.8,
+      0.8
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:cube",
+     "material": "materials/crate.mat"
+    },
+    "Collider": {
+     "shape": "Box"
+    },
+    "RigidBody": {
+     "mass": 14
+    }
+   }
+  },
+  {
+   "id": "0b0a9008ce76590b",
+   "name": "Crate",
+   "parent": "ea59e5879cb45d99",
+   "components": {
+    "Transform": {
+     "position": [
+      55,
+      3,
+      -5
+     ],
+     "rotation": [
+      0.0,
+      0.205718,
+      0.0,
+      0.978611
+     ],
+     "scale": [
+      0.8,
+      0.8,
+      0.8
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:cube",
+     "material": "materials/crate.mat"
+    },
+    "Collider": {
+     "shape": "Box"
+    },
+    "RigidBody": {
+     "mass": 14
+    }
+   }
+  },
+  {
+   "id": "f98c2942874b1e61",
+   "name": "Crate",
+   "parent": "ea59e5879cb45d99",
+   "components": {
+    "Transform": {
+     "position": [
+      12,
+      2.5,
+      54
+     ],
+     "rotation": [
+      0.0,
+      0.257697,
+      0.0,
+      0.966226
+     ],
+     "scale": [
+      0.8,
+      0.8,
+      0.8
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:cube",
+     "material": "materials/crate.mat"
+    },
+    "Collider": {
+     "shape": "Box"
+    },
+    "RigidBody": {
+     "mass": 14
+    }
+   }
+  },
+  {
+   "id": "a9980a68309c5de1",
+   "name": "Crate",
+   "parent": "ea59e5879cb45d99",
+   "components": {
+    "Transform": {
+     "position": [
+      -2,
+      2.5,
+      53
+     ],
+     "rotation": [
+      0.0,
+      0.598786,
+      0.0,
+      0.800909
+     ],
+     "scale": [
+      0.8,
+      0.8,
+      0.8
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:cube",
+     "material": "materials/crate.mat"
+    },
+    "Collider": {
+     "shape": "Box"
+    },
+    "RigidBody": {
+     "mass": 14
+    }
+   }
+  },
+  {
+   "id": "356d8a7d1d46534b",
+   "name": "Crate",
+   "parent": "ea59e5879cb45d99",
+   "components": {
+    "Transform": {
+     "position": [
+      -19,
+      2.8655,
+      23
+     ],
+     "rotation": [
+      0.0,
+      0.444266,
+      0.0,
+      0.895895
+     ],
+     "scale": [
+      0.8,
+      0.8,
+      0.8
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:cube",
+     "material": "materials/crate.mat"
+    },
+    "Collider": {
+     "shape": "Box"
+    },
+    "RigidBody": {
+     "mass": 14
+    }
+   }
+  },
+  {
+   "id": "de189574471c44e3",
+   "name": "Crate",
+   "parent": "ea59e5879cb45d99",
+   "components": {
+    "Transform": {
+     "position": [
+      5,
+      2.8284,
+      -41
+     ],
+     "rotation": [
+      0.0,
+      0.451174,
+      0.0,
+      0.892436
+     ],
+     "scale": [
+      0.8,
+      0.8,
+      0.8
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:cube",
+     "material": "materials/crate.mat"
+    },
+    "Collider": {
+     "shape": "Box"
+    },
+    "RigidBody": {
+     "mass": 14
+    }
+   }
+  },
+  {
+   "id": "127a3fbd6275ea47",
+   "name": "Crate",
+   "parent": "ea59e5879cb45d99",
+   "components": {
+    "Transform": {
+     "position": [
+      5.8,
+      2.8619,
+      -41.3
+     ],
+     "rotation": [
+      0.0,
+      0.527629,
+      0.0,
+      0.849475
+     ],
+     "scale": [
+      0.8,
+      0.8,
+      0.8
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:cube",
+     "material": "materials/crate.mat"
+    },
+    "Collider": {
+     "shape": "Box"
+    },
+    "RigidBody": {
+     "mass": 14
+    }
+   }
+  },
+  {
+   "id": "f5f0ae3fb323899f",
+   "name": "Trees",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    "Scatter": {
+     "thing": "prefabs/tree.prefab",
+     "radius": 46,
+     "clearing": 9,
+     "spacing": 6,
+     "coverage": 0.42,
+     "clumps": 0.6,
+     "layer": "Ground",
+     "maxSlope": 24
+    }
+   }
+  },
+  {
+   "id": "d7375d9f1281cd4d",
+   "name": "Pines",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    "Scatter": {
+     "thing": "prefabs/pine.prefab",
+     "radius": 50,
+     "clearing": 11,
+     "spacing": 5.6,
+     "coverage": 0.36,
+     "clumps": 0.7,
+     "layer": "Ground",
+     "maxSlope": 34,
+     "seed": 3
+    }
+   }
+  },
+  {
+   "id": "4d2cac8ac73307e1",
+   "name": "Bushes",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    "Scatter": {
+     "thing": "prefabs/bush.prefab",
+     "radius": 52,
+     "clearing": 9,
+     "spacing": 3.4,
+     "coverage": 0.3,
+     "clumps": 0.7,
+     "layer": "Ground",
+     "seed": 5
+    }
+   }
+  },
+  {
+   "id": "d133f6903c788e1b",
+   "name": "Rocks",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    "Scatter": {
+     "thing": "builtin:rock",
+     "material": "materials/rock.mat",
+     "radius": 90,
+     "clearing": 48,
+     "spacing": 5,
+     "coverage": 0.22,
+     "clumps": 0.4,
+     "minScale": 0.4,
+     "maxScale": 2.6,
+     "followGround": 1,
+     "sink": 0.15,
+     "maxSlope": 60,
+     "seed": 7,
+     "underwater": true
+    }
+   }
+  },
+  {
+   "id": "06aec979276dc34d",
+   "name": "Sea sound",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      1,
+      48
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    "AudioSource": {
+     "clip": "sounds/sea.sfx",
+     "loop": true,
+     "volume": 0.5,
+     "range": 90
+    }
+   }
+  },
+  {
+   "id": "1beb4a389fd34197",
+   "name": "Cameras",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    }
+   }
+  },
+  {
+   "id": "5258e5bb25e6f38f",
+   "name": "Title camera",
+   "parent": "1beb4a389fd34197",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      22,
+      82
+     ],
+     "rotation": [
+      -0.107832,
+      0.0,
+      0.0,
+      0.994169
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    "Camera": {
+     "fov": 50,
+     "primary": false
+    }
+   }
+  },
+  {
+   "id": "f593aa7ffcaa7293",
+   "name": "Title",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    "Sequence": {
+     "length": 64,
+     "loop": true,
+     "tracks": [
+      {
+       "kind": "camera",
+       "keys": [
+        {
+         "t": 0,
+         "id": "5258e5bb25e6f38f",
+         "name": "Title camera"
+        }
+       ]
+      },
+      {
+       "kind": "value",
+       "id": "5258e5bb25e6f38f",
+       "name": "Title camera",
+       "component": "Transform",
+       "field": "position",
+       "keys": [
+        {
+         "t": 0,
+         "v": [
+          37.39519201112783,
+          17.0,
+          68.45143982744908
+         ],
+         "ease": "linear"
+        },
+        {
+         "t": 4,
+         "v": [
+          60.7438844569112,
+          18.91341716182545,
+          48.93036379473814
+         ],
+         "ease": "linear"
+        },
+        {
+         "t": 8,
+         "v": [
+          74.84487113881366,
+          20.535533905932738,
+          21.96008342913066
+         ],
+         "ease": "linear"
+        },
+        {
+         "t": 12,
+         "v": [
+          77.55140466027811,
+          21.619397662556434,
+          -8.353420569909966
+         ],
+         "ease": "linear"
+        },
+        {
+         "t": 16,
+         "v": [
+          68.45143982744908,
+          22.0,
+          -37.39519201112783
+         ],
+         "ease": "linear"
+        },
+        {
+         "t": 20,
+         "v": [
+          48.93036379473814,
+          21.619397662556434,
+          -60.7438844569112
+         ],
+         "ease": "linear"
+        },
+        {
+         "t": 24,
+         "v": [
+          21.960083429130663,
+          20.535533905932738,
+          -74.84487113881366
+         ],
+         "ease": "linear"
+        },
+        {
+         "t": 28,
+         "v": [
+          -8.35342056990996,
+          18.91341716182545,
+          -77.55140466027811
+         ],
+         "ease": "linear"
+        },
+        {
+         "t": 32,
+         "v": [
+          -37.395192011127826,
+          17.0,
+          -68.45143982744908
+         ],
+         "ease": "linear"
+        },
+        {
+         "t": 36,
+         "v": [
+          -60.74388445691122,
+          15.086582838174552,
+          -48.93036379473813
+         ],
+         "ease": "linear"
+        },
+        {
+         "t": 40,
+         "v": [
+          -74.84487113881366,
+          13.464466094067262,
+          -21.960083429130666
+         ],
+         "ease": "linear"
+        },
+        {
+         "t": 44,
+         "v": [
+          -77.55140466027811,
+          12.380602337443568,
+          8.353420569909922
+         ],
+         "ease": "linear"
+        },
+        {
+         "t": 48,
+         "v": [
+          -68.45143982744908,
+          12.0,
+          37.39519201112782
+         ],
+         "ease": "linear"
+        },
+        {
+         "t": 52,
+         "v": [
+          -48.93036379473813,
+          12.380602337443566,
+          60.74388445691122
+         ],
+         "ease": "linear"
+        },
+        {
+         "t": 56,
+         "v": [
+          -21.96008342913067,
+          13.464466094067262,
+          74.84487113881366
+         ],
+         "ease": "linear"
+        },
+        {
+         "t": 60,
+         "v": [
+          8.353420569909918,
+          15.086582838174548,
+          77.55140466027811
+         ],
+         "ease": "linear"
+        },
+        {
+         "t": 64,
+         "v": [
+          37.39519201112782,
+          17.0,
+          68.45143982744908
+         ],
+         "ease": "linear"
+        }
+       ]
+      },
+      {
+       "kind": "value",
+       "id": "5258e5bb25e6f38f",
+       "name": "Title camera",
+       "component": "Transform",
+       "field": "rotation",
+       "keys": [
+        {
+         "t": 0,
+         "v": [
+          -0.07388013555007539,
+          0.24668368877779442,
+          0.018864695751426828,
+          0.9660916139353912
+         ],
+         "ease": "linear"
+        },
+        {
+         "t": 4,
+         "v": [
+          -0.07951000623397297,
+          0.42999533901663045,
+          0.03805036468385951,
+          0.8985178557380327
+         ],
+         "ease": "linear"
+        },
+        {
+         "t": 8,
+         "v": [
+          -0.0785609071397169,
+          0.5964647287812964,
+          0.0588222895551014,
+          0.796616563624392
+         ],
+         "ease": "linear"
+        },
+        {
+         "t": 12,
+         "v": [
+          -0.07000582888853205,
+          0.7399129290212044,
+          0.07795142861484415,
+          0.6644935034790004
+         ],
+         "ease": "linear"
+        },
+        {
+         "t": 16,
+         "v": [
+          -0.05463590266712254,
+          0.8551195452249118,
+          0.0921050089649933,
+          0.5072495922498581
+         ],
+         "ease": "linear"
+        },
+        {
+         "t": 20,
+         "v": [
+          -0.03484623220651129,
+          0.9378810656588149,
+          0.09880780031189576,
+          0.3307595280218245
+         ],
+         "ease": "linear"
+        },
+        {
+         "t": 24,
+         "v": [
+          -0.013957310345329654,
+          0.985057228604182,
+          0.09714459000399131,
+          0.1415287196844829
+         ],
+         "ease": "linear"
+        },
+        {
+         "t": 28,
+         "v": [
+          -0.004726791043021625,
+          -0.9946743487481718,
+          -0.08801891154937519,
+          0.053415995717565785
+         ],
+         "ease": "linear"
+        },
+        {
+         "t": 32,
+         "v": [
+          -0.018864695751426817,
+          -0.9660916139353912,
+          -0.07388013555007539,
+          0.24668368877779429
+         ],
+         "ease": "linear"
+        },
+        {
+         "t": 36,
+         "v": [
+          -0.0277379394190512,
+          -0.9001648075211173,
+          -0.057961172105713006,
+          0.43078350542399685
+         ],
+         "ease": "linear"
+        },
+        {
+         "t": 40,
+         "v": [
+          -0.03237828109107974,
+          -0.7993120708856929,
+          -0.0432432527427754,
+          0.5984829833355637
+         ],
+         "ease": "linear"
+        },
+        {
+         "t": 44,
+         "v": [
+          -0.035082655221887526,
+          -0.6674277201685123,
+          -0.03150667540108605,
+          0.7431801767124948
+         ],
+         "ease": "linear"
+        },
+        {
+         "t": 48,
+         "v": [
+          -0.03847672976669432,
+          -0.5096727309557748,
+          -0.022824066639864103,
+          0.8592044637736481
+         ],
+         "ease": "linear"
+        },
+        {
+         "t": 52,
+         "v": [
+          -0.04446922979055245,
+          -0.3322200692043271,
+          -0.015682821623747255,
+          0.9420224850424882
+         ],
+         "ease": "linear"
+        },
+        {
+         "t": 56,
+         "v": [
+          -0.05347249937764689,
+          -0.1420076096662032,
+          -0.007682695132313603,
+          0.9883903615488684
+         ],
+         "ease": "linear"
+        },
+        {
+         "t": 60,
+         "v": [
+          -0.06416399045244979,
+          0.05351390536825367,
+          0.003445734217981439,
+          0.9964975520176427
+         ],
+         "ease": "linear"
+        },
+        {
+         "t": 64,
+         "v": [
+          -0.07388013555007539,
+          0.24668368877779434,
+          0.01886469575142682,
+          0.9660916139353912
+         ],
+         "ease": "linear"
+        }
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "030c12fbad858ff5",
+   "name": "Sea camera",
+   "parent": "1beb4a389fd34197",
+   "components": {
+    "Transform": {
+     "position": [
+      40,
+      3,
+      84
+     ],
+     "rotation": [
+      0.026182,
+      0.220306,
+      -0.005916,
+      0.975061
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    "Camera": {
+     "fov": 50,
+     "primary": false
+    }
+   }
+  },
+  {
+   "id": "a839a082bb715259",
+   "name": "Shore camera",
+   "parent": "1beb4a389fd34197",
+   "components": {
+    "Transform": {
+     "position": [
+      8,
+      2,
+      40
+     ],
+     "rotation": [
+      -0.013072,
+      0.881336,
+      0.024425,
+      0.471677
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    "Camera": {
+     "fov": 50,
+     "primary": false,
+     "focus": 7.2,
+     "focusBlur": 0.9
+    }
+   }
+  },
+  {
+   "id": "54d47ba08c60673b",
+   "name": "Game",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    "Script": {
+     "file": "scripts/game.lua",
+     "properties": {}
+    },
+    "Sequence": {
+     "length": 10,
+     "tracks": [
+      {
+       "kind": "camera",
+       "keys": [
+        {
+         "t": 0,
+         "id": "030c12fbad858ff5",
+         "name": "Sea camera"
+        },
+        {
+         "t": 4.5,
+         "id": "a839a082bb715259",
+         "name": "Shore camera"
+        },
+        {
+         "t": 8,
+         "blend": 2
+        }
+       ]
+      },
+      {
+       "kind": "value",
+       "id": "030c12fbad858ff5",
+       "name": "Sea camera",
+       "component": "Transform",
+       "field": "position",
+       "keys": [
+        {
+         "t": 0,
+         "v": [
+          46,
+          2.2,
+          86
+         ]
+        },
+        {
+         "t": 4.6,
+         "v": [
+          24,
+          7,
+          74
+         ]
+        }
+       ]
+      },
+      {
+       "kind": "value",
+       "id": "030c12fbad858ff5",
+       "name": "Sea camera",
+       "component": "Transform",
+       "field": "rotation",
+       "keys": [
+        {
+         "t": 0,
+         "v": [
+          0.033753826609434344,
+          0.2429734674861336,
+          -0.008460090449809589,
+          0.9694085826711903
+         ]
+        },
+        {
+         "t": 4.6,
+         "v": [
+          0.012693499419491657,
+          0.1561555720501744,
+          -0.0020069487540938192,
+          0.9876488670306206
+         ]
+        }
+       ]
+      },
+      {
+       "kind": "value",
+       "id": "a839a082bb715259",
+       "name": "Shore camera",
+       "component": "Transform",
+       "field": "position",
+       "keys": [
+        {
+         "t": 4.5,
+         "v": [
+          -3.5,
+          2.3880638193297505,
+          40
+         ]
+        },
+        {
+         "t": 8.5,
+         "v": [
+          -2,
+          3.3880638193297505,
+          47.5
+         ]
+        }
+       ]
+      },
+      {
+       "kind": "value",
+       "id": "a839a082bb715259",
+       "name": "Shore camera",
+       "component": "Transform",
+       "field": "rotation",
+       "keys": [
+        {
+         "t": 4.5,
+         "v": [
+          0.019959300325099485,
+          -0.890252527931852,
+          0.03919547612251185,
+          0.4533384800488586
+         ]
+        },
+        {
+         "t": 8.5,
+         "v": [
+          -0.025668901595738213,
+          -0.41305208679539446,
+          -0.011647731955658354,
+          0.9102710648071415
+         ]
+        }
+       ]
+      },
+      {
+       "kind": "text",
+       "keys": [
+        {
+         "t": 0.6,
+         "v": "The keepers left, and the fires went out.",
+         "length": 3.4
+        },
+        {
+         "t": 4.8,
+         "v": "Nobody has come home by sea since.",
+         "length": 2.8
+        }
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "da1b83f0e0d2dc0f",
+   "name": "Tower camera",
+   "parent": "1beb4a389fd34197",
+   "components": {
+    "Transform": {
+     "position": [
+      20,
+      20.0119,
+      20
+     ],
+     "rotation": [
+      -0.028822,
+      0.321857,
+      0.009803,
+      0.946299
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    "Camera": {
+     "fov": 50,
+     "primary": false
+    }
+   }
+  },
+  {
+   "id": "17618275da73e263",
+   "name": "Finale",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    "Sequence": {
+     "length": 10.5,
+     "tracks": [
+      {
+       "kind": "camera",
+       "keys": [
+        {
+         "t": 0,
+         "id": "da1b83f0e0d2dc0f",
+         "name": "Tower camera",
+         "blend": 1.2
+        }
+       ]
+      },
+      {
+       "kind": "value",
+       "id": "da1b83f0e0d2dc0f",
+       "name": "Tower camera",
+       "component": "Transform",
+       "field": "position",
+       "keys": [
+        {
+         "t": 0.0,
+         "v": [
+          8.46963710092553,
+          14.01194072492325,
+          6.3800342236451755
+         ]
+        },
+        {
+         "t": 1.5,
+         "v": [
+          11.849448855901482,
+          15.51194072492325,
+          6.467179384743568
+         ]
+        },
+        {
+         "t": 3.0,
+         "v": [
+          15.4346714287055,
+          17.01194072492325,
+          5.752911038883179
+         ]
+        },
+        {
+         "t": 4.5,
+         "v": [
+          19.050288628714867,
+          18.51194072492325,
+          4.180692666152783
+         ]
+        },
+        {
+         "t": 6.0,
+         "v": [
+          22.50965918689903,
+          20.01194072492325,
+          1.7301515696428744
+         ]
+        },
+        {
+         "t": 7.5,
+         "v": [
+          25.621692979699965,
+          21.51194072492325,
+          -1.580854284593733
+         ]
+        },
+        {
+         "t": 9.0,
+         "v": [
+          28.198356510485052,
+          23.01194072492325,
+          -5.69554949895686
+         ]
+        },
+        {
+         "t": 10.5,
+         "v": [
+          30.06224888654293,
+          24.51194072492325,
+          -10.518981288249462
+         ]
+        }
+       ]
+      },
+      {
+       "kind": "value",
+       "id": "da1b83f0e0d2dc0f",
+       "name": "Tower camera",
+       "component": "Transform",
+       "field": "rotation",
+       "keys": [
+        {
+         "t": 0.0,
+         "v": [
+          0.10925723259955968,
+          0.29358123286642784,
+          -0.03379722257507406,
+          0.9490683139687706
+         ]
+        },
+        {
+         "t": 1.5,
+         "v": [
+          0.05637784588940556,
+          0.37023632048459487,
+          -0.022518028856358067,
+          0.9269517484008124
+         ]
+        },
+        {
+         "t": 3.0,
+         "v": [
+          0.016158009539102774,
+          0.4438759220698854,
+          -0.00800546593757041,
+          0.8959068015421391
+         ]
+        },
+        {
+         "t": 4.5,
+         "v": [
+          -0.013892587435429864,
+          0.5140685445711587,
+          0.008327628451171664,
+          0.8575961625970694
+         ]
+        },
+        {
+         "t": 6.0,
+         "v": [
+          -0.03580209598122756,
+          0.5804727150090273,
+          0.025559438778276943,
+          0.8130906174238755
+         ]
+        },
+        {
+         "t": 7.5,
+         "v": [
+          -0.05113397153683188,
+          0.642776354890595,
+          0.04306955007240332,
+          0.7631309772280188
+         ]
+        },
+        {
+         "t": 9.0,
+         "v": [
+          -0.061077804731475345,
+          0.7006790511315021,
+          0.06042192297770847,
+          0.7082849428713824
+         ]
+        },
+        {
+         "t": 10.5,
+         "v": [
+          -0.06654501211038012,
+          0.75389038817448,
+          0.07729574861409894,
+          0.6490349845944727
+         ]
+        }
+       ]
+      },
+      {
+       "kind": "value",
+       "id": "e600ded02abd8931",
+       "name": "Great flame",
+       "component": "ParticleEmitter",
+       "field": "emitting",
+       "keys": [
+        {
+         "t": 0,
+         "v": false
+        },
+        {
+         "t": 2,
+         "v": true
+        }
+       ]
+      },
+      {
+       "kind": "value",
+       "id": "e600ded02abd8931",
+       "name": "Great flame",
+       "component": "Light",
+       "field": "intensity",
+       "keys": [
+        {
+         "t": 0,
+         "v": 0.0
+        },
+        {
+         "t": 2,
+         "v": 0.0
+        },
+        {
+         "t": 2.6,
+         "v": 1500.0
+        },
+        {
+         "t": 4,
+         "v": 900.0
+        }
+       ]
+      },
+      {
+       "kind": "sound",
+       "keys": [
+        {
+         "t": 2,
+         "v": "sounds/ignite.sfx",
+         "volume": 1
+        }
+       ]
+      },
+      {
+       "kind": "text",
+       "keys": [
+        {
+         "t": 3.2,
+         "v": "Far out, a sail turns towards the light.",
+         "length": 5
+        }
+       ]
+      }
+     ]
+    }
+   }
+  }
+ ]
+}

@@ -50,7 +50,8 @@
     },
     "MeshRenderer": {
      "mesh": "builtin:crown",
-     "material": "materials/leaves.mat"
+     "material": "materials/leaves.mat",
+     "clearView": 2.6
     }
    }
   }

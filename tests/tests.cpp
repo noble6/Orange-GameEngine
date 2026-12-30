@@ -867,6 +867,86 @@ void testScatter() {
     }
 }
 
+// Plays the island template from the title to the end, through the same actions as a person.
+void testIslandGame() {
+    const TempFolder folder("island");
+    fs::copy(fs::path(ORANGE_PROJECTS) / "templates" / "island", folder.path, fs::copy_options::recursive | fs::copy_options::overwrite_existing);
+    folder.write("scripts/bot.lua", R"(
+local Bot = {}
+local held, tapped = {}, {}
+function Bot:start()
+  self.game, self.hero = Scene.find("Game"):script(), Scene.find("Player")
+  self.log, self.stuck, self.last, self.falls = "", 0, self.hero.position, 0
+  self.forward = 0
+  Input.action = function(name) return held[name] or false, held[name] and 1 or 0 end
+  Input.action_pressed = function(name) local t = tapped[name] tapped[name] = nil return t or false end
+  Input.axis = function(name) return name == "vertical" and self.forward or 0 end
+  Input.mouse = function() return 0, 0 end
+end
+function Bot:next()
+  local best, far = nil, 1e9
+  for _, b in ipairs(self.game.beacons) do
+    local d = (b.world_position - self.hero.position):length()
+    if b.name == "Islet" then d = d + 1000 end  -- The swim comes last.
+    if not b:script().lit and d < far then best, far = b, d end
+  end
+  return best
+end
+function Bot:update()
+  self.n = (self.n or 0) + 1
+  self.forward = 0
+  if self.game.state == "title" and self.n == 30 then self.game:begin() end
+  if self.game.state == "opening" and self.n > 200 then tapped.jump = true end
+  if self.game.state ~= "play" or Ragdoll.active(self.hero) then return end
+  local hero, h = self.hero, self.hero:script()
+  -- Guards in the way get a shove.
+  for _, g in ipairs(Scene.find("Guards"):children()) do
+    local to = g.position - hero.position
+    if to:length() < 2.4 and not Ragdoll.active(g) then
+      h.facing = math.deg(math.atan(-to.x, -to.z))
+      if h.rest == 0 then tapped.push = true self.pushed = (self.pushed or 0) + 1 end
+    end
+  end
+  local goal = self:next()
+  if not goal then return end
+  local to = goal.world_position - hero.position
+  if to:length() < 2.1 then tapped.use = true return end
+  if self.n % 20 == 0 or not self.way then
+    local path, whole = Nav.path(hero.position, goal.world_position)
+    self.way = path and #path > 1 and (path[2] - hero.position):length() > 0.7 and path[2] or path and path[3] or goal.world_position
+    if hero.submerged > 0.3 or (not whole and path and (path[#path] - hero.position):length() < 3) then self.way = goal.world_position end
+  end
+  local d = self.way - hero.position
+  h.yaw = math.deg(math.atan(-d.x, -d.z))
+  self.forward = 1
+  held.run = true
+  self.swam = self.swam or h.swimming
+  self.stuck = (hero.position - self.last):length() < 0.02 and self.stuck + 1 or 0
+  self.last = hero.position
+  if self.stuck > 20 then tapped.jump = true self.stuck = 0 end
+end
+return Bot
+)");
+    Json scene;
+    std::ifstream(folder.path / "scenes" / "main.scene") >> scene;
+    scene["entities"].push_back({{"id", "00000000000b0700"}, {"name", "Bot"}, {"components", {{"Script", {{"file", "scripts/bot.lua"}}}}}});
+    World w;
+    w.assets.setRoot(folder.path);
+    w.saves.open((folder.path / "save.json").string());
+    CHECK(w.scene.load(unpackPrefabs(scene, [&](const std::string& file) { return w.prefabEntities(file); })));
+    w.startPlay();
+    const auto ask = [&](const char* what) { return w.scripts.evaluate(what); };
+    int ticks = 0;
+    for (; ticks < 60 * 60 * 6 && ask("Scene.find('Game'):script().state") != "done"; ++ticks) {
+        w.tick();
+    }
+    std::printf("  %d seconds, %s of 5 beacons, knocked down %s times, %s shoves\n", ticks / 60, ask("Scene.find('Game'):script().lit").c_str(), ask("Scene.find('Game'):script().falls").c_str(), ask("Scene.find('Bot'):script().pushed").c_str());
+    CHECK(ask("Scene.find('Game'):script().state") == "done" && ask("Scene.find('Bot'):script().swam") == "true");
+    CHECK(w.scripts.errors() == 0);
+    CHECK(ask("Save.get('best') == Scene.find('Game'):script().time") == "true");
+    CHECK(w.scene.get<Light>(w.scene.find("Great flame"))->intensity > 100);
+}
+
 // Going limp in the middle of a run, coming to rest, and getting up again.
 void testRagdoll() {
     const auto fall = [](bool print) {
@@ -1496,7 +1576,7 @@ void testNavigation() {
     }
 }
 
-const std::pair<const char*, void (*)()> kTests[] = {{"scene", testScene}, {"prefabs", testPrefabs}, {"serialization", testSerialization}, {"physics", testPhysics}, {"characters", testCharacters}, {"mesh_colliders", testMeshColliders}, {"animation", testAnimation}, {"animation_graph", testAnimationGraph}, {"terrain", testTerrain}, {"scatter", testScatter}, {"decals", testDecals}, {"water", testWater}, {"sequence", testSequence}, {"ragdoll", testRagdoll}, {"navigation", testNavigation}, {"joints", testJoints}, {"scripts", testScripts}, {"script_kit", testScriptKit}, {"assets", testAssets}, {"textures", testTextures},
+const std::pair<const char*, void (*)()> kTests[] = {{"scene", testScene}, {"prefabs", testPrefabs}, {"serialization", testSerialization}, {"physics", testPhysics}, {"characters", testCharacters}, {"mesh_colliders", testMeshColliders}, {"animation", testAnimation}, {"animation_graph", testAnimationGraph}, {"terrain", testTerrain}, {"scatter", testScatter}, {"decals", testDecals}, {"water", testWater}, {"sequence", testSequence}, {"ragdoll", testRagdoll}, {"island_game", testIslandGame}, {"navigation", testNavigation}, {"joints", testJoints}, {"scripts", testScripts}, {"script_kit", testScriptKit}, {"assets", testAssets}, {"textures", testTextures},
                                                      {"render_graph", testRenderGraph}, {"audit", testAudit}, {"determinism", testDeterminism}, {"frame_rate", testFrameRate}};
 
 }  // namespace

@@ -1,0 +1,188 @@
+{
+ "version": 1,
+ "entities": [
+  {
+   "id": "1e51a921e8e6a305",
+   "name": "Beacon",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    "Script": {
+     "file": "scripts/beacon.lua",
+     "properties": {}
+    }
+   }
+  },
+  {
+   "id": "b3fb08f34b48c38b",
+   "name": "Foot",
+   "parent": "1e51a921e8e6a305",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      0.15,
+      0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1.5,
+      0.3,
+      1.5
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:cube",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Box"
+    }
+   }
+  },
+  {
+   "id": "73374ae0759d7579",
+   "name": "Stem",
+   "parent": "1e51a921e8e6a305",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      0.65,
+      0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      0.6,
+      0.8,
+      0.6
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:cylinder",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Box"
+    }
+   }
+  },
+  {
+   "id": "52797fda22e86787",
+   "name": "Bowl",
+   "parent": "1e51a921e8e6a305",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      1.12,
+      0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1.15,
+      0.24,
+      1.15
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:cylinder",
+     "material": "materials/iron.mat"
+    },
+    "Collider": {
+     "shape": "Box"
+    }
+   }
+  },
+  {
+   "id": "1b5f16affebc4cbd",
+   "name": "Flame",
+   "parent": "1e51a921e8e6a305",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      1.3,
+      0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    "ParticleEmitter": {
+     "emitting": false,
+     "rate": 90,
+     "lifetime": 0.8,
+     "speed": 1.6,
+     "spread": 16,
+     "radius": 0.28,
+     "gravity": 1.5,
+     "sizeStart": 0.42,
+     "sizeEnd": 0.06,
+     "colorStart": [
+      1,
+      0.55,
+      0.14,
+      0.9
+     ],
+     "colorEnd": [
+      0.9,
+      0.12,
+      0.02,
+      0
+     ],
+     "glow": 7
+    },
+    "Light": {
+     "type": "Point",
+     "color": [
+      1,
+      0.5,
+      0.16
+     ],
+     "intensity": 0,
+     "range": 16
+    }
+   }
+  }
+ ]
+}

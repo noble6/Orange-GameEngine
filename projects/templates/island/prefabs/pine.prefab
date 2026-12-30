@@ -1,0 +1,98 @@
+{
+ "version": 1,
+ "entities": [
+  {
+   "id": "97323b35156199d1",
+   "name": "Pine",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    "Collider": {
+     "shape": "Capsule",
+     "radius": 0.3,
+     "height": 3,
+     "offset": [
+      0,
+      1.5,
+      0
+     ]
+    }
+   }
+  },
+  {
+   "id": "f7ae94662c20b8f7",
+   "name": "Trunk",
+   "parent": "97323b35156199d1",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      0.7,
+      5,
+      0.7
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:trunk",
+     "material": "materials/bark.mat"
+    }
+   }
+  },
+  {
+   "id": "adb3f6a0af0e4601",
+   "name": "Needles",
+   "parent": "97323b35156199d1",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      0.4,
+      0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      8.5,
+      8.5,
+      8.5
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:pine",
+     "material": "materials/needles.mat",
+     "clearView": 2.6
+    }
+   }
+  }
+ ]
+}

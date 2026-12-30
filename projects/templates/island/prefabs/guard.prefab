@@ -1,0 +1,188 @@
+{
+ "version": 1,
+ "entities": [
+  {
+   "id": "822a87dc52e17fd9",
+   "name": "Guard",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    "CharacterController": {
+     "radius": 0.32,
+     "height": 1.8
+    },
+    "NavAgent": {
+     "speed": 1.5,
+     "radius": 0.4,
+     "acceleration": 12
+    },
+    "Script": {
+     "file": "scripts/guard.lua",
+     "properties": {}
+    }
+   }
+  },
+  {
+   "id": "cc73abe99eba409f",
+   "name": "Body",
+   "parent": "822a87dc52e17fd9",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    "Animator": {
+     "rig": "models/character.glb",
+     "clip": "Idle",
+     "graph": "models/character.anim"
+    }
+   }
+  },
+  {
+   "id": "43d283ef022bbed9",
+   "name": "Body 1",
+   "parent": "cc73abe99eba409f",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "models/character.glb#mesh0.0",
+     "material": "models/character.glb#material0"
+    }
+   }
+  },
+  {
+   "id": "27a004fdfb9c9161",
+   "name": "Body 2",
+   "parent": "cc73abe99eba409f",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "models/character.glb#mesh0.1",
+     "material": "materials/guard_shell.mat"
+    }
+   }
+  },
+  {
+   "id": "c1b49f1bd278fadd",
+   "name": "Body 3",
+   "parent": "cc73abe99eba409f",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "models/character.glb#mesh0.2",
+     "material": "materials/iron.mat"
+    }
+   }
+  },
+  {
+   "id": "330344efffbfc2cb",
+   "name": "Body 4",
+   "parent": "cc73abe99eba409f",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "models/character.glb#mesh0.3",
+     "material": "materials/guard_visor.mat"
+    }
+   }
+  }
+ ]
+}

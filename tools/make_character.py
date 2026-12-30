@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Builds the animated character used by the templates: a skinned mesh, a skeleton and seven clips.
+"""Builds the animated character used by the templates: a skinned mesh, a skeleton and nine clips.
 
 Everything is computed here, so the model carries no third party license.
     python3 tools/make_character.py OUTPUT.glb
@@ -242,10 +242,39 @@ def wave(t):
     return pose, 0
 
 
+def push(t):
+    """Both hands thrust forward, one foot in front."""
+    k = min(1, 4.5 * t) if t < 0.5 else 1 - (t - 0.5) * 2
+    k = k * k * (3 - 2 * k)
+    pose = {"Hips": (-9 * k, 0, 0), "Spine": (-7 * k, 0, 0), "Chest": (-5 * k, 0, 0), "Head": (10 * k, 0, 0)}
+    for side, x in (("L", -1), ("R", 1)):
+        pose[f"UpperArm.{side}"] = (92 * k, 0, x * (7 - 2 * k))
+        pose[f"LowerArm.{side}"] = (18 + 70 * math.sin(min(1, 3 * t) * math.pi) * (t < 0.34), 0, 0)
+        pose[f"Hand.{side}"] = (55 * k, 0, 0)
+        pose[f"UpperLeg.{side}"] = ((34 if x < 0 else -22) * k, 0, x * 4)
+        pose[f"LowerLeg.{side}"] = ((-30 if x < 0 else -8) * k, 0, 0)
+    return pose, -0.06 * k
+
+
+def swim(t):
+    """Breast stroke: glide, sweep, and a kick to follow."""
+    p = t * TAU
+    pull = 0.5 - 0.5 * math.cos(p)
+    kick = bump(p - 0.8 * math.pi)
+    pose = {"Hips": (-68 + 5 * math.sin(p), 0, 0), "Spine": (4, 0, 0), "Chest": (8 + 5 * pull, 0, 0), "Neck": (18, 0, 0), "Head": (26 + 6 * pull, 0, 0)}
+    for side, x in (("L", -1), ("R", 1)):
+        pose[f"UpperArm.{side}"] = (150 - 70 * pull, 0, x * (12 + 58 * math.sin(p / 2) ** 2))
+        pose[f"LowerArm.{side}"] = (8 + 62 * bump(p - math.pi), 0, 0)
+        pose[f"UpperLeg.{side}"] = (-6 + 48 * kick, 0, x * (6 + 20 * kick))
+        pose[f"LowerLeg.{side}"] = (-12 - 74 * kick, 0, 0)
+        pose[f"Foot.{side}"] = (-38 + 30 * kick, 0, 0)
+    return pose, 0
+
+
 # name, seconds, keys, loops, pose function
 CLIPS = [("Idle", 3.2, 24, True, idle), ("Walk", 1.0, 30, True, gait(25, 3, 44, 6, 22, 20, -3, 7, 0)), ("Run", 0.64, 24, True, gait(43, 11, 82, 16, 46, 84, -13, 10, 0.07)),
          ("Jump", 0.5, 14, False, jump), ("Fall", 0.9, 14, True, fall),
-         ("Land", 0.42, 14, False, land), ("Wave", 2.0, 40, False, wave)]
+         ("Land", 0.42, 14, False, land), ("Wave", 2.0, 40, False, wave), ("Push", 0.55, 20, False, push), ("Swim", 1.5, 36, True, swim)]
 
 # In the order build() first uses them, so primitive and material numbers match.
 MATERIALS = {"suit": ([0.09, 0.1, 0.13, 1], 0.1, 0.72, None), "shell": ([0.86, 0.87, 0.9, 1], 0.05, 0.38, None), "accent": ([1.0, 0.36, 0.04, 1], 0.1, 0.42, None),

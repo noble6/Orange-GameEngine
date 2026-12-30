@@ -1,0 +1,22 @@
+{
+ "baseColor": [
+  0.4,
+  0.47,
+  0.3,
+  1
+ ],
+ "roughness": 0.95,
+ "uvScale": 0.25,
+ "normalStrength": 0.5,
+ "grassHeight": 0.3,
+ "grassDensity": 0.7,
+ "grassWidth": 0.014,
+ "grassColor": [
+  0.45,
+  0.52,
+  0.24
+ ],
+ "albedoMap": "builtin:noise",
+ "normalMap": "builtin:bumps",
+ "worldUv": true
+}

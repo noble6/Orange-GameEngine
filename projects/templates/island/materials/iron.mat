@@ -1,0 +1,11 @@
+{
+ "baseColor": [
+  0.2,
+  0.19,
+  0.19,
+  1
+ ],
+ "metallic": 0.8,
+ "roughness": 0.5,
+ "albedoMap": "builtin:noise"
+}
