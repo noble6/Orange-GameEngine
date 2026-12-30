@@ -29,6 +29,8 @@ int failures = 0;
         }                                                                         \
     } while (false)
 
+Vec3 translationOf(const Mat4& m) { return Vec3{m.m[3][0], m.m[3][1], m.m[3][2]}; }
+
 struct TempFolder {
     fs::path path;
     explicit TempFolder(const char* name) : path(fs::temp_directory_path() / (std::string("orange_test_") + name + "_" + std::to_string(std::random_device{}()))) { fs::create_directories(path); }
@@ -252,6 +254,188 @@ std::vector<Vec3> runArena(unsigned seed, int ticks, int& errors) {
     return out;
 }
 
+std::string gridObj(int cells, float size, float (*height)(float, float)) {
+    std::string text;
+    char line[128];
+    for (int z = 0; z <= cells; ++z) {
+        for (int x = 0; x <= cells; ++x) {
+            const float px = (static_cast<float>(x) / static_cast<float>(cells) - 0.5f) * size;
+            const float pz = (static_cast<float>(z) / static_cast<float>(cells) - 0.5f) * size;
+            std::snprintf(line, sizeof(line), "v %g %g %g\n", static_cast<double>(px), static_cast<double>(height(px, pz)), static_cast<double>(pz));
+            text += line;
+        }
+    }
+    for (int z = 0; z < cells; ++z) {
+        for (int x = 0; x < cells; ++x) {
+            const int a = z * (cells + 1) + x + 1;
+            const int b = a + cells + 1;
+            std::snprintf(line, sizeof(line), "f %d %d %d\nf %d %d %d\n", a, b, b + 1, a, b + 1, a + 1);
+            text += line;
+        }
+    }
+    return text;
+}
+
+Entity meshBody(World& w, const char* file, const Vec3& scale) {
+    const Entity e = w.scene.loadSubtree(w.assets.importModel(file));
+    const Entity m = w.scene.pool<MeshRenderer>().entities().back();
+    w.scene.transform(e).scale = scale;
+    w.scene.add<Collider>(m).shape = Collider::Mesh;
+    w.scene.markDirty(e);
+    return m;
+}
+
+void testMeshColliders() {
+    const TempFolder folder("mesh");
+    folder.write("flat.obj", gridObj(40, 40, [](float, float) { return 0.0f; }));
+    folder.write("hills.obj", gridObj(60, 60, [](float x, float z) { return 1.5f * std::sin(x * 0.4f) * std::cos(z * 0.35f); }));
+    for (const float mirror : {1.0f, -1.0f}) {
+        World w;
+        w.assets.setRoot(folder.path);
+        const Entity ground = meshBody(w, "flat.obj", Vec3{mirror, 1, 1});
+        // Everything rests at its own height and falls asleep.
+        std::vector<std::pair<Entity, float>> resting;
+        for (int i = 0; i < 9; ++i) {
+            const float x = -8 + static_cast<float>(i) * 1.7f;
+            const Entity e = box(w.scene, Vec3{x, 2, 0.13f}, Vec3{1, 1, 1}, true);
+            Collider& c = *w.scene.get<Collider>(e);
+            c.shape = i % 3;
+            c.height = 1.6f;
+            c.radius = 0.4f;
+            resting.emplace_back(e, i % 3 == 0 ? 0.5f : (i % 3 == 1 ? 0.4f : 0.8f));
+        }
+        // Without friction nothing on a flat floor may slow a slider down or make it hop.
+        std::vector<Entity> sliders;
+        for (int i = 0; i < 3; ++i) {
+            const Entity e = box(w.scene, Vec3{-15, i == 2 ? 0.8f : 0.5f, 5 + static_cast<float>(i) * 2.07f}, Vec3{1, 1, 1}, true);
+            w.scene.get<Collider>(e)->shape = i;
+            w.scene.get<Collider>(e)->height = 1.6f;
+            RigidBody& rb = *w.scene.get<RigidBody>(e);
+            rb.friction = 0;
+            rb.linearDamping = 0;
+            rb.lockRotation = true;
+            rb.initialVelocity = Vec3{6, 0, 1};
+            sliders.push_back(e);
+        }
+        w.startPlay();
+        float hop = 0;
+        for (int i = 0; i < 240; ++i) {
+            w.tick();
+            for (int k = 0; k < 3; ++k) hop = std::max(hop, w.scene.transform(sliders[static_cast<std::size_t>(k)]).position.y - (k == 2 ? 0.8f : 0.5f));
+        }
+        CHECK(hop < 0.01f);
+        for (const Entity e : sliders) {
+            const Vec3 v = w.physics.velocity(e);
+            CHECK(near(v.x, 6, 0.05f) && near(v.z, 1, 0.05f));
+        }
+        for (int i = 0; i < 400; ++i) w.tick();
+        for (const auto& [e, height] : resting) {
+            const float y = w.scene.transform(e).position.y;
+            const bool capsule = w.scene.get<Collider>(e)->shape == Collider::Capsule;  // May fall over.
+            CHECK(capsule ? y > 0.38f && y < 0.82f : near(y, height, 0.02f));
+        }
+        RayHit hit;
+        CHECK(w.physics.raycast(Vec3{17, 5, 17}, Vec3{0, -1, 0}, 100, hit) && hit.entity == ground && near(hit.distance, 5) && near(hit.normal.y, 1));
+        CHECK(!w.physics.raycast(Vec3{17, 5, 17}, Vec3{0, 1, 0}, 100, hit));
+    }
+    // Rough ground: bodies and characters stay on top of it, also when they move fast.
+    World w;
+    w.assets.setRoot(folder.path);
+    const Entity ground = meshBody(w, "hills.obj", Vec3{1, 1, 1});
+    std::vector<Entity> bodies;
+    for (int i = 0; i < 60; ++i) {
+        const Entity e = box(w.scene, Vec3{static_cast<float>(i % 10) * 3 - 13, 5, static_cast<float>(i / 10) * 3 - 8}, Vec3{0.7f, 0.7f, 0.7f}, true);
+        w.scene.get<Collider>(e)->shape = i % 3;
+        w.scene.get<RigidBody>(e)->initialVelocity = Vec3{0, i < 30 ? 0.0f : -50.0f, 0};
+        bodies.push_back(e);
+    }
+    const Entity walker = w.scene.create("Walker");
+    w.scene.transform(walker).position = Vec3{-20, 3, 0.4f};
+    w.scene.add<CharacterController>(walker);
+    w.scene.markDirty(walker);
+    w.startPlay();
+    const auto above = [&](Entity e) {
+        const Vec3 p = w.scene.transform(e).position;
+        return p.y - 1.5f * std::sin(p.x * 0.4f) * std::cos(p.z * 0.35f);
+    };
+    int grounded = 0;
+    float lowest = 1;
+    for (int i = 0; i < 600; ++i) {
+        w.tick();
+        CharacterController& cc = *w.scene.get<CharacterController>(walker);
+        cc.velocity.x = 4;
+        cc.velocity.z = 0;
+        w.physics.moveCharacter(w.scene, walker, World::kTick);
+        grounded += cc.grounded;
+        for (const Entity e : bodies) {  // Balls may roll over the border, but nothing may sink in before that.
+            const Vec3 p = w.scene.transform(e).position;
+            if (std::fabs(p.x) < 29 && std::fabs(p.z) < 29) lowest = std::min(lowest, above(e));
+        }
+    }
+    CHECK(lowest > 0.1f);
+    CHECK(w.scene.transform(walker).position.x > 15 && std::fabs(above(walker)) < 0.3f && grounded > 520);
+    RayHit hit;
+    CHECK(w.physics.raycast(Vec3{25, 30, 25}, Vec3{0, -1, 0}, 100, hit, walker) && hit.entity == ground && std::fabs(above(ground)) < 0.01f);
+}
+
+// A two bone arm: the lower half of a strip follows a joint that turns 90 degrees in one second.
+void testAnimation() {
+    const TempFolder folder("anim");
+    std::vector<float> data;
+    const auto put = [&](std::initializer_list<float> v) { data.insert(data.end(), v); };
+    put({0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 1, 0, 0, 2, 0, 1, 2, 0});                                     // 0: positions, 72 bytes
+    put({1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0});                   // 72: weights, 96
+    put({1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, -1, 0, 1});  // 168: inverse binds, 128
+    put({0, 1});                                                                                     // 296: times, 8
+    put({0, 0, 0, 1, 0, 0, 0.70710678f, 0.70710678f});                                               // 304: rotations, 32
+    std::string bin(reinterpret_cast<const char*>(data.data()), data.size() * sizeof(float));        // 336 so far
+    for (int i = 0; i < 6; ++i) bin += std::string("\0\1\0\0", 4);                                  // 336: joints, 24
+    const std::uint16_t triangles[] = {0, 1, 2, 2, 1, 3, 2, 3, 4, 4, 3, 5};
+    bin.append(reinterpret_cast<const char*>(triangles), sizeof(triangles));                         // 360: indices, 24
+    folder.write("arm.bin", bin);
+    folder.write("arm.gltf", R"({"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0,1]}],
+        "nodes":[{"name":"Strip","mesh":0,"skin":0},{"name":"Shoulder","children":[2]},{"name":"Elbow","translation":[0,1,0],"children":[3]},{"name":"Hand","translation":[0,1,0]}],
+        "meshes":[{"primitives":[{"attributes":{"POSITION":0,"JOINTS_0":4,"WEIGHTS_0":1},"indices":5}]}],
+        "skins":[{"joints":[1,2],"inverseBindMatrices":2}],
+        "animations":[{"name":"Bend","samplers":[{"input":3,"output":6}],"channels":[{"sampler":0,"target":{"node":2,"path":"rotation"}}]}],
+        "buffers":[{"uri":"arm.bin","byteLength":384}],
+        "bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":72},{"buffer":0,"byteOffset":72,"byteLength":96},{"buffer":0,"byteOffset":168,"byteLength":128},{"buffer":0,"byteOffset":296,"byteLength":8},{"buffer":0,"byteOffset":336,"byteLength":24},{"buffer":0,"byteOffset":360,"byteLength":24},{"buffer":0,"byteOffset":304,"byteLength":32}],
+        "accessors":[{"bufferView":0,"componentType":5126,"count":6,"type":"VEC3","min":[0,0,0],"max":[1,2,0]},{"bufferView":1,"componentType":5126,"count":6,"type":"VEC4"},{"bufferView":2,"componentType":5126,"count":2,"type":"MAT4"},{"bufferView":3,"componentType":5126,"count":2,"type":"SCALAR","min":[0],"max":[1]},{"bufferView":4,"componentType":5121,"count":6,"type":"VEC4"},{"bufferView":5,"componentType":5123,"count":12,"type":"SCALAR"},{"bufferView":6,"componentType":5126,"count":2,"type":"VEC4"}]})");
+    World w;
+    w.assets.setRoot(folder.path);
+    const Entity e = w.scene.loadSubtree(w.assets.importModel("arm.gltf"));
+    CHECK(w.scene.valid(e));
+    const Rig* rig = w.assets.rig("arm.gltf");
+    CHECK(rig != nullptr && rig->nodes.size() == 4 && rig->joints.size() == 2 && rig->clips.size() == 1);
+    Animator* a = w.scene.get<Animator>(e);
+    CHECK(a != nullptr && a->clip == "Bend");
+    if (rig == nullptr || a == nullptr) return;
+    CHECK(w.scene.pool<MeshRenderer>().size() == 1 && w.scene.entityCount() == 2);  // Bones are not entities.
+    const MeshAsset& mesh = w.assets.meshes()[static_cast<std::size_t>(w.assets.mesh(w.scene.pool<MeshRenderer>().data()[0].mesh))];
+    CHECK(mesh.skin.size() == mesh.vertices.size());
+    for (std::size_t i = 0; i < mesh.skin.size(); ++i) {
+        const SkinVertex& s = mesh.skin[i];
+        CHECK(s.weights[0] + s.weights[1] + s.weights[2] + s.weights[3] == 255);
+        CHECK((s.weights[1] == 255) == (mesh.vertices[i].position.y > 1.5f));  // Weights followed their vertex.
+    }
+    CHECK(length(mesh.center) + mesh.radius >= 2.2f);  // Bounds hold for the bent pose too.
+    const Entity prop = w.scene.create("Prop", e);
+    w.scene.add<BoneAttachment>(prop).bone = "Hand";
+    a = w.scene.get<Animator>(e);
+    a->loop = false;
+    w.startPlay();
+    for (int i = 0; i < 30; ++i) w.tick();
+    const float half = radians(45);
+    const auto hand = [&] { return translationOf(w.scene.transform(prop).world); };
+    CHECK(near(hand().x, -std::sin(half), 0.02f) && near(hand().y, 1 + std::cos(half), 0.02f));
+    for (int i = 0; i < 60; ++i) w.tick();
+    CHECK(near(hand().x, -1, 0.01f) && near(hand().y, 1, 0.01f) && w.scene.get<Animator>(e)->finished);
+    w.animation.buildPalettes(w.scene, w.assets, Vec3{}, 0);
+    CHECK(w.animation.palettes().size() == 2 && w.animation.paletteFor(w.scene, w.scene.pool<MeshRenderer>().entities()[0]) == 1);
+    const PaletteMatrix& m = w.animation.palettes()[1];  // Moves the tip of the strip to where the hand is.
+    CHECK(near(m.rows[1] * 2 + m.rows[3], -1, 0.01f) && near(m.rows[5] * 2 + m.rows[7], 1, 0.01f));
+}
+
 void testDeterminism() {
     int errors = 0;
     const std::vector<Vec3> a = runArena(7, 1800, errors);
@@ -279,7 +463,7 @@ void testFrameRate() {
     CHECK(a.first == b.first && std::memcmp(&a.second, &b.second, sizeof(Vec3)) == 0);
 }
 
-const std::pair<const char*, void (*)()> kTests[] = {{"scene", testScene}, {"serialization", testSerialization}, {"physics", testPhysics}, {"characters", testCharacters}, {"scripts", testScripts}, {"assets", testAssets}, {"textures", testTextures},
+const std::pair<const char*, void (*)()> kTests[] = {{"scene", testScene}, {"serialization", testSerialization}, {"physics", testPhysics}, {"characters", testCharacters}, {"mesh_colliders", testMeshColliders}, {"animation", testAnimation}, {"scripts", testScripts}, {"assets", testAssets}, {"textures", testTextures},
                                                      {"render_graph", testRenderGraph}, {"determinism", testDeterminism}, {"frame_rate", testFrameRate}};
 
 }  // namespace

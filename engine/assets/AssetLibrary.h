@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "engine/anim/Animation.h"
+#include "engine/physics/CollisionMesh.h"
 #include "engine/scene/Reflect.h"
 
 namespace orange {
@@ -112,6 +113,7 @@ public:
     int mesh(const std::string& name);
     int texture(const std::string& name, bool srgb);
     int material(const std::string& name);
+    const CollisionMesh* collision(const std::string& mesh);  // Built on first use. Null if the mesh is missing.
     const Rig* rig(const std::string& name);  // By model file. Null if it has no skeleton or clips.
 
     const std::vector<MeshAsset>& meshes() const { return meshes_; }
@@ -155,6 +157,7 @@ private:
     std::unordered_map<std::string, int> materialIds_;
     std::unordered_map<std::string, Json> models_;
     std::unordered_map<std::string, std::unique_ptr<Rig>> rigs_;
+    std::unordered_map<int, std::unique_ptr<CollisionMesh>> collision_;
 };
 
 }  // namespace orange

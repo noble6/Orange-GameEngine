@@ -447,6 +447,46 @@ int entityRestartParticles(lua_State* L) {
     return 0;
 }
 
+// e:play("Run", 0.2) cross fades to a clip. Asking for the clip that already plays changes nothing.
+int entityPlay(lua_State* L) {
+    World& world = worldOf(L);
+    Animator* a = world.scene.get<Animator>(toEntity(L, 1));
+    if (a == nullptr) return luaL_error(L, "play() needs an Animator");
+    const char* clip = luaL_checkstring(L, 2);
+    const Rig* rig = world.assets.rig(a->rig);
+    if (rig == nullptr || rig->findClip(clip) < 0) return luaL_error(L, "'%s' has no clip '%s'", a->rig.c_str(), clip);
+    if (a->clip == clip && a->finished) {  // A one shot clip starts over.
+        a->time = 0;
+        a->finished = false;
+    }
+    a->clip = clip;
+    a->playing = true;
+    if (!lua_isnoneornil(L, 3)) a->fade = std::max(0.0f, static_cast<float>(luaL_checknumber(L, 3)));
+    return 0;
+}
+
+int entityAnimationDone(lua_State* L) {
+    const Animator* a = worldOf(L).scene.get<Animator>(toEntity(L, 1));
+    lua_pushboolean(L, a != nullptr && a->finished);
+    return 1;
+}
+
+int entityBone(lua_State* L) {
+    World& world = worldOf(L);
+    Mat4 m;
+    if (!world.animation.boneTransform(world.scene, world.assets, toEntity(L, 1), luaL_checkstring(L, 2), m)) {
+        lua_pushnil(L);
+        return 1;
+    }
+    Vec3 p;
+    Quat q;
+    Vec3 s;
+    decomposeTransform(m, p, q, s);
+    pushVec3(L, p);
+    pushVec3(L, toEuler(q));
+    return 2;
+}
+
 int entityToString(lua_State* L) {
     const Entity e = rawEntity(L, 1);
     Scene& scene = worldOf(L).scene;
@@ -791,6 +831,9 @@ void ScriptEngine::start(unsigned seed) {
                                {"spin", entitySpin},
                                {"look_at", entityLookAt},
                                {"restart_particles", entityRestartParticles},
+                               {"play", entityPlay},
+                               {"animation_done", entityAnimationDone},
+                               {"bone", entityBone},
                                {nullptr, nullptr}};
     luaL_setfuncs(L, entity, 0);
     lua_pushboolean(L, 0);

@@ -4,6 +4,8 @@
 #include <limits>
 #include <numeric>
 
+#include "engine/assets/AssetLibrary.h"
+
 namespace orange {
 namespace {
 
@@ -107,6 +109,20 @@ const PhysicsWorld::Body* PhysicsWorld::bodyOf(Entity e) const {
 
 void PhysicsWorld::updateBounds(Body& b, float margin) {
     Vec3 extent;
+    if (b.mesh != nullptr) {
+        const Vec3 p = b.mesh->boundsMin() * b.meshScale;
+        const Vec3 q = b.mesh->boundsMax() * b.meshScale;
+        const Vec3 half = maxVec(p, q) * 0.5f - minVec(p, q) * 0.5f;
+        const Vec3 x = rotate(b.rotation, Vec3{half.x, 0, 0});
+        const Vec3 y = rotate(b.rotation, Vec3{0, half.y, 0});
+        const Vec3 z = rotate(b.rotation, Vec3{0, 0, half.z});
+        const Vec3 center = b.position + rotate(b.rotation, (p + q) * 0.5f);
+        extent = Vec3{std::fabs(x.x) + std::fabs(y.x) + std::fabs(z.x) + margin, std::fabs(x.y) + std::fabs(y.y) + std::fabs(z.y) + margin,
+                      std::fabs(x.z) + std::fabs(y.z) + std::fabs(z.z) + margin};
+        b.aabbMin = center - extent;
+        b.aabbMax = center + extent;
+        return;
+    }
     if (b.shape == Collider::Box) {
         const Vec3 x = rotate(b.rotation, Vec3{b.half.x, 0, 0});
         const Vec3 y = rotate(b.rotation, Vec3{0, b.half.y, 0});
@@ -132,6 +148,7 @@ void PhysicsWorld::buildBody(Scene& scene, Entity e, Body& body) const {
     Quat rotation;
     Vec3 scale;
     decomposeTransform(t.world, position, rotation, scale);
+    const Vec3 signedScale = scale;
     scale = Vec3{std::fabs(scale.x), std::fabs(scale.y), std::fabs(scale.z)};
 
     body.entity = e;
@@ -149,6 +166,20 @@ void PhysicsWorld::buildBody(Scene& scene, Entity e, Body& body) const {
         body.trigger = col->trigger;
         body.offset = col->offset * scale;
         body.half = maxVec(col->size * scale * 0.5f, Vec3{0.001f, 0.001f, 0.001f});
+        if (body.shape == Collider::Mesh) {
+            const MeshRenderer* renderer = scene.get<MeshRenderer>(e);
+            const CollisionMesh* mesh = assets_ != nullptr && renderer != nullptr ? assets_->collision(renderer->mesh) : nullptr;
+            if (mesh != nullptr && body.type != RigidBody::Dynamic && !mesh->triangles().empty()) {
+                body.mesh = mesh;
+                body.meshScale = signedScale;
+            } else {
+                body.shape = Collider::Box;
+                if (mesh != nullptr) {
+                    body.half = maxVec((mesh->boundsMax() - mesh->boundsMin()) * scale * 0.5f, Vec3{0.001f, 0.001f, 0.001f});
+                    body.offset = (col->offset + (mesh->boundsMax() + mesh->boundsMin()) * 0.5f) * signedScale;
+                }
+            }
+        }
         const float radial = body.shape == Collider::Sphere ? std::max({scale.x, scale.y, scale.z}) : std::max(scale.x, scale.z);
         body.radius = std::max(0.001f, col->radius * radial);
         body.halfSegment = body.shape == Collider::Capsule ? std::max(0.0f, col->height * scale.y * 0.5f - body.radius) : 0.0f;
@@ -190,8 +221,9 @@ void PhysicsWorld::buildBody(Scene& scene, Entity e, Body& body) const {
     updateBounds(body, kMargin);
 }
 
-void PhysicsWorld::start(Scene& scene) {
+void PhysicsWorld::start(Scene& scene, AssetLibrary* assets) {
     stop();
+    assets_ = assets;
     scene.updateTransforms();
     sync(scene);
 }
@@ -212,9 +244,12 @@ void PhysicsWorld::stop() {
 // Rebuilds the body list when entities or components were added or removed, keeping existing motion.
 void PhysicsWorld::sync(Scene& scene) {
     const std::uint64_t version = scene.structureVersion + scene.pool<Collider>().version() + scene.pool<RigidBody>().version() +
-                                  scene.pool<CharacterController>().version();
+                                  scene.pool<CharacterController>().version() + (hasMeshes_ ? scene.pool<MeshRenderer>().version() : 0);
     if (version == structure_) return;
-    structure_ = version;
+    hasMeshes_ = false;
+    for (std::size_t i = 0; i < scene.pool<Collider>().size() && !hasMeshes_; ++i) hasMeshes_ = scene.pool<Collider>().data()[i].shape == Collider::Mesh;
+    structure_ = scene.structureVersion + scene.pool<Collider>().version() + scene.pool<RigidBody>().version() + scene.pool<CharacterController>().version() +
+                 (hasMeshes_ ? scene.pool<MeshRenderer>().version() : 0);
 
     std::vector<Body> old = std::move(bodies_);
     const std::unordered_map<Entity, int> oldIndex = std::move(index_);
@@ -319,6 +354,7 @@ void PhysicsWorld::broadphase() {
 
 bool PhysicsWorld::collide(const Body& a, const Body& b, Manifold& m, float margin) {
     m.count = 0;
+    if (a.mesh != nullptr || b.mesh != nullptr) return false;  // See collideAll().
     const auto add = [&m](const Vec3& p, float separation) {
         if (m.count < 4) {
             m.points[m.count] = ContactPoint{};
@@ -542,18 +578,30 @@ bool PhysicsWorld::collide(const Body& a, const Body& b, Manifold& m, float marg
         }
     }
     if (kept == 0) return false;
-    if (kept <= 4) {
-        for (int i = 0; i < kept; ++i) add(pts[i], seps[i]);
-        return true;
+    reduce(m, pts, seps, kept);
+    return true;
+}
+
+void PhysicsWorld::reduce(Manifold& m, const Vec3* pts, const float* seps, int count) {
+    m.count = 0;
+    const auto add = [&](int i) {
+        m.points[m.count] = ContactPoint{};
+        m.points[m.count].position = pts[i];
+        m.points[m.count].separation = seps[i];
+        ++m.count;
+    };
+    if (count <= 4) {
+        for (int i = 0; i < count; ++i) add(i);
+        return;
     }
-    // Reduce to four: deepest, farthest from it, then the widest on both sides of that line.
+    // Deepest, farthest from it, then the widest on both sides of that line.
     int i0 = 0;
-    for (int i = 1; i < kept; ++i) {
+    for (int i = 1; i < count; ++i) {
         if (seps[i] < seps[i0] - 1e-5f) i0 = i;
     }
     int i1 = i0;
     float far = -1;
-    for (int i = 0; i < kept; ++i) {
+    for (int i = 0; i < count; ++i) {
         const float s = distanceSquared(pts[i], pts[i0]);
         if (s > far) {
             far = s;
@@ -564,8 +612,8 @@ bool PhysicsWorld::collide(const Body& a, const Body& b, Manifold& m, float marg
     int i3 = -1;
     float hi = 1e-7f;
     float lo = -1e-7f;
-    for (int i = 0; i < kept; ++i) {
-        const float area = dot(n, cross(pts[i1] - pts[i0], pts[i] - pts[i0]));
+    for (int i = 0; i < count; ++i) {
+        const float area = dot(m.normal, cross(pts[i1] - pts[i0], pts[i] - pts[i0]));
         if (area > hi) {
             hi = area;
             i2 = i;
@@ -576,9 +624,8 @@ bool PhysicsWorld::collide(const Body& a, const Body& b, Manifold& m, float marg
         }
     }
     for (const int i : {i0, i1, i2, i3}) {
-        if (i >= 0) add(pts[i], seps[i]);
+        if (i >= 0) add(i);
     }
-    return true;
 }
 
 void PhysicsWorld::solve(float dt, const Vec3& gravity) {
@@ -830,7 +877,7 @@ void PhysicsWorld::step(Scene& scene, float dt) {
     manifolds_.clear();
     previousTriggers_.swap(triggers_);
     triggers_.clear();
-    std::sort(previous_.begin(), previous_.end(), [](const Manifold& x, const Manifold& y) { return x.key < y.key; });
+    std::sort(previous_.begin(), previous_.end(), [](const Manifold& x, const Manifold& y) { return x.key != y.key ? x.key < y.key : x.part < y.part; });
     const auto findOld = [&](std::uint64_t key) -> const Manifold* {
         const auto it = std::lower_bound(previous_.begin(), previous_.end(), key,
                                          [](const Manifold& m, std::uint64_t k) { return m.key < k; });
@@ -842,8 +889,8 @@ void PhysicsWorld::step(Scene& scene, float dt) {
         Body& b = bodies_[static_cast<std::size_t>(ib)];
         const std::uint64_t key = pairKey(a.entity, b.entity);
         if (a.trigger || b.trigger) {
-            Manifold m;
-            if (collide(a, b, m, 0.0f)) triggers_.push_back(key);
+            found_.clear();
+            if (collideAll(a, b, found_, 0.0f)) triggers_.push_back(key);
             continue;
         }
         const Manifold* old = findOld(key);
@@ -852,60 +899,74 @@ void PhysicsWorld::step(Scene& scene, float dt) {
         const bool pushed = (a.type == RigidBody::Kinematic && lengthSquared(a.velocity) > 1e-6f) ||
                             (b.type == RigidBody::Kinematic && lengthSquared(b.velocity) > 1e-6f);
         if (restA && restB && !pushed) {
-            if (old != nullptr) manifolds_.push_back(*old);
+            for (; old != nullptr && old != previous_.data() + previous_.size() && old->key == key; ++old) manifolds_.push_back(*old);
             continue;
         }
-        Manifold m;
-        m.a = ia;
-        m.b = ib;
-        m.key = key;
         // Speculative margin: contacts are created early enough that a fast body cannot tunnel.
         const float approach = length(b.velocity - a.velocity) * dt;
-        if (!collide(a, b, m, kMargin + approach)) continue;
+        found_.clear();
+        if (!collideAll(a, b, found_, kMargin + approach)) continue;
         bool touching = false;
-        for (int i = 0; i < m.count; ++i) touching |= m.points[i].separation < kMargin;
+        int part = 0;
+        for (Manifold& m : found_) {
+            m.a = ia;
+            m.b = ib;
+            m.key = key;
+            m.part = part++;
+            for (int i = 0; i < m.count; ++i) touching |= m.points[i].separation < kMargin;
+            for (const Manifold* o = old; o != nullptr && o != previous_.data() + previous_.size() && o->key == key; ++o) {
+                if (dot(o->normal, m.normal) < 0.9f && found_.size() > 1) continue;
+                for (int i = 0; i < m.count; ++i) {
+                    for (int j = 0; j < o->count; ++j) {
+                        if (distanceSquared(m.points[i].position, o->points[j].position) < 0.03f * 0.03f) {
+                            m.points[i].normalImpulse = o->points[j].normalImpulse;
+                            m.points[i].tangentImpulse[0] = o->points[j].tangentImpulse[0];
+                            m.points[i].tangentImpulse[1] = o->points[j].tangentImpulse[1];
+                            break;
+                        }
+                    }
+                }
+            }
+            manifolds_.push_back(m);
+        }
         if (touching) {
             // Only sleepers: waking an awake body restarts its rest timer, and nothing would ever settle.
             if (a.asleep) wake(a);
             if (b.asleep) wake(b);
         }
-        if (old != nullptr) {
-            for (int i = 0; i < m.count; ++i) {
-                for (int j = 0; j < old->count; ++j) {
-                    if (distanceSquared(m.points[i].position, old->points[j].position) < 0.03f * 0.03f) {
-                        m.points[i].normalImpulse = old->points[j].normalImpulse;
-                        m.points[i].tangentImpulse[0] = old->points[j].tangentImpulse[0];
-                        m.points[i].tangentImpulse[1] = old->points[j].tangentImpulse[1];
-                        break;
-                    }
-                }
-            }
-        }
-        manifolds_.push_back(m);
     }
 
     solve(dt, scene.environment.gravity);
     updateSleep(dt);
 
-    const auto wasTouching = [](const Manifold* m) {
-        if (m == nullptr) return false;
-        for (int i = 0; i < m->count; ++i) {
-            if (m->points[i].maxImpulse > 0) return true;
+    // Manifolds of one pair are neighbours in both lists, so a pair reports a single event.
+    const auto wasTouching = [](const Manifold* m, const std::vector<Manifold>& list) {
+        for (const Manifold* o = m; o != nullptr && o != list.data() + list.size() && o->key == m->key; ++o) {
+            for (int i = 0; i < o->count; ++i) {
+                if (o->points[i].maxImpulse > 0) return true;
+            }
         }
         return false;
     };
-    for (const Manifold& m : manifolds_) {
-        if (!wasTouching(&m) || wasTouching(findOld(m.key))) continue;
-        CollisionEvent e;
-        e.a = bodies_[static_cast<std::size_t>(m.a)].entity;
-        e.b = bodies_[static_cast<std::size_t>(m.b)].entity;
-        for (int i = 0; i < m.count; ++i) {
-            if (m.points[i].maxImpulse >= e.impulse) {
-                e.impulse = m.points[i].maxImpulse;
-                e.point = m.points[i].position;
+    for (std::size_t first = 0; first < manifolds_.size();) {
+        const Manifold& m = manifolds_[first];
+        std::size_t last = first;
+        while (last < manifolds_.size() && manifolds_[last].key == m.key) ++last;
+        if (wasTouching(&m, manifolds_) && !wasTouching(findOld(m.key), previous_)) {
+            CollisionEvent e;
+            e.a = bodies_[static_cast<std::size_t>(m.a)].entity;
+            e.b = bodies_[static_cast<std::size_t>(m.b)].entity;
+            for (std::size_t k = first; k < last; ++k) {
+                for (int i = 0; i < manifolds_[k].count; ++i) {
+                    if (manifolds_[k].points[i].maxImpulse >= e.impulse) {
+                        e.impulse = manifolds_[k].points[i].maxImpulse;
+                        e.point = manifolds_[k].points[i].position;
+                    }
+                }
             }
+            events_.push_back(e);
         }
-        events_.push_back(e);
+        first = last;
     }
     std::sort(triggers_.begin(), triggers_.end());
     const auto emitTriggers = [&](const std::vector<std::uint64_t>& from, const std::vector<std::uint64_t>& other, bool begin) {
@@ -951,6 +1012,7 @@ void PhysicsWorld::moveCharacter(Scene& scene, Entity e, float dt) {
     const int steps = std::clamp(static_cast<int>(std::ceil(length(motion) / (cc->radius * 0.4f))), 1, 32);
     cc->grounded = false;
 
+    std::vector<Manifold> hits;
     const auto resolve = [&]() {
         for (int iteration = 0; iteration < 4; ++iteration) {
             bool moved = false;
@@ -961,43 +1023,47 @@ void PhysicsWorld::moveCharacter(Scene& scene, Entity e, float dt) {
                     other.aabbMax.y < probe.aabbMin.y || other.aabbMin.z > probe.aabbMax.z || other.aabbMax.z < probe.aabbMin.z) {
                     continue;
                 }
-                Manifold m;
-                if (!collide(other, probe, m, 0.0f)) continue;
-                Vec3 n = m.normal;
-                float depth = 0;
-                for (int i = 0; i < m.count; ++i) depth = std::max(depth, -m.points[i].separation);
-                if (other.character) {
-                    // Characters only push each other sideways. Otherwise a crowd squeezes its members
-                    // into the ground or lets them climb on each other.
-                    const Vec3 apart{probe.position.x - other.position.x, 0, probe.position.z - other.position.z};
-                    const float gap = length(apart);
-                    n = gap > 1e-4f ? apart * (1.0f / gap) : Vec3{probe.entity < other.entity ? 1.0f : -1.0f, 0, 0};
-                    depth = std::min(probe.radius + other.radius - gap, 0.05f);
-                }
-                if (n.y > slopeLimit) {
-                    cc->grounded = true;
-                }
-                if (other.type == RigidBody::Dynamic) {
-                    const float into = -dot(cc->velocity - other.velocity, n);
-                    if (into > 0 && n.y < 0.5f) {
-                        wake(other);
-                        const float push = std::min(cc->pushForce, into / std::max(other.invMass, 1e-6f)) * dt * 10.0f;
-                        other.velocity -= Vec3{n.x, 0, n.z} * (push * other.invMass);
+                hits.clear();
+                if (!collideAll(other, probe, hits, 0.0f)) continue;
+                const Vec3 entered = probe.position;
+                for (const Manifold& m : hits) {
+                    Vec3 n = m.normal;
+                    float depth = 0;
+                    for (int i = 0; i < m.count; ++i) depth = std::max(depth, -m.points[i].separation);
+                    depth -= dot(probe.position - entered, n);  // An earlier contact may have solved this one.
+                    if (other.character) {
+                        // Characters only push each other sideways. Otherwise a crowd squeezes its members
+                        // into the ground or lets them climb on each other.
+                        const Vec3 apart{probe.position.x - other.position.x, 0, probe.position.z - other.position.z};
+                        const float gap = length(apart);
+                        n = gap > 1e-4f ? apart * (1.0f / gap) : Vec3{probe.entity < other.entity ? 1.0f : -1.0f, 0, 0};
+                        depth = std::min(probe.radius + other.radius - gap, 0.05f);
                     }
-                }
-                if (depth <= 0) continue;
-                // Walkable ground pushes straight up, so standing on a slope does not slide.
-                const Vec3 out = n.y > slopeLimit ? Vec3{0, depth / n.y, 0} : n * depth;
-                probe.position += out;
-                const float vn = dot(cc->velocity, n);
-                if (vn < 0) {
                     if (n.y > slopeLimit) {
-                        cc->velocity.y = std::max(cc->velocity.y, 0.0f);
-                    } else {
-                        cc->velocity -= n * vn;
+                        cc->grounded = true;
                     }
+                    if (other.type == RigidBody::Dynamic) {
+                        const float into = -dot(cc->velocity - other.velocity, n);
+                        if (into > 0 && n.y < 0.5f) {
+                            wake(other);
+                            const float push = std::min(cc->pushForce, into / std::max(other.invMass, 1e-6f)) * dt * 10.0f;
+                            other.velocity -= Vec3{n.x, 0, n.z} * (push * other.invMass);
+                        }
+                    }
+                    if (depth <= 0) continue;
+                    // Walkable ground pushes straight up, so standing on a slope does not slide.
+                    const Vec3 out = n.y > slopeLimit ? Vec3{0, depth / n.y, 0} : n * depth;
+                    probe.position += out;
+                    const float vn = dot(cc->velocity, n);
+                    if (vn < 0) {
+                        if (n.y > slopeLimit) {
+                            cc->velocity.y = std::max(cc->velocity.y, 0.0f);
+                        } else {
+                            cc->velocity -= n * vn;
+                        }
+                    }
+                    moved = true;
                 }
-                moved = true;
             }
             if (!moved) break;
         }
@@ -1036,7 +1102,12 @@ bool PhysicsWorld::rayBody(const Body& b, const Vec3& origin, const Vec3& dir, f
     float best = maxDistance;
     Vec3 normal{};
     bool found = false;
-    if (b.shape == Collider::Box) {
+    if (b.mesh != nullptr) {
+        // Scaling origin and direction together keeps the ray parameter in world units.
+        const Vec3 inverse{1 / b.meshScale.x, 1 / b.meshScale.y, 1 / b.meshScale.z};
+        found = b.mesh->raycast(o * inverse, d * inverse, best, normal);
+        normal = normalizedOrZero(normal * inverse);
+    } else if (b.shape == Collider::Box) {
         float lo = 0;
         float hi = maxDistance;
         int axis = -1;
@@ -1109,8 +1180,8 @@ bool PhysicsWorld::raycast(const Vec3& origin, const Vec3& direction, float maxD
     for (const Body& b : bodies_) {
         if (b.trigger || b.entity == ignore) continue;
         // Bounding sphere rejection first, it is much cheaper than the exact test.
-        const Vec3 to = b.position - origin;
-        const float reach = b.shape == Collider::Box ? length(b.half) : b.halfSegment + b.radius;
+        const Vec3 to = (b.mesh != nullptr ? (b.aabbMin + b.aabbMax) * 0.5f : b.position) - origin;
+        const float reach = b.mesh != nullptr ? length(b.aabbMax - b.aabbMin) * 0.5f : (b.shape == Collider::Box ? length(b.half) : b.halfSegment + b.radius);
         const float along = dot(to, dir);
         if (along < -reach || along > best + reach || lengthSquared(to) - along * along > reach * reach) continue;
         RayHit candidate;
@@ -1128,9 +1199,11 @@ void PhysicsWorld::overlapSphere(const Vec3& center, float radius, std::vector<E
     probe.shape = Collider::Sphere;
     probe.radius = radius;
     probe.position = center;
+    updateBounds(probe, 0.0f);
+    std::vector<Manifold> hits;
     for (const Body& b : bodies_) {
-        Manifold m;
-        if (!b.trigger && collide(b, probe, m, 0.0f)) out.push_back(b.entity);
+        hits.clear();
+        if (!b.trigger && collideAll(b, probe, hits, 0.0f)) out.push_back(b.entity);
     }
 }
 

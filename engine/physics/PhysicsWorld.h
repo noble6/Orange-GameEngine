@@ -4,9 +4,12 @@
 #include <unordered_map>
 #include <vector>
 
+#include "engine/physics/CollisionMesh.h"
 #include "engine/scene/Scene.h"
 
 namespace orange {
+
+class AssetLibrary;
 
 struct RayHit {
     Entity entity = kNoEntity;
@@ -35,7 +38,8 @@ struct PhysicsStats {
 // the same scene and inputs give the same result on the same build.
 class PhysicsWorld {
 public:
-    void start(Scene& scene);
+    // Mesh colliders need the asset library. Without one they fall back to their box size.
+    void start(Scene& scene, AssetLibrary* assets = nullptr);
     void stop();
     void step(Scene& scene, float dt);
 
@@ -59,6 +63,8 @@ private:
         Entity entity = kNoEntity;
         int type = RigidBody::Static;
         int shape = Collider::Box;
+        const CollisionMesh* mesh = nullptr;  // Set only for shape Mesh.
+        Vec3 meshScale{1, 1, 1};
         bool trigger = false;
         bool character = false;
         bool lockRotation = false;
@@ -105,6 +111,7 @@ private:
         int a = 0;
         int b = 0;
         std::uint64_t key = 0;
+        int part = 0;  // One pair has several manifolds when a body touches a mesh in more than one direction.
         Vec3 normal{};  // From a to b.
         Vec3 tangent[2];
         int count = 0;
@@ -117,6 +124,11 @@ private:
     void buildBody(Scene& scene, Entity e, Body& body) const;
     static void updateBounds(Body& body, float margin);
     static bool collide(const Body& a, const Body& b, Manifold& m, float margin);
+    // Appends every manifold of a pair. Same as collide() except for meshes.
+    static bool collideAll(const Body& a, const Body& b, std::vector<Manifold>& out, float margin);
+    static void collideMesh(const Body& mesh, const Body& other, bool flip, std::vector<Manifold>& out, float margin);
+    // Keeps at most four points: the deepest and the ones that span the largest area.
+    static void reduce(Manifold& m, const Vec3* points, const float* separations, int count);
     void broadphase();
     void solve(float dt, const Vec3& gravity);
     void updateSleep(float dt);
@@ -135,6 +147,9 @@ private:
     std::vector<std::uint64_t> triggers_;
     std::vector<std::uint64_t> previousTriggers_;
     std::vector<CollisionEvent> events_;
+    std::vector<Manifold> found_;
+    AssetLibrary* assets_ = nullptr;
+    bool hasMeshes_ = false;
     std::uint64_t structure_ = 0;
     PhysicsStats stats_;
 };

@@ -23,7 +23,7 @@ void World::startPlay(unsigned seed) {
     scene.seedUuids(seed);
     scene.updateTransforms();
     particles.clear();
-    physics.start(scene);
+    physics.start(scene, &assets);
     scripts.start(seed);
     audio.setPaused(false);
 }

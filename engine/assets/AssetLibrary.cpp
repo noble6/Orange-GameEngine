@@ -345,6 +345,21 @@ int AssetLibrary::texture(const std::string& name, bool srgb) {
     return 0;
 }
 
+const CollisionMesh* AssetLibrary::collision(const std::string& name) {
+    const int id = mesh(name);
+    if (id < 0 || meshes_[static_cast<std::size_t>(id)].lods.empty()) return nullptr;
+    std::unique_ptr<CollisionMesh>& cached = collision_[id];
+    if (cached == nullptr) {
+        const MeshAsset& m = meshes_[static_cast<std::size_t>(id)];
+        std::vector<Vec3> positions;
+        positions.reserve(m.vertices.size());
+        for (const PackedVertex& v : m.vertices) positions.push_back(v.position);
+        const auto begin = m.indices.begin() + static_cast<std::ptrdiff_t>(m.lods[0].firstIndex);
+        cached = std::make_unique<CollisionMesh>(positions, std::vector<std::uint32_t>(begin, begin + static_cast<std::ptrdiff_t>(m.lods[0].indexCount)));
+    }
+    return cached.get();
+}
+
 const Rig* AssetLibrary::rig(const std::string& name) {
     if (name.empty()) return nullptr;
     if (const auto it = rigs_.find(name); it != rigs_.end()) return it->second.get();

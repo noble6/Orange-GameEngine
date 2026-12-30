@@ -39,6 +39,8 @@ add_library(orange_engine STATIC
     engine/assets/AssetLibrary.cpp
     engine/assets/Primitives.cpp
     engine/anim/Animation.cpp
+    engine/physics/CollisionMesh.cpp
+    engine/physics/MeshContacts.cpp
     engine/physics/PhysicsWorld.cpp
     engine/audio/AudioEngine.cpp
     engine/fx/ParticleSystem.cpp

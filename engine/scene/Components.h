@@ -125,8 +125,8 @@ struct RigidBody {
 
 struct Collider {
     static constexpr const char* kName = "Collider";
-    enum Shape { Box, Sphere, Capsule };
-    static constexpr const char* kShapes[] = {"Box", "Sphere", "Capsule"};
+    enum Shape { Box, Sphere, Capsule, Mesh };
+    static constexpr const char* kShapes[] = {"Box", "Sphere", "Capsule", "Mesh"};
     int shape = Box;
     Vec3 size{1.0f, 1.0f, 1.0f};
     float radius = 0.5f;
@@ -136,7 +136,7 @@ struct Collider {
 
     template <class V>
     void reflect(V& v) {
-        v.field("shape", shape, choice(kShapes));
+        v.field("shape", shape, choice(kShapes, "Mesh uses the triangles of the MeshRenderer. Dynamic bodies use its bounding box instead"));
         v.field("size", size, range(0.01f, 10000.0f, 0.02f, "Box only"));
         v.field("radius", radius, range(0.01f, 1000.0f, 0.01f, "Sphere and capsule"));
         v.field("height", height, range(0.02f, 1000.0f, 0.02f, "Capsule, total height"));
