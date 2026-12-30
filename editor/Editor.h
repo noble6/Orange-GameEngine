@@ -107,6 +107,7 @@ private:
     void guarded(std::function<void()> next);  // Runs next once unsaved changes are dealt with.
     void loadSettings();
     void saveSettings();
+    void defaultPanels();
     bool exportGame(std::string& result);
     bool renameAsset(const std::string& from, const std::string& to, std::string& message);
 
@@ -209,6 +210,7 @@ private:
     std::map<std::string, bool> panels_;
     std::string focusPanel_;
     bool layoutReset_ = false;
+    bool layoutReady_ = false;  // The panels are arranged, so the layout is worth saving.
     int layoutFrames_ = 0;
 
     std::vector<Change> undo_;

@@ -60,9 +60,7 @@ ImU32 assetColor(AssetType type) {
 }
 
 Editor::Editor(App& app, std::string settingsDirectory) : app_(app), world_(app.world), settingsDirectory_(std::move(settingsDirectory)) {
-    for (const char* name : {"Viewport", "Hierarchy", "Inspector", "Assets", "Console", "Profiler", "Optimizer", "Environment", "Render Settings", "Material"}) panels_[name] = true;
-    panels_["Render Graph"] = false;
-    panels_["Script"] = false;
+    defaultPanels();
     app_.renderer.settings.loadEnvironment();
     applyTheme();
     loadSettings();
@@ -71,20 +69,31 @@ Editor::Editor(App& app, std::string settingsDirectory) : app_(app), world_(app.
 
 // ---- Settings and projects ----------------------------------------------------------------------------
 
+void Editor::defaultPanels() {
+    for (const char* name : {"Viewport", "Hierarchy", "Inspector", "Assets", "Console", "Profiler", "Optimizer", "Environment", "Render Settings", "Material"}) panels_[name] = true;
+    panels_["Render Graph"] = false;
+    panels_["Script"] = false;
+}
+
 void Editor::loadSettings() {
     if (settingsDirectory_.empty()) {
         layoutReset_ = true;
         return;
     }
-    const std::string layout = settingsDirectory_ + "layout.ini";
-    if (fs::exists(layout)) ImGui::LoadIniSettingsFromDisk(layout.c_str());
+    // A layout in which nothing is docked was never arranged. Start over instead of showing a pile of tiny windows.
+    std::ifstream file(settingsDirectory_ + "layout.ini");
+    const std::string layout((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+    const std::size_t view = layout.find("[Window][Viewport]");
+    layoutReady_ = view != std::string::npos && layout.substr(view, layout.find("\n[", view + 1) - view).find("DockId=") != std::string::npos;
+    if (layoutReady_) ImGui::LoadIniSettingsFromMemory(layout.data(), layout.size());
     else layoutReset_ = true;
     std::ifstream in(settingsDirectory_ + "editor.json");
     const Json j = in ? Json::parse(in, nullptr, false) : Json();
     if (!j.is_object()) return;
     try {
         recent_ = j.value("recent", std::vector<std::string>{});
-        for (auto& [name, open] : panels_) open = j.value("panels", Json::object()).value(name, open);
+        if (layoutReset_) defaultPanels();
+        else for (auto& [name, open] : panels_) open = j.value("panels", Json::object()).value(name, open);
         snap_ = j.value("snap", snap_);
         gridVisible = j.value("grid", gridVisible);
         showStats_ = j.value("stats", showStats_);
@@ -98,7 +107,7 @@ void Editor::loadSettings() {
 
 void Editor::saveSettings() {
     if (settingsDirectory_.empty()) return;
-    ImGui::SaveIniSettingsToDisk((settingsDirectory_ + "layout.ini").c_str());
+    if (layoutReady_) ImGui::SaveIniSettingsToDisk((settingsDirectory_ + "layout.ini").c_str());
     std::ofstream out(settingsDirectory_ + "editor.json");
     out << Json{{"recent", recent_}, {"panels", panels_}, {"snap", snap_}, {"grid", gridVisible}, {"stats", showStats_}, {"icons", showIcons_}, {"cameraSpeed", camera.speed}, {"vsync", app_.vsync}}.dump(2);
 }
@@ -841,7 +850,10 @@ void Editor::buildActions() {
             if (*value) focusPanel(panel);
         }, {}, [value] { return *value; }, false, false});
     }
-    add("Window", "Reset layout", ICON_FA_TABLE_COLUMNS, 0, [this] { layoutReset_ = true; }, {}, true);
+    add("Window", "Reset layout", ICON_FA_TABLE_COLUMNS, 0, [this] {
+        defaultPanels();
+        layoutReset_ = true;
+    }, {}, true);
     add("Window", "Fullscreen", "", ImGuiKey_F11, [this] {
         const bool full = (SDL_GetWindowFlags(app_.window) & SDL_WINDOW_FULLSCREEN_DESKTOP) != 0;
         SDL_SetWindowFullscreen(app_.window, full ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP);
@@ -1133,6 +1145,7 @@ void Editor::drawChrome() {
         layoutReset_ = false;
         layoutFrames_ = 0;
     }
+    if (layoutFrames_ == 2) layoutReady_ = true;
     if (++layoutFrames_ == 2 && focusPanel_.empty()) {  // Front tabs, once every window exists.
         for (const char* name : {"Inspector", "Assets", "Viewport"}) ImGui::SetWindowFocus(name);
     }

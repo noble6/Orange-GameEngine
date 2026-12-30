@@ -2,6 +2,7 @@
 #include <fstream>
 
 #include <imgui.h>
+#include <imgui_internal.h>
 #include <ImGuizmo.h>
 #include <stb_image_write.h>
 
@@ -261,6 +262,33 @@ int Editor::selfTest() {
         check(s.save() == fresh, "the template is unchanged after playing");
     }
     check(openProject(root) && settings.shadowResolution == 1024, "quality settings come back with the project");
+
+    // A session that ends before the panels are arranged leaves no layout, and a broken one repairs itself.
+    const auto arranged = [] {
+        const ImGuiWindow* w = ImGui::FindWindowByName("Viewport");
+        return w != nullptr && w->DockIsActive && w->Size.x > ImGui::GetMainViewport()->Size.x * 0.4f;
+    };
+    for (auto& [name, open] : panels_) open = false;  // As left behind by someone who closed the pile.
+    settingsDirectory_ = (root / "settings").string() + "/";
+    fs::create_directories(settingsDirectory_);
+    layoutReady_ = false;
+    saveSettings();
+    check(!fs::exists(settingsDirectory_ + "layout.ini"), "no layout is saved before there is one");
+    std::ofstream(settingsDirectory_ + "layout.ini") << "[Window][Viewport]\nPos=60,60\nSize=120,50\n\n[Window][Other]\nDockId=0x00000001,0\n";
+    loadSettings();
+    frames(5);
+    check(arranged(), "a broken layout is replaced");
+    saveSettings();
+    layoutReset_ = false;
+    loadSettings();
+    check(layoutReady_ && !layoutReset_, "a good layout is kept");
+    frames(3);
+    check(arranged(), "the kept layout is arranged");
+    for (auto& [name, open] : panels_) open = false;
+    runAction("Reset layout");
+    frames(5);
+    check(arranged(), "resetting the layout brings closed panels back");
+    settingsDirectory_.clear();
 
     // Open every panel and debug view once.
     for (auto& [name, visible] : panels_) visible = true;
