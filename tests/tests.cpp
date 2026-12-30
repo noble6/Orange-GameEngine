@@ -15,6 +15,7 @@
 #include "engine/runtime/Project.h"
 #include "engine/runtime/SceneAudit.h"
 #include "engine/runtime/World.h"
+#include "engine/water/Water.h"
 
 namespace fs = std::filesystem;
 using namespace orange;
@@ -1107,6 +1108,81 @@ return Mark
     CHECK(near(flipped.y, -1));
 }
 
+void testWater() {
+    const TempFolder folder("water");
+    folder.write("scripts/swim.lua", R"(
+local Swim = {}
+function Swim:update(dt) self.entity:move(vec3(0, 0, 0)) self.level = Water.height(0, 0) self.deep = Water.depth(vec3(0, -4, 0)) end
+return Swim
+)");
+    World w;
+    w.assets.setRoot(folder.path);
+    Scene& s = w.scene;
+    const Entity lake = s.create("Lake");
+    s.transform(lake).position = Vec3{0, 2, 0};
+    s.transform(lake).rotation = fromEuler(Vec3{0, 30, 0});
+    Water& water = s.add<Water>(lake);
+    water.width = 40;
+    water.length = 20;
+    s.markDirty(lake);
+    s.updateTransforms();
+    // The normal and the height belong together.
+    float a = 0, b = 0, c = 0;
+    Vec3 n;
+    CHECK(waterAt(s, 3.7, 4, 3, a, &n) && waterAt(s, 3.7, 4.01f, 3, b) && waterAt(s, 3.7, 4, 3.01f, c));
+    CHECK(near((b - a) / 0.01f, -n.x / n.y, 0.06f) && near((c - a) / 0.01f, -n.z / n.y, 0.06f));
+    CHECK(std::fabs(a - 2) < water.waveHeight && !waterAt(s, 0, 30, 0, a) && !waterAt(s, 0, 0, 14, a));
+    float most = 0;
+    for (int i = 0; i < 400; ++i) {
+        waterAt(s, i * 0.37, 1, 1, a);
+        most = std::max(most, std::fabs(a - 2));
+    }
+    CHECK(most > water.waveHeight * 0.25f && most < water.waveHeight);
+
+    water.waveHeight = 0;
+    box(s, Vec3{0, -5.5f, 0}, Vec3{60, 1, 60}, false);
+    const Entity light = box(s, Vec3{-5, 4, 0}, Vec3{1, 1, 1}, true);
+    const Entity heavy = box(s, Vec3{5, 4, 0}, Vec3{1, 1, 1}, true);
+    s.get<RigidBody>(heavy)->buoyancy = 0.5f;
+    const Entity ball = box(s, Vec3{0, 0, 5}, Vec3{1, 1, 1}, true);
+    s.get<Collider>(ball)->shape = Collider::Sphere;
+    s.get<RigidBody>(ball)->buoyancy = 4;
+    const Entity swimmer = s.create("Swimmer");
+    s.transform(swimmer).position = Vec3{0, 3, 0};
+    s.add<CharacterController>(swimmer);
+    s.add<Script>(swimmer).file = "scripts/swim.lua";
+    s.markDirty(swimmer);
+    w.startPlay();
+    for (int i = 0; i < 900; ++i) w.tick();
+    const auto y = [&](Entity e) { return translationOf(s.transform(e).world).y; };
+    CHECK(near(y(light), 2, 0.05f));
+    CHECK(near(y(heavy), -4.5f, 0.05f));
+    CHECK(y(ball) > 2.05f && y(ball) < 2.5f);  // Only a quarter of it stays below.
+    const float sunk = s.get<CharacterController>(swimmer)->submerged;
+    CHECK(sunk > 0.75f && sunk < 0.92f);
+    CHECK(near(static_cast<float>(std::atof(w.scripts.evaluate("Scene.find('Swimmer'):script().level").c_str())), 2) && w.scripts.evaluate("Scene.find('Swimmer'):script().deep") == "6.0");
+    CHECK(w.scripts.evaluate("Water.height(500, 0) == nil") == "true");
+    w.stopPlay();
+
+    // Agents walk around a pond, not through it.
+    World v;
+    box(v.scene, Vec3{0, -0.5f, 0}, Vec3{20, 1, 20}, false);
+    const Entity pond = v.scene.create("Pond");
+    v.scene.transform(pond).position = Vec3{0, 1, 0};
+    v.scene.add<Water>(pond).width = 6;
+    v.scene.get<Water>(pond)->length = 6;
+    v.scene.markDirty(pond);
+    const Entity area = v.scene.create("Area");
+    v.scene.add<NavArea>(area).size = Vec3{20, 6, 20};
+    v.scene.updateTransforms();
+    NavMap map;
+    map.build(v.scene, v.assets, *v.scene.get<NavArea>(area), Vec3{});
+    const std::size_t dry = map.spanCount();
+    v.scene.get<NavArea>(area)->maxWater = 2;
+    map.build(v.scene, v.assets, *v.scene.get<NavArea>(area), Vec3{});
+    CHECK(map.spanCount() > dry + 400);
+}
+
 void testNavigation() {
     const TempFolder folder("navigation");
     World w;
@@ -1250,7 +1326,7 @@ void testNavigation() {
     }
 }
 
-const std::pair<const char*, void (*)()> kTests[] = {{"scene", testScene}, {"prefabs", testPrefabs}, {"serialization", testSerialization}, {"physics", testPhysics}, {"characters", testCharacters}, {"mesh_colliders", testMeshColliders}, {"animation", testAnimation}, {"animation_graph", testAnimationGraph}, {"terrain", testTerrain}, {"scatter", testScatter}, {"decals", testDecals}, {"navigation", testNavigation}, {"joints", testJoints}, {"scripts", testScripts}, {"script_kit", testScriptKit}, {"assets", testAssets}, {"textures", testTextures},
+const std::pair<const char*, void (*)()> kTests[] = {{"scene", testScene}, {"prefabs", testPrefabs}, {"serialization", testSerialization}, {"physics", testPhysics}, {"characters", testCharacters}, {"mesh_colliders", testMeshColliders}, {"animation", testAnimation}, {"animation_graph", testAnimationGraph}, {"terrain", testTerrain}, {"scatter", testScatter}, {"decals", testDecals}, {"water", testWater}, {"navigation", testNavigation}, {"joints", testJoints}, {"scripts", testScripts}, {"script_kit", testScriptKit}, {"assets", testAssets}, {"textures", testTextures},
                                                      {"render_graph", testRenderGraph}, {"audit", testAudit}, {"determinism", testDeterminism}, {"frame_rate", testFrameRate}};
 
 }  // namespace

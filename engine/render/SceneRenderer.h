@@ -26,6 +26,7 @@ struct RenderSettings {
     bool antialiasing = true;
     bool airLight = true;
     bool decals = true;
+    bool water = true;
     bool lens = true;              // Depth of field and motion blur of the camera.
     bool grass = true;
     float grassDistance = 90.0f;
@@ -61,6 +62,7 @@ struct RenderSettings {
         v.field("airLight", airLight);
         v.field("lens", lens);
         v.field("decals", decals);
+        v.field("water", water);
         v.field("grass", grass);
         v.field("grassDistance", grassDistance, range(10.0f, 400.0f));
         v.field("grassDensity", grassDensity, range(0.05f, 1.0f));
@@ -146,12 +148,12 @@ public:
     RenderSettings settings;
 
 private:
-    enum ImageId { Depth, HiZ, Shadow, ShadowAtlas, AoRaw, Ao, Hdr, Bloom, Selection, Ldr, Velocity, Resolved, History, SunView, SunViewDepth, BounceVolume, AirNow, AirPast, AirSum, Lens, LensHalf, LensMotion, LensSoft, ImageCount };
-    enum BufferId { Instances, Meshes, Materials, Lights, Visible, DrawArgs, Visibility, Clusters, Stats, BounceCells, Exposure, Decals, Blades, GrassArgs, GrassPlan, Ground, GrassArgsTemplate, Particles, Palettes, ShadowViews, PastRows, PastPalettes, Lines, ArgsTemplate, StatsReadback, GlobalsBuffer, BufferCount };
+    enum ImageId { Depth, HiZ, Shadow, ShadowAtlas, AoRaw, Ao, Hdr, Bloom, Selection, Ldr, Velocity, Resolved, History, SunView, SunViewDepth, BounceVolume, AirNow, AirPast, AirSum, Behind, Lens, LensHalf, LensMotion, LensSoft, ImageCount };
+    enum BufferId { Instances, Meshes, Materials, Lights, Visible, DrawArgs, Visibility, Clusters, Stats, BounceCells, Exposure, Decals, Waters, Blades, GrassArgs, GrassPlan, Ground, GrassArgsTemplate, Particles, Palettes, ShadowViews, PastRows, PastPalettes, Lines, ArgsTemplate, StatsReadback, GlobalsBuffer, BufferCount };
     enum PipelineId {
         CullPipe, HizPipe, ClusterPipe, SsaoPipe, TemporalPipe, BouncePipe, BouncePublishPipe, BloomPipe, GrassPlacePipe, AirPipe, AirSumPipe, ExposurePipe, LensPipe,
         DepthPipe, SkinDepthPipe, ShadowPipe, SkinShadowPipe, LocalShadowPipe, SkinLocalShadowPipe,
-        LightingPipe, SkinLightingPipe, LampLightingPipe, SkinLampLightingPipe, VelocityPipe, SkinVelocityPipe, SunViewPipe, SkinSunViewPipe, VoxelPipe, SkinVoxelPipe, OverdrawPipe, SkyPipe, TransparentPipe, ParticlePipe, MaskPipe, PostPipe, GridPipe, LinePipe,
+        LightingPipe, SkinLightingPipe, LampLightingPipe, SkinLampLightingPipe, VelocityPipe, SkinVelocityPipe, SunViewPipe, SkinSunViewPipe, VoxelPipe, SkinVoxelPipe, OverdrawPipe, SkyPipe, TransparentPipe, ParticlePipe, WaterPipe, MaskPipe, PostPipe, GridPipe, LinePipe,
         GrassDepthPipe, GrassPipe, GrassLampPipe, PipelineCount
     };
     struct Frame {
@@ -206,12 +208,15 @@ private:
     void fillGlobals(World& world, const RenderView& view, Frame& frame);
     void gatherLights(World& world, Frame& frame);
     std::uint32_t gatherDecals(World& world, Frame& frame);
+    void gatherWater(World& world, Frame& frame, const Vec3& eye);
     void planGrass(World& world, const RenderView& view, Frame& frame);
     std::vector<std::array<std::uint32_t, 4>> grassPlan_;
     bool air_ = false;       // Fog is lit through the air volume this frame.
     bool adapts_ = false;    // The exposure follows the light.
     bool adapted_ = false;   // It did so in the last frame.
     bool lens_ = false;
+    std::uint32_t waters_ = 0;     // Areas of water in view.
+    const Water* below_ = nullptr;  // The water that the camera is in.
     double adaptedAt_ = 0;
     bool airValid_ = false;  // The volume holds the last frame.
     std::uint32_t grassJobs_ = 0;  // Groups of places near the camera this frame. 0 when nothing grows.

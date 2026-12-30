@@ -8,6 +8,7 @@
 
 #include "engine/core/CpuProfiler.h"
 #include "engine/core/Log.h"
+#include "engine/water/Water.h"
 
 namespace orange {
 
@@ -60,6 +61,11 @@ struct GpuDecal {
     float normal[4];
     float params[4];
     std::uint32_t material[4];
+};
+
+struct GpuWater {  // As in water.glsl.
+    float rowX[4], rowZ[4], color[4], shape[4], reach[4], more[4];
+    Wave waves[kWaves];
 };
 
 struct GpuMesh {
@@ -380,6 +386,7 @@ bool SceneRenderer::createPipelines(std::array<VkPipeline, PipelineCount>& out) 
     graphics(OverdrawPipe, {"skin.vert", "mesh_overdraw.frag", VertexKind::Mesh, kHdrFormat, kDepthFormat, false, VK_COMPARE_OP_ALWAYS, Blend::Add, VK_CULL_MODE_BACK_BIT});
     graphics(SkyPipe, {"fullscreen.vert", "sky.frag", VertexKind::None, kHdrFormat, kDepthFormat, false, VK_COMPARE_OP_EQUAL});
     graphics(TransparentPipe, {"skin.vert", "mesh_transparent.frag", VertexKind::Mesh, kHdrFormat, kDepthFormat, false, closer, Blend::Premultiplied, VK_CULL_MODE_BACK_BIT});
+    graphics(WaterPipe, {"water.vert", "water.frag", VertexKind::None, kHdrFormat, kDepthFormat, false, closer, Blend::Off, VK_CULL_MODE_NONE});
     graphics(ParticlePipe, {"particle.vert", "particle.frag", VertexKind::None, kHdrFormat, kDepthFormat, false, closer, Blend::Premultiplied});
     graphics(MaskPipe, {"mask.vert", "mask.frag", VertexKind::Mesh, VK_FORMAT_R8_UNORM, VK_FORMAT_UNDEFINED, false, VK_COMPARE_OP_ALWAYS, Blend::Off, VK_CULL_MODE_NONE});
     graphics(PostPipe, {"fullscreen.vert", "post.frag", VertexKind::None, kLdrFormat});
@@ -442,7 +449,7 @@ bool SceneRenderer::initialize(VulkanContext& context, AssetLibrary& assets, con
     const VkShaderStageFlags all = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT;
     bindings.push_back({0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, all, nullptr});
     for (std::uint32_t b = 1; b <= 10; ++b) bindings.push_back({b, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, all, nullptr});
-    for (std::uint32_t b = 12; b <= 23; ++b) bindings.push_back({b, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, all, nullptr});
+    for (std::uint32_t b = 12; b <= 24; ++b) bindings.push_back({b, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, all, nullptr});
     bindings.push_back({11, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, kMaxTextures, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr});
     std::vector<VkDescriptorBindingFlags> flags(bindings.size(), 0);
     flags.back() = VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT;
@@ -477,7 +484,7 @@ bool SceneRenderer::initialize(VulkanContext& context, AssetLibrary& assets, con
     vkCreatePipelineLayout(device, &pl, nullptr, &layout_);
 
     const VkDescriptorPoolSize sizes[] = {{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, kFramesInFlight},
-                                          {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 22 * kFramesInFlight},
+                                          {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 23 * kFramesInFlight},
                                           {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, kMaxTextures * kFramesInFlight}};
     VkDescriptorPoolCreateInfo dp{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
     dp.maxSets = kFramesInFlight;
@@ -501,7 +508,7 @@ bool SceneRenderer::initialize(VulkanContext& context, AssetLibrary& assets, con
             vkCreateQueryPool(device, &q, nullptr, &f.pixelQuery);
         }
     }
-    graphImages_ = {{"depth", Depth}, {"hiz", HiZ}, {"shadow_map", Shadow}, {"shadow_atlas", ShadowAtlas}, {"ao_raw", AoRaw}, {"ao", Ao}, {"hdr_color", Hdr}, {"bloom", Bloom}, {"selection_mask", Selection}, {"backbuffer", Ldr}, {"velocity", Velocity}, {"resolved", Resolved}, {"history", History}, {"sun_view", SunView}, {"sun_view_depth", SunViewDepth}, {"bounce_light", BounceVolume}, {"air_now", AirNow}, {"air_past", AirPast}, {"air", AirSum}, {"lens", Lens}};
+    graphImages_ = {{"depth", Depth}, {"hiz", HiZ}, {"shadow_map", Shadow}, {"shadow_atlas", ShadowAtlas}, {"ao_raw", AoRaw}, {"ao", Ao}, {"hdr_color", Hdr}, {"bloom", Bloom}, {"selection_mask", Selection}, {"backbuffer", Ldr}, {"velocity", Velocity}, {"resolved", Resolved}, {"history", History}, {"sun_view", SunView}, {"sun_view_depth", SunViewDepth}, {"bounce_light", BounceVolume}, {"air_now", AirNow}, {"air_past", AirPast}, {"air", AirSum}, {"lens", Lens}, {"behind", Behind}};
     static_assert(SunViewDepth == kSunViewDepthId);
     createShadowMap();
     createShadowAtlas();
@@ -641,7 +648,7 @@ void SceneRenderer::createTargets() {
         make(HiZ, VK_FORMAT_R32_SFLOAT, hw, hh, VK_IMAGE_USAGE_STORAGE_BIT, mipCount(hw, hh));
         make(AoRaw, VK_FORMAT_R32_SFLOAT, bw, bh, VK_IMAGE_USAGE_STORAGE_BIT);
         make(Ao, VK_FORMAT_R32_SFLOAT, bw, bh, VK_IMAGE_USAGE_STORAGE_BIT);
-        make(Hdr, kHdrFormat, width_, height_, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT);
+        make(Hdr, kHdrFormat, width_, height_, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
         make(Velocity, VK_FORMAT_R16G16_SFLOAT, width_, height_, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT);
         make(Bloom, VK_FORMAT_R16G16B16A16_SFLOAT, bw, bh, VK_IMAGE_USAGE_STORAGE_BIT, std::min(6u, mipCount(std::max(bw, 1u), std::max(bh, 1u))));
         fresh({"depth", "hiz", "ao_raw", "ao", "hdr_color", "velocity", "bloom"});
@@ -1192,6 +1199,70 @@ void SceneRenderer::gatherLights(World& world, Frame& frame) {
     if (!list.empty()) std::memcpy(frame.buffers[Lights].mapped, list.data(), list.size() * sizeof(GpuLight));
 }
 
+void SceneRenderer::gatherWater(World& world, Frame& frame, const Vec3& eye) {
+    waters_ = 0;
+    below_ = nullptr;
+    Scene& scene = world.scene;
+    Pool<Water>& pool = scene.pool<Water>();
+    std::vector<std::pair<float, GpuWater>> list;
+    for (std::size_t i = 0; settings.water && settings.view == DebugView::Lit && i < pool.size(); ++i) {
+        const Water& w = pool.data()[i];
+        const Entity e = pool.entities()[i];
+        const Mat4& m = scene.transform(e).display;
+        const Vec3 x{m.m[0][0], 0, m.m[0][2]};
+        const Vec3 z{m.m[2][0], 0, m.m[2][2]};
+        const float sx = lengthSquared(x) * w.width * 0.5f;
+        const float sz = lengthSquared(z) * w.length * 0.5f;
+        if (sx <= 0 || sz <= 0 || !scene.activeInHierarchy(e)) continue;
+        const Vec3 center{m.m[3][0], m.m[3][1], m.m[3][2]};
+        const Vec3 hx = x * (w.width * 0.5f);
+        const Vec3 hz = z * (w.length * 0.5f);
+        const auto outside = [&](const Vec4& p) {
+            return p.x * center.x + p.y * center.y + p.z * center.z + p.w < -(std::fabs(p.x * hx.x + p.z * hx.z) + std::fabs(p.x * hz.x + p.z * hz.z) + std::fabs(p.y) * w.waveHeight);
+        };
+        const bool inside = coversWater(w, m, eye.x, eye.z);
+        float level = center.y;
+        const bool below = inside && waterAt(scene, world.time, eye.x, eye.z, level) && eye.y < level && eye.y > center.y - 1000;
+        if (below) below_ = &w;
+        if (std::any_of(cullPlanes_.begin(), cullPlanes_.end(), outside)) continue;
+        float far = 0;
+        for (const float a : {-1.0f, 1.0f}) {
+            for (const float b : {-1.0f, 1.0f}) {
+                const Vec3 corner = center + hx * a + hz * b;
+                far = std::max(far, std::hypot(corner.x - eye.x, corner.z - eye.z));
+            }
+        }
+        const Vec4 c = color4(w.color, 0);
+        const auto map = [&](const char* name) { return static_cast<float>(assets_->texture(name, false)); };
+        const float above = std::fabs(eye.y - center.y);
+        GpuWater g{{x.x / sx, x.z / sx, 0, -(center.x * x.x + center.z * x.z) / sx},
+                   {z.x / sz, z.z / sz, 0, -(center.x * z.x + center.z * z.z) / sz},
+                   {c.x, c.y, c.z, w.clarity},
+                   {center.y, w.choppiness, w.foam, w.ripples},
+                   {std::min(far * 1.02f + 1, 20000.0f), std::clamp(above, 0.6f, far * 0.5f + 0.6f), below ? 1.0f : 0.0f, map("builtin:bumps")},
+                   {w.caustics, map("builtin:noise"), static_cast<float>(std::fmod(world.time, 3600.0)) * w.waveSpeed, w.roughness},
+                   {}};
+        const std::array<Wave, kWaves> waves = wavesOf(w, world.time);
+        std::copy(waves.begin(), waves.end(), g.waves);
+        list.emplace_back(length(center - eye), g);
+    }
+    std::sort(list.begin(), list.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+    if (list.size() > 16) list.erase(list.begin(), list.end() - 16);
+    ensure(frame.buffers[Waters], std::max<std::size_t>(list.size(), 1) * sizeof(GpuWater), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true);
+    for (std::size_t i = 0; i < list.size(); ++i) std::memcpy(static_cast<GpuWater*>(frame.buffers[Waters].mapped) + i, &list[i].second, sizeof(GpuWater));
+    waters_ = static_cast<std::uint32_t>(list.size());
+    if (waters_ > 0 && (images_[Behind].width != width_ || images_[Behind].height != height_)) {
+        vk_->retire(images_[Behind]);
+        ImageDesc d;
+        d.format = kHdrFormat;
+        d.width = width_;
+        d.height = height_;
+        d.usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+        vk_->createImage(d, images_[Behind]);
+        tracks_["behind"] = Track{};
+    }
+}
+
 std::uint32_t SceneRenderer::gatherDecals(World& world, Frame& frame) {
     Pool<Decal>& pool = world.scene.pool<Decal>();
     std::vector<std::pair<float, GpuDecal>> list;
@@ -1452,8 +1523,15 @@ void SceneRenderer::fillGlobals(World& world, const RenderView& view, Frame& fra
     g.skyHorizon = color4(env.skyHorizon, env.ambient);
     g.ground = color4(env.ground, 0);
     g.fogColor = color4(env.fogColor, settings.fog ? env.fogDensity : 0.0f);
-    air_ = settings.airLight && settings.fog && env.fogDensity > 0 && env.fogLight > 0 && settings.view == DebugView::Lit;
-    g.fogParams = Vec4{env.fogHeight, air_ ? std::max(env.shadowDistance, 10.0f) : 0.0f, env.fogLight, 0};
+    gatherWater(world, frame, eye);
+    if (below_ != nullptr && settings.fog) {
+        // Under water everything drowns in its color, all the same at any height.
+        const Vec4 tint = color4(below_->color, 0);
+        const float grey = std::max((tint.x + tint.y + tint.z) / 3, 0.05f);
+        g.fogColor = Vec4{tint.x * 0.16f, tint.y * 0.16f, tint.z * 0.16f, -std::log(std::min(grey, 0.9f)) * 0.7f / std::max(below_->clarity, 0.05f)};
+    }
+    air_ = settings.airLight && settings.fog && g.fogColor.w > 0 && env.fogLight > 0 && settings.view == DebugView::Lit;
+    g.fogParams = Vec4{below_ != nullptr ? 0.0f : env.fogHeight, air_ ? std::max(env.shadowDistance, 10.0f) : 0.0f, env.fogLight, 0};
     g.post = Vec4{env.exposure, settings.bloom ? env.bloom : 0.0f, env.vignette, env.saturation};
     const bool ao = settings.ambientOcclusion && env.aoStrength > 0;
     g.ao = Vec4{env.aoStrength, env.aoRadius, ao ? 1.0f : 0.0f, 0};
@@ -1480,6 +1558,7 @@ void SceneRenderer::planGrass(World& world, const RenderView& view, Frame& frame
         struct {
             Vec4 shape;
         } layers[4];
+        Vec4 lakes[8];
         std::uint32_t counts[4];
     } plan{};
     constexpr float kTile = 4.0f;  // As in grass.glsl.
@@ -1565,6 +1644,12 @@ void SceneRenderer::planGrass(World& world, const RenderView& view, Frame& frame
         std::sort(near.begin(), near.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
         for (std::size_t i = 0; i < std::min<std::size_t>(near.size(), 8); ++i) plan.benders[plan.counts[0]++] = near[i].second;
         plan.counts[1] = grassJobs_;
+        for (std::uint32_t i = 0; i < std::min(waters_, 4u); ++i) {
+            const GpuWater& w = static_cast<const GpuWater*>(frame.buffers[Waters].mapped)[waters_ - 1 - i];  // The closest ones.
+            plan.lakes[i * 2] = Vec4{w.rowX[0], w.shape[0], w.rowX[1], w.rowX[3]};
+            plan.lakes[i * 2 + 1] = Vec4{w.rowZ[0], 0, w.rowZ[1], w.rowZ[3]};
+            ++plan.counts[2];
+        }
         if (frame.groundOf != ground || frame.groundVersion != ground->version) {
             frame.groundOf = ground;
             frame.groundVersion = ground->version;
@@ -1620,7 +1705,7 @@ void SceneRenderer::updateDescriptors(Frame& frame) {
     }
     const VkDescriptorBufferInfo extra[] = {{skins_.handle, 0, VK_WHOLE_SIZE}, {frame.buffers[Palettes].handle, 0, VK_WHOLE_SIZE}, {frame.buffers[ShadowViews].handle, 0, VK_WHOLE_SIZE},
                                             {frame.buffers[PastRows].handle, 0, VK_WHOLE_SIZE}, {frame.buffers[PastPalettes].handle, 0, VK_WHOLE_SIZE}, {shared_[BounceCells].handle, 0, VK_WHOLE_SIZE},
-                                            {frame.buffers[GrassPlan].handle, 0, VK_WHOLE_SIZE}, {frame.buffers[Ground].handle, 0, VK_WHOLE_SIZE}, {shared_[Blades].handle, 0, VK_WHOLE_SIZE}, {shared_[GrassArgs].handle, 0, VK_WHOLE_SIZE}, {shared_[Exposure].handle, 0, VK_WHOLE_SIZE}, {frame.buffers[Decals].handle, 0, VK_WHOLE_SIZE}};
+                                            {frame.buffers[GrassPlan].handle, 0, VK_WHOLE_SIZE}, {frame.buffers[Ground].handle, 0, VK_WHOLE_SIZE}, {shared_[Blades].handle, 0, VK_WHOLE_SIZE}, {shared_[GrassArgs].handle, 0, VK_WHOLE_SIZE}, {shared_[Exposure].handle, 0, VK_WHOLE_SIZE}, {frame.buffers[Decals].handle, 0, VK_WHOLE_SIZE}, {frame.buffers[Waters].handle, 0, VK_WHOLE_SIZE}};
     for (std::uint32_t i = 0; i < std::size(extra); ++i) {
         VkWriteDescriptorSet w{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
         w.dstSet = frame.set;
@@ -1818,7 +1903,7 @@ void SceneRenderer::barriersFor(VkCommandBuffer cmd, const CompiledRenderPass& p
 void SceneRenderer::buildGraph(bool selection, bool hasTransparent) {
     const bool ao = settings.ambientOcclusion;
     const bool bloom = settings.bloom && settings.view == DebugView::Lit;
-    const std::uint64_t key = (selection ? 1u : 0u) | (hasTransparent ? 2u : 0u) | (ao ? 4u : 0u) | (bloom ? 8u : 0u) | (anyCascade_ ? 16u : 0u) | (shadowUpdates_.empty() ? 0u : 32u) | (temporal_ ? 64u : 0u) | (movers_.empty() ? 0u : 128u) | (bounce_.draw ? 256u : 0u) | (bounce_.gather ? 512u : 0u) | (grassJobs_ > 0 ? 1024u : 0u) | (air_ ? 2048u : 0u) | (lens_ ? 4096u : 0u) | (adapts_ ? 8192u : 0u);
+    const std::uint64_t key = (selection ? 1u : 0u) | (hasTransparent ? 2u : 0u) | (ao ? 4u : 0u) | (bloom ? 8u : 0u) | (anyCascade_ ? 16u : 0u) | (shadowUpdates_.empty() ? 0u : 32u) | (temporal_ ? 64u : 0u) | (movers_.empty() ? 0u : 128u) | (bounce_.draw ? 256u : 0u) | (bounce_.gather ? 512u : 0u) | (grassJobs_ > 0 ? 1024u : 0u) | (air_ ? 2048u : 0u) | (lens_ ? 4096u : 0u) | (adapts_ ? 8192u : 0u) | (waters_ > 0 ? 16384u : 0u);
     if (key == graphKey_) return;
     graphKey_ = key;
 
@@ -1846,13 +1931,15 @@ void SceneRenderer::buildGraph(bool selection, bool hasTransparent) {
     n.push_back({"air_light", air_, {"shadows", "local_shadows", "light_clusters"}, {read("shadow_map", S::ShaderResource), read("shadow_atlas", S::ShaderResource), read("clusters", S::ShaderResource), read("air_past", S::ShaderResource), write("air_now", S::UnorderedAccess)}});
     n.push_back({"air_sum", air_, {"air_light"}, {read("air_now", S::ShaderResource), write("air", S::UnorderedAccess)}});
     n.push_back({"lighting", true, {"shadows", "local_shadows", "light_clusters", "occlusion_blur", "bounce_light", "air_sum"}, {read("history", S::ShaderResource), read("bounce_light", S::ShaderResource), read("draw_args", S::IndirectArgument), read("grass_args", S::IndirectArgument), read("grass_blades", S::ShaderResource), read("visible_list", S::ShaderResource), read("depth", S::DepthStencilRead), read("shadow_map", S::ShaderResource), read("shadow_atlas", S::ShaderResource), read("ao", S::ShaderResource), read("clusters", S::ShaderResource), write("hdr_color", S::RenderTarget)}});
-    n.push_back({"transparent", hasTransparent, {"lighting"}, {read("history", S::ShaderResource), read("bounce_light", S::ShaderResource), read("depth", S::DepthStencilRead), read("shadow_map", S::ShaderResource), read("shadow_atlas", S::ShaderResource), read("clusters", S::ShaderResource), modify("hdr_color", S::RenderTarget)}});
+    n.push_back({"water_behind", waters_ > 0, {"lighting"}, {read("hdr_color", S::TransferSrc), write("behind", S::TransferDst)}});
+    n.push_back({"water", waters_ > 0, {"water_behind"}, {read("behind", S::ShaderResource), read("history", S::ShaderResource), read("bounce_light", S::ShaderResource), read("depth", S::DepthStencilRead), read("shadow_map", S::ShaderResource), read("shadow_atlas", S::ShaderResource), read("clusters", S::ShaderResource), modify("hdr_color", S::RenderTarget)}});
+    n.push_back({"transparent", hasTransparent, {"lighting", "water"}, {read("history", S::ShaderResource), read("bounce_light", S::ShaderResource), read("depth", S::DepthStencilRead), read("shadow_map", S::ShaderResource), read("shadow_atlas", S::ShaderResource), read("clusters", S::ShaderResource), modify("hdr_color", S::RenderTarget)}});
     const char* const sharp = temporal_ ? "resolved" : "hdr_color";
     const char* const picture = lens_ ? "lens" : sharp;
     n.push_back({"velocity", (temporal_ || lens_) && !movers_.empty(), {"lighting"}, {read("draw_args", S::IndirectArgument), read("visible_list", S::ShaderResource), read("depth", S::DepthStencilRead), write("velocity", S::RenderTarget)}});
-    n.push_back({"temporal", temporal_, {"transparent", "velocity"}, {read("hdr_color", S::ShaderResource), read("depth", S::ShaderResource), read("velocity", S::ShaderResource), read("history", S::ShaderResource), write("resolved", S::UnorderedAccess)}});
-    n.push_back({"lens", lens_, {"transparent", "temporal", "velocity"}, {read(sharp, S::ShaderResource), read("depth", S::ShaderResource), read("velocity", S::ShaderResource), write("lens", S::UnorderedAccess)}});
-    n.push_back({"bloom", bloom, {"transparent", "temporal", "lens"}, {read(picture, S::ShaderResource), write("bloom", S::UnorderedAccess)}});
+    n.push_back({"temporal", temporal_, {"transparent", "water", "velocity"}, {read("hdr_color", S::ShaderResource), read("depth", S::ShaderResource), read("velocity", S::ShaderResource), read("history", S::ShaderResource), write("resolved", S::UnorderedAccess)}});
+    n.push_back({"lens", lens_, {"transparent", "water", "temporal", "velocity"}, {read(sharp, S::ShaderResource), read("depth", S::ShaderResource), read("velocity", S::ShaderResource), write("lens", S::UnorderedAccess)}});
+    n.push_back({"bloom", bloom, {"transparent", "water", "temporal", "lens"}, {read(picture, S::ShaderResource), write("bloom", S::UnorderedAccess)}});
     n.push_back({"exposure", adapts_ && bloom, {"bloom"}, {read("bloom", S::ShaderResource), modify("exposure", S::UnorderedAccess)}});
     n.push_back({"selection", selection, {}, {write("selection_mask", S::RenderTarget)}});
     n.push_back({"post", true, {"bloom", "exposure", "selection", "temporal", "lens"}, {read("exposure", S::ShaderResource), read(picture, S::ShaderResource), read("bloom", S::ShaderResource), read("selection_mask", S::ShaderResource), write("backbuffer", S::RenderTarget)}});
@@ -1860,7 +1947,7 @@ void SceneRenderer::buildGraph(bool selection, bool hasTransparent) {
     n.push_back({"present", true, {"overlay"}, {read("backbuffer", S::ShaderResource), read("gpu_stats", S::TransferSrc)}});
     if (air_) {
         for (RenderPassNodeDesc& pass : n) {
-            if (std::strcmp(pass.name, "lighting") == 0 || std::strcmp(pass.name, "transparent") == 0) pass.resources.push_back(read("air", S::ShaderResource));
+            if (std::strcmp(pass.name, "lighting") == 0 || std::strcmp(pass.name, "transparent") == 0 || std::strcmp(pass.name, "water") == 0) pass.resources.push_back(read("air", S::ShaderResource));
         }
     }
     if (!graph_.build(std::move(n))) ORANGE_ERROR("Render graph: %s", graph_.lastError().c_str());
@@ -1887,6 +1974,9 @@ void SceneRenderer::render(VkCommandBuffer cmd, World& world, const RenderView& 
     pastPalettes_ = palettes;
     syncInstances(world, frame);
     uploadMeshes();
+    if (world.scene.pool<Water>().size() > 0) {
+        for (const char* name : {"builtin:bumps", "builtin:noise"}) assets_->texture(name, false);  // Before the upload below.
+    }
     syncMaterials(frame);
     uploadTextures(cmd);
     planLocalShadows(world, view, frame);
@@ -2169,6 +2259,25 @@ void SceneRenderer::render(VkCommandBuffer cmd, World& world, const RenderView& 
             vkCmdEndQuery(cmd, frame.pixelQuery, 0);
             frame.pixelsPending = true;
         }
+    };
+    executors_["water_behind"] = [&](VkCommandBuffer) {
+        VkImageCopy copy{};
+        copy.srcSubresource = copy.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+        copy.extent = {width_, height_, 1};
+        vkCmdCopyImage(cmd, images_[Hdr].handle, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, images_[Behind].handle, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &copy);
+    };
+    executors_["water"] = [&](VkCommandBuffer) {
+        beginPass(cmd, width_, height_, images_[Hdr].view, false, images_[Depth].view, false, false);
+        bindLightingInputs();
+        pushImages(cmd, false, {{1, images_[Behind].view, readOnly, linearClamp_}});
+        bind(cmd, WaterPipe);
+        for (std::uint32_t i = 0; i < waters_; ++i) {
+            Push p;
+            p.mode = i;
+            push(cmd, p);
+            vkCmdDraw(cmd, 144 * 224 * 6, 1, 0, 0);
+        }
+        vkCmdEndRendering(cmd);
     };
     executors_["transparent"] = [&](VkCommandBuffer) {
         beginPass(cmd, width_, height_, images_[Hdr].view, false, images_[Depth].view, false, false);

@@ -5,6 +5,7 @@
 #include <numeric>
 
 #include "engine/assets/AssetLibrary.h"
+#include "engine/water/Water.h"
 
 namespace orange {
 namespace {
@@ -206,6 +207,7 @@ void PhysicsWorld::buildBody(Scene& scene, Entity e, Body& body) const {
         body.linearDamping = rb->linearDamping;
         body.angularDamping = rb->angularDamping;
         body.gravityScale = rb->gravityScale;
+        body.buoyancy = rb->buoyancy;
         body.lockRotation = rb->lockRotation;
         if (body.type == RigidBody::Dynamic) {
             const float m = std::max(rb->mass, 0.001f);
@@ -652,6 +654,53 @@ void PhysicsWorld::reduce(Manifold& m, const Vec3* pts, const float* seps, int c
     }
 }
 
+void PhysicsWorld::floatBodies(Scene& scene, float dt) {
+    if (scene.pool<Water>().size() == 0) return;
+    const Vec3 gravity = scene.environment.gravity;
+    for (Body& b : bodies_) {
+        if (b.type != RigidBody::Dynamic || b.trigger || b.asleep) continue;
+        const float size = std::max({b.half.x, b.half.y, b.half.z, b.radius + b.halfSegment});
+        float level = 0;
+        Vec3 up;
+        if (!waterAt(scene, time, b.position.x, b.position.z, level, &up) || b.position.y - size * 1.8f > level + 5) continue;
+        Vec3 points[8];
+        int count = 0;
+        float reach = b.radius;  // How far a part extends up and down from its point.
+        const bool round = b.shape == Collider::Sphere || b.shape == Collider::Capsule;
+        if (b.shape == Collider::Sphere) {
+            points[count++] = b.position;
+        } else if (b.shape == Collider::Capsule) {
+            for (const float t : {-1.0f, 0.0f, 1.0f}) points[count++] = b.position + rotate(b.rotation, Vec3{0, b.halfSegment * t, 0});
+        } else {
+            const Vec3 x = rotate(b.rotation, Vec3{b.half.x * 0.5f, 0, 0});
+            const Vec3 y = rotate(b.rotation, Vec3{0, b.half.y * 0.5f, 0});
+            const Vec3 z = rotate(b.rotation, Vec3{0, 0, b.half.z * 0.5f});
+            for (int i = 0; i < 8; ++i) points[count++] = b.position + x * (i & 1 ? 1.0f : -1.0f) + y * (i & 2 ? 1.0f : -1.0f) + z * (i & 4 ? 1.0f : -1.0f);
+            reach = std::fabs(x.y) + std::fabs(y.y) + std::fabs(z.y);
+        }
+        const float part = 1.0f / static_cast<float>(count);
+        float wet = 0;
+        for (int i = 0; i < count; ++i) {
+            const Vec3 arm = points[i] - b.position;
+            float h = level;
+            // Small things see the water as flat, large ones reach from one wave to the next.
+            if (size > 2) waterAt(scene, time, points[i].x, points[i].z, h);
+            else h -= (up.x * arm.x + up.z * arm.z) / std::max(up.y, 0.2f);
+            float share = std::clamp((h - points[i].y) / (2 * std::max(reach, 1e-3f)) + 0.5f, 0.0f, 1.0f);
+            if (round) share = share * share * (3 - 2 * share);
+            if (share <= 0) continue;
+            wet += share * part;
+            const Vec3 lift = gravity * (-b.buoyancy * b.gravityScale * share * part * dt / b.invMass);
+            b.velocity += lift * b.invMass;
+            if (!b.lockRotation) b.angular += applyInverseInertia(b, cross(arm, lift));
+        }
+        if (wet <= 0) continue;
+        b.velocity = b.velocity * (1 / (1 + 1.6f * wet * dt));
+        b.angular = b.angular * (1 / (1 + 2.0f * wet * dt));
+        if (b.buoyancy > 1) b.sleepTime = 0;  // The next wave will come.
+    }
+}
+
 void PhysicsWorld::solve(float dt, const Vec3& gravity) {
     const float h = dt / static_cast<float>(kSubsteps);
     const float invH = 1.0f / h;
@@ -974,6 +1023,7 @@ void PhysicsWorld::step(Scene& scene, float dt) {
         }
     }
 
+    floatBodies(scene, dt);
     solve(dt, scene.environment.gravity);
     breakJoints(scene);
     updateSleep(dt);
@@ -1042,6 +1092,13 @@ void PhysicsWorld::moveCharacter(Scene& scene, Entity e, float dt) {
     if (self == nullptr) return;
 
     cc->velocity += scene.environment.gravity * (cc->gravityScale * dt);
+    cc->submerged = 0;
+    if (float level = 0; scene.pool<Water>().size() > 0 && waterAt(scene, time, self->position.x, self->position.z, level)) {
+        // A person floats with the head out of the water.
+        cc->submerged = std::clamp((level - (self->position.y - cc->height * 0.5f)) / cc->height, 0.0f, 1.0f);
+        cc->velocity += scene.environment.gravity * (-1.2f * cc->submerged * cc->gravityScale * dt);
+        cc->velocity.y *= 1 / (1 + 3 * cc->submerged * dt);
+    }
     const bool wasGrounded = cc->grounded;
     const float slopeLimit = std::cos(radians(cc->maxSlope));
     const Vec3 origin{scene.transform(e).world.m[3][0], scene.transform(e).world.m[3][1], scene.transform(e).world.m[3][2]};

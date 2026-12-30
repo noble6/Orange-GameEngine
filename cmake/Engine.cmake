@@ -46,6 +46,7 @@ add_library(orange_engine STATIC
     engine/nav/NavSystem.cpp
     engine/terrain/Terrain.cpp
     engine/terrain/ScatterSystem.cpp
+    engine/water/Water.cpp
     engine/terrain/TerrainSystem.cpp
     engine/physics/HeightField.cpp
     engine/physics/CollisionMesh.cpp

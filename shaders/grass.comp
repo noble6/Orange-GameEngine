@@ -60,6 +60,10 @@ void main() {
     vec3 root = vec3(world.x, form.y + h * form.z, world.y);
     float dist = length(root - g.eye.xyz);
     if (dist > form.w) return;
+    for (uint i = 0; i < grassCounts.z; ++i) {
+        vec4 x = lakes[i * 2], z = lakes[i * 2 + 1];
+        if (root.y < x.y && all(lessThan(abs(vec2(dot(x.xz, world) + x.w, dot(z.xz, world) + z.w)), vec2(1)))) return;
+    }
 
     uint seed = hash(uvec3(job.xy * 1024u + index, 3));
     float r0 = unit(seed), r1 = unit(hash(uvec3(seed, 1, 5))), r2 = unit(hash(uvec3(seed, 2, 5))), r3 = unit(hash(uvec3(seed, 3, 5)));

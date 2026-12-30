@@ -38,6 +38,8 @@ struct PhysicsStats {
 // the same scene and inputs give the same result on the same build.
 class PhysicsWorld {
 public:
+    double time = 0;  // Of the game, for the waves that things float on.
+
     // Mesh colliders need the asset library. Without one they fall back to their box size.
     void start(Scene& scene, AssetLibrary* assets = nullptr);
     void stop();
@@ -85,6 +87,7 @@ private:
         float linearDamping = 0.0f;
         float angularDamping = 0.0f;
         float gravityScale = 1.0f;
+        float buoyancy = 2.0f;
         float sleepTime = 0.0f;
         bool asleep = false;
         Vec3 aabbMin{};
@@ -149,6 +152,7 @@ private:
     static void reduce(Manifold& m, const Vec3* points, const float* separations, int count);
     void broadphase();
     void solve(float dt, const Vec3& gravity);
+    void floatBodies(Scene& scene, float dt);
     void updateSleep(float dt);
     void syncJoints(Scene& scene);
     bool jointActive(const JointState& joint) const;

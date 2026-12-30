@@ -47,3 +47,5 @@ air.comp               air.comp
 air_sum.comp           air.comp          -DSUM
 exposure.comp          exposure.comp
 lens.comp              lens.comp
+water.vert             water.vert
+water.frag             water.frag

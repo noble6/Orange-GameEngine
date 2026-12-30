@@ -38,6 +38,7 @@ private:
         Scatter recipe;
         std::array<float, 16> world{};
         std::uint64_t ground = 0;  // Sum of the versions of all terrains.
+        std::uint64_t water = 0;
         bool operator==(const Cause&) const = default;
     };
     struct Spawned {

@@ -120,6 +120,7 @@ struct RigidBody {
     float angularDamping = 0.05f;
     float gravityScale = 1.0f;
     bool lockRotation = false;
+    float buoyancy = 2.0f;
     Vec3 initialVelocity{};
 
     template <class V>
@@ -132,6 +133,7 @@ struct RigidBody {
         v.field("angularDamping", angularDamping, range(0.0f, 20.0f, 0.01f));
         v.field("gravityScale", gravityScale, range(-10.0f, 10.0f, 0.02f));
         v.field("lockRotation", lockRotation);
+        v.field("buoyancy", buoyancy, range(0.0f, 20.0f, 0.02f, "Lift in water, in times of its weight. 2 floats half out of it, under 1 sinks"));
         v.field("initialVelocity", initialVelocity);
     }
 };
@@ -209,6 +211,7 @@ struct CharacterController {
 
     Vec3 velocity{};
     bool grounded = false;
+    float submerged = 0.0f;  // Share of the height that is under water.
 
     template <class V>
     void reflect(V& v) {
@@ -416,6 +419,7 @@ struct Scatter {
     float seed = 1.0f;
     bool solid = true;
     bool castShadows = true;
+    bool underwater = false;
 
     bool operator==(const Scatter&) const = default;
 
@@ -437,6 +441,7 @@ struct Scatter {
         v.field("seed", seed, range(0.0f, 100000.0f, 1.0f));
         v.field("solid", solid, range(0, 0, 0, "Use the colliders of the thing. A plain mesh collides with its triangles"));
         v.field("castShadows", castShadows);
+        v.field("underwater", underwater, range(0, 0, 0, "Also on the ground of lakes"));
     }
 };
 
@@ -465,6 +470,43 @@ struct Decal {
     }
 };
 
+// A lake or a sea. Things with a body float on the waves that are drawn.
+struct Water {
+    static constexpr const char* kName = "Water";
+    float width = 200.0f;
+    float length = 200.0f;
+    Vec3 color{0.35f, 0.72f, 0.75f};
+    float clarity = 4.0f;
+    float waveHeight = 0.35f;
+    float waveLength = 14.0f;
+    float waveDirection = 30.0f;
+    float waveSpeed = 1.0f;
+    float spread = 1.0f;
+    float choppiness = 0.8f;
+    float ripples = 0.25f;
+    float roughness = 0.06f;
+    float foam = 1.0f;
+    float caustics = 0.6f;
+
+    template <class V>
+    void reflect(V& v) {
+        v.field("width", width, range(0.5f, 20000.0f, 0.5f, "Meters along X"));
+        v.field("length", length, range(0.5f, 20000.0f, 0.5f, "Meters along Z"));
+        v.field("color", color, kind(FieldKind::Color, "What white things look like through a stretch of water as long as its clarity"));
+        v.field("clarity", clarity, range(0.05f, 200.0f, 0.02f, "Meters"));
+        v.field("waveHeight", waveHeight, range(0.0f, 20.0f, 0.005f));
+        v.field("waveLength", waveLength, range(0.2f, 400.0f, 0.05f, "Meters between the largest waves"));
+        v.field("waveDirection", waveDirection, range(-360.0f, 360.0f, 1.0f));
+        v.field("waveSpeed", waveSpeed, range(0.0f, 5.0f, 0.01f));
+        v.field("spread", spread, range(0.0f, 3.0f, 0.01f, "How much the directions of the waves differ"));
+        v.field("choppiness", choppiness, range(0.0f, 1.5f, 0.01f, "Sharp crests"));
+        v.field("ripples", ripples, range(0.0f, 2.0f, 0.005f, "Small structure on the waves"));
+        v.field("roughness", roughness, range(0.02f, 0.4f, 0.002f));
+        v.field("foam", foam, range(0.0f, 4.0f, 0.01f));
+        v.field("caustics", caustics, range(0.0f, 2.0f, 0.01f, "Patterns of sunlight on the ground"));
+    }
+};
+
 // Finds the places in a box where agents can walk, when the game starts. One per scene.
 struct NavArea {
     static constexpr const char* kName = "NavArea";
@@ -474,6 +516,7 @@ struct NavArea {
     float agentHeight = 1.8f;
     float stepHeight = 0.35f;
     float maxSlope = 45.0f;
+    float maxWater = 0.6f;
 
     template <class V>
     void reflect(V& v) {
@@ -483,6 +526,7 @@ struct NavArea {
         v.field("agentHeight", agentHeight, range(0.1f, 20.0f, 0.02f));
         v.field("stepHeight", stepHeight, range(0.0f, 5.0f, 0.01f));
         v.field("maxSlope", maxSlope, range(0.0f, 80.0f, 0.5f));
+        v.field("maxWater", maxWater, range(0.0f, 1000.0f, 0.05f, "Deepest water that agents walk through"));
     }
 };
 
@@ -522,7 +566,7 @@ struct NavAgent {
 template <class... Ts>
 struct TypeList {};
 using OptionalComponents = TypeList<MeshRenderer, Light, Camera, RigidBody, Collider, CharacterController, Script,
-                                    AudioSource, ParticleEmitter, Animator, BoneAttachment, Joint, Terrain, Scatter, Decal, NavArea, NavAgent>;
+                                    AudioSource, ParticleEmitter, Animator, BoneAttachment, Joint, Terrain, Scatter, Decal, Water, NavArea, NavAgent>;
 
 template <class Fn, class... Ts>
 void forEachType(TypeList<Ts...>, Fn&& fn) {

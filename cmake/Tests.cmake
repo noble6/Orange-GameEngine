@@ -1,7 +1,7 @@
 add_executable(orange_tests tests/tests.cpp)
 target_link_libraries(orange_tests PRIVATE orange_engine)
 target_compile_definitions(orange_tests PRIVATE ORANGE_PROJECTS="${PROJECT_SOURCE_DIR}/projects")
-foreach(name scene prefabs serialization physics characters mesh_colliders animation animation_graph terrain scatter decals navigation joints scripts script_kit assets textures render_graph audit determinism frame_rate)
+foreach(name scene prefabs serialization physics characters mesh_colliders animation animation_graph terrain scatter decals water navigation joints scripts script_kit assets textures render_graph audit determinism frame_rate)
     add_test(NAME ${name} COMMAND orange_tests ${name})
 endforeach()
 if(TARGET orange_texcomp)

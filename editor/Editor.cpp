@@ -816,6 +816,15 @@ void Editor::buildActions() {
         });
     }, {}, true);
     add("Create", "Terrain", ICON_FA_MOUNTAIN, 0, [this] { showPanel("Terrain"); });
+    add("Create", "Water", ICON_FA_WATER, 0, [this] {
+        const Vec3 forward = rotate(camera.rotation(), Vec3{0, 0, -1});
+        float distance = 0;
+        const bool hit = pick(camera.position, forward, &distance) != kNoEntity && distance < 500;
+        createEntity("Water", [&](Entity e) {
+            world_.scene.add<Water>(e);
+            if (hit) world_.scene.transform(e).position = camera.position + forward * distance + Vec3{0, 0.5f, 0};
+        });
+    });
     add("Create", "Scattered trees", ICON_FA_TREE, 0, [this] { createScatter("Trees"); });
     add("Create", "Scattered pines", ICON_FA_TREE, 0, [this] { createScatter("Pines"); });
     add("Create", "Scattered bushes", ICON_FA_LEAF, 0, [this] { createScatter("Bushes"); });

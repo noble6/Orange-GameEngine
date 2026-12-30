@@ -81,7 +81,7 @@ private:
     std::uint32_t nearestIn(const Region& r, const Vec3& p, float& best, std::uint32_t id) const;
     std::size_t column(int x, int z) const { return static_cast<std::size_t>(z) * static_cast<std::size_t>(width_) + static_cast<std::size_t>(x); }
     Vec3 center(int x, int z, float y) const { return Vec3{origin_.x + (static_cast<float>(x) + 0.5f) * cell_, y, origin_.z + (static_cast<float>(z) + 0.5f) * cell_}; }
-    void sample(const PhysicsWorld& world, int tileX, int tileZ, std::vector<float>& heights, std::vector<std::uint16_t>& counts) const;
+    void sample(const PhysicsWorld& world, const std::vector<std::pair<Water, Mat4>>& waters, int tileX, int tileZ, std::vector<float>& heights, std::vector<std::uint16_t>& counts) const;
     void assemble();
     std::uint32_t find(const Vec3& point, float reach, bool usable) const;
     std::uint32_t step(std::uint32_t span, int direction) const { return spans_[span].link[direction]; }

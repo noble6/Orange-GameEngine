@@ -10,6 +10,7 @@
 #include "engine/core/Log.h"
 #include "engine/scene/Prefab.h"
 #include "engine/terrain/TerrainSystem.h"
+#include "engine/water/Water.h"
 
 namespace orange {
 namespace {
@@ -49,6 +50,7 @@ void ScatterSystem::sync(Scene& scene, AssetLibrary& assets) {
         return true;
     });
     std::uint64_t ground = 0;
+    const std::uint64_t water = waterShape(scene);
     for (std::size_t i = 0; i < scene.pool<Terrain>().size(); ++i) {
         const TerrainAsset* t = assets.terrain(scene.pool<Terrain>().data()[i].file);
         if (t != nullptr) ground += t->version + 1;
@@ -59,6 +61,7 @@ void ScatterSystem::sync(Scene& scene, AssetLibrary& assets) {
         now.recipe = pool.data()[i];
         std::memcpy(now.world.data(), scene.transform(e).world.m, sizeof now.world);
         now.ground = ground;
+        now.water = now.recipe.underwater ? 0 : water;
         Spawned& s = spawned_[e];
         const bool lost = !s.things.empty() && !scene.valid(s.things.front());
         if (s.waited >= 0 && !lost) {
@@ -173,6 +176,7 @@ void ScatterSystem::plant(Scene& scene, AssetLibrary& assets, Entity e, Spawned&
                 if (normal.y < steep || (r.layer != Scatter::Any && layer != r.layer - 1)) continue;
                 at.y = ground.y;
             }
+            if (float level = 0; !r.underwater && waterLevel(scene, at.x, at.z, level) && at.y < level) continue;
             if (s.things.size() + source.size() > kMostThings) {
                 ORANGE_WARN("%s: stopped at %zu things. Use a wider spacing or a smaller radius", scene.info(e).name.c_str(), s.places);
                 scene.updateTransforms();

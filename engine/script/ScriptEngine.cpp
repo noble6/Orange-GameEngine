@@ -12,6 +12,7 @@
 
 #include "engine/core/Log.h"
 #include "engine/runtime/World.h"
+#include "engine/water/Water.h"
 
 namespace fs = std::filesystem;
 
@@ -445,7 +446,10 @@ int entityIndex(lua_State* L) {
     else if (k == "right") pushVec3(L, rotate(t.rotation, Vec3{1, 0, 0}));
     else if (k == "up") pushVec3(L, rotate(t.rotation, Vec3{0, 1, 0}));
     else if (k == "parent") pushEntity(L, t.parent);
-    else if (k == "grounded") {
+    else if (k == "submerged") {
+        const CharacterController* c = scene.get<CharacterController>(e);
+        lua_pushnumber(L, c != nullptr ? static_cast<double>(c->submerged) : 0.0);
+    } else if (k == "grounded") {
         const CharacterController* cc = scene.get<CharacterController>(e);
         lua_pushboolean(L, cc != nullptr && cc->grounded);
     } else if (k == "velocity") {
@@ -617,6 +621,28 @@ int entityPlay(lua_State* L) {
 }
 
 // Height, normal and layer (1 to 4) of the ground at x, z, or nil.
+// Height and normal of the surface at a time that matches what is drawn, or nil.
+int waterHeight(lua_State* L) {
+    World& world = worldOf(L);
+    float height = 0;
+    Vec3 normal;
+    if (!waterAt(world.scene, world.time, static_cast<float>(luaL_checknumber(L, 1)), static_cast<float>(luaL_checknumber(L, 2)), height, &normal)) {
+        lua_pushnil(L);
+        return 1;
+    }
+    lua_pushnumber(L, static_cast<double>(height));
+    pushVec3(L, normal);
+    return 2;
+}
+
+int waterDepth(lua_State* L) {
+    World& world = worldOf(L);
+    const Vec3 p = toVec3(L, 1);
+    float height = 0;
+    lua_pushnumber(L, waterAt(world.scene, world.time, p.x, p.z, height) ? std::max(static_cast<double>(height - p.y), 0.0) : 0.0);
+    return 1;
+}
+
 int terrainGround(lua_State* L) {
     World& world = worldOf(L);
     Vec3 point;
@@ -1379,6 +1405,7 @@ void ScriptEngine::start(unsigned seed) {
     setFunctions(L, "Physics", {{"raycast", physicsRaycast}, {"overlap_sphere", physicsOverlap}});
     setFunctions(L, "Nav", {{"path", navPath}, {"nearest", navNearest}, {"random", navRandom}, {"clear", navClear}, {"rebuild", navRebuild}});
     setFunctions(L, "Terrain", {{"ground", terrainGround}});
+    setFunctions(L, "Water", {{"height", waterHeight}, {"depth", waterDepth}});
     setFunctions(L, "Audio", {{"play", audioPlay}, {"volume", audioVolume}});
     setFunctions(L, "UI", {{"text", uiText}, {"rect", uiRect}, {"image", uiImage}, {"size", uiSize}});
     setFunctions(L, "Debug", {{"line", debugLine}});

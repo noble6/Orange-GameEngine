@@ -9,6 +9,7 @@
 #include "engine/assets/AssetLibrary.h"
 #include "engine/nav/Navigation.h"
 #include "engine/physics/HeightField.h"
+#include "engine/water/Water.h"
 
 namespace orange {
 namespace {
@@ -95,6 +96,11 @@ void NavMap::rebuild(Scene& scene, AssetLibrary& assets, const Vec3& lo, const V
     const auto begin = std::chrono::steady_clock::now();
     PhysicsWorld world;
     world.start(scene, &assets);
+    std::vector<std::pair<Water, Mat4>> waters;
+    for (std::size_t i = 0; i < scene.pool<Water>().size(); ++i) {
+        const Entity e = scene.pool<Water>().entities()[i];
+        if (scene.activeInHierarchy(e)) waters.emplace_back(scene.pool<Water>().data()[i], scene.transform(e).world);
+    }
     const auto tileOf = [&](float v, float origin, int limit) { return std::clamp(static_cast<int>(std::floor((v - origin) / (cell_ * kTile))), 0, limit / kTile - 1); };
     std::vector<std::pair<int, int>> tiles;
     for (int z = tileOf(lo.z - cell_, origin_.z, depth_); z <= tileOf(hi.z + cell_, origin_.z, depth_); ++z) {
@@ -103,14 +109,14 @@ void NavMap::rebuild(Scene& scene, AssetLibrary& assets, const Vec3& lo, const V
     parallel(static_cast<int>(tiles.size()), [&](int i) {
         const auto [x, z] = tiles[static_cast<std::size_t>(i)];
         const std::size_t t = static_cast<std::size_t>(z * (width_ / kTile) + x);
-        sample(world, x, z, tileHeights_[t], tileCounts_[t]);
+        sample(world, waters, x, z, tileHeights_[t], tileCounts_[t]);
     });
     assemble();
     buildMs_ = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count();
 }
 
 // Finds the floors in every column of a tile.
-void NavMap::sample(const PhysicsWorld& world, int tileX, int tileZ, std::vector<float>& heights, std::vector<std::uint16_t>& counts) const {
+void NavMap::sample(const PhysicsWorld& world, const std::vector<std::pair<Water, Mat4>>& waters, int tileX, int tileZ, std::vector<float>& heights, std::vector<std::uint16_t>& counts) const {
     heights.clear();
     counts.assign(kTile * kTile, 0);
     struct Block {
@@ -220,7 +226,14 @@ void NavMap::sample(const PhysicsWorld& world, int tileX, int tileZ, std::vector
     for (std::size_t c = 0; c < floors.size(); ++c) {
         std::sort(floors[c].begin(), floors[c].end());
         float last = -FLT_MAX;
+        float shallow = -FLT_MAX;
+        for (const auto& [water, at] : waters) {
+            const float px = x0 + (static_cast<float>(c % kTile) + 0.5f) * cell_;
+            const float pz = z0 + (static_cast<float>(c / kTile) + 0.5f) * cell_;
+            if (coversWater(water, at, px, pz)) shallow = std::max(shallow, at.m[3][1] - settings_.maxWater);
+        }
         for (const float y : floors[c]) {
+            if (y < shallow) continue;
             if (y < bottom || y > top || y < cover[c] - 0.05f) continue;
             bool free = true;
             for (const Block& b : blocks[c]) {

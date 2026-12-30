@@ -7,6 +7,7 @@
 
 #include "editor/Editor.h"
 #include "engine/runtime/IconsFontAwesome6.h"
+#include "engine/water/Water.h"
 
 namespace orange {
 namespace {
@@ -220,6 +221,15 @@ Entity Editor::pick(const Vec3& origin, const Vec3& direction, float* distance, 
             if (normal != nullptr) *normal = normalizedOrZero(transformDirection(s.transform(e).display, slope));
             best = e;
         }
+    }
+    for (std::size_t i = 0; app_.renderer.settings.water && i < s.pool<Water>().size(); ++i) {
+        const Entity e = s.pool<Water>().entities()[i];
+        const Mat4& at = s.transform(e).display;
+        const float d = std::fabs(direction.y) > 1e-5f ? (at.m[3][1] - origin.y) / direction.y : -1;
+        if (d <= 0 || d >= nearest || !s.activeInHierarchy(e) || !coversWater(s.pool<Water>().data()[i], at, origin.x + direction.x * d, origin.z + direction.z * d)) continue;
+        nearest = d;
+        best = e;
+        if (normal != nullptr) *normal = Vec3{0, direction.y < 0 ? 1.0f : -1.0f, 0};
     }
     if (distance != nullptr) *distance = nearest;
     return best;
@@ -497,6 +507,10 @@ void Editor::buildLines() {
             Mat4 box;
             for (int i = 0; i < 3; ++i) box.m[3][i] = (&p.x)[i];
             lines_.box(box, n->size * -0.5f, n->size * 0.5f, IM_COL32(90, 200, 255, 200));
+        }
+        if (const Water* lake = s.get<Water>(e)) {
+            const Vec3 half{lake->width * 0.5f, 0, lake->length * 0.5f};
+            lines_.box(s.transform(e).display, half * -1.0f, half, IM_COL32(80, 170, 255, 230));
         }
         if (s.get<Decal>(e) != nullptr) {
             const ImU32 teal = IM_COL32(90, 230, 190, 230);

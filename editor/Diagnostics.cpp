@@ -319,6 +319,7 @@ void Editor::drawRenderSettings() {
     ImGui::SetItemTooltip("Shafts of sunlight and glow around lamps, wherever the scene has fog");
     ImGui::Checkbox("Depth of field, motion blur", &r.lens);
     ImGui::SetItemTooltip("Only where the camera asks for them");
+    ImGui::Checkbox("Water", &r.water);
     ImGui::Checkbox("Decals", &r.decals);
     ImGui::Checkbox("Grass", &r.grass);
     if (r.grass) {

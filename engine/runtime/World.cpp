@@ -226,6 +226,7 @@ void World::tick() {
     flushDestroyed();
     {
         ORANGE_PROFILE("physics");
+        physics.time = time;
         physics.step(scene, kTick);
     }
     animation.advance(scene, assets, kTick);

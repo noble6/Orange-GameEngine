@@ -22,6 +22,7 @@ layout(set = 0, binding = 18, std430) readonly buffer GrassPlan {
     vec4 wind;     // Direction, strength, time.
     vec4 benders[8];  // Characters that push grass aside. xyz and reach.
     GrassLayer layers[4];
-    uvec4 grassCounts;  // benders, jobs
+    vec4 lakes[8];      // Two each: from the world into -1 to 1 along X and along Z. y of the first is the surface.
+    uvec4 grassCounts;  // benders, jobs, lakes
     uvec4 jobs[];  // Tile x and z, block, unused.
 };

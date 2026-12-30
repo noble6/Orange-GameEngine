@@ -697,6 +697,36 @@ int Editor::selfTest() {
         s.destroy(floor);
     }
 
+    // Water covers what it should and can be clicked. From below, the view is full of its color.
+    {
+        frames(20);
+        camera.position = Vec3{0, 14, 14};
+        camera.pitch = -40;
+        frames(20);
+        const Picture dry = shoot();
+        runAction("Water");
+        const Entity lake = primary();
+        check(s.get<Water>(lake) != nullptr, "create water");
+        s.transform(lake).position = Vec3{0, 6, 0};
+        s.markDirty(lake);
+        select(kNoEntity);
+        frames(20);
+        const double covered = dry.difference(shoot(), 10);
+        check(pick(Vec3{0, 50, 0}, Vec3{0, -1, 0}) == lake, "click on water");
+        camera.position = Vec3{0, 3, 14};
+        camera.pitch = 0;
+        frames(30);
+        const Picture under = shoot();
+        app_.renderer.settings.water = false;
+        frames(30);
+        const double murky = under.difference(shoot(), 10);
+        app_.renderer.settings.water = true;
+        std::printf("water: %.1f%% of the picture changes, %.1f%% below the surface\n", covered * 100, murky * 100);
+        check(covered > 0.1 && murky > 0.2, "water shows from above and below");
+        s.destroy(lake);
+        frames(2);
+    }
+
     // Grass grows where a layer that has some is painted, and nowhere else.
     {
         const Json blocks = s.save();
