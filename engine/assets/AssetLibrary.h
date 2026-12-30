@@ -1,0 +1,146 @@
+#pragma once
+
+#include <cstdint>
+#include <filesystem>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+#include "engine/scene/Reflect.h"
+
+namespace orange {
+
+// 20 bytes: float3 position, octahedral snorm16 normal, half float UV. Tangents come from derivatives.
+struct PackedVertex {
+    Vec3 position;
+    std::int16_t normal[2];
+    std::uint16_t uv[2];
+};
+static_assert(sizeof(PackedVertex) == 20);
+
+struct SourceVertex {
+    Vec3 position;
+    Vec3 normal;
+    Vec2 uv;
+};
+
+constexpr int kMaxLods = 5;
+
+struct MeshLod {
+    std::uint32_t firstIndex = 0;
+    std::uint32_t indexCount = 0;
+    float error = 0.0f;  // Object space deviation from the full mesh.
+};
+
+struct MeshAsset {
+    std::string name;
+    std::vector<PackedVertex> vertices;
+    std::vector<std::uint32_t> indices;
+    std::vector<MeshLod> lods;
+    Vec3 boundsMin{};
+    Vec3 boundsMax{};
+    Vec3 center{};
+    float radius = 0.0f;
+};
+
+struct TextureAsset {
+    std::string name;
+    bool srgb = true;
+    std::uint32_t width = 1;
+    std::uint32_t height = 1;
+    std::uint32_t mips = 1;
+    std::uint32_t blockFormat = 0;  // 0 = RGBA8, otherwise 4, 5 or 7 for BC4/BC5/BC7.
+    std::vector<std::uint8_t> data;
+    std::filesystem::file_time_type modified{};
+};
+
+struct MaterialAsset {
+    std::string name;
+    Vec4 baseColor{0.8f, 0.8f, 0.8f, 1.0f};
+    float metallic = 0.0f;
+    float roughness = 0.6f;
+    Vec3 emissive{1.0f, 1.0f, 1.0f};
+    float emissiveStrength = 0.0f;
+    std::string albedoMap;
+    std::string normalMap;
+    std::string ormMap;
+    float normalStrength = 1.0f;
+    float uvScale = 1.0f;
+    bool worldUv = false;
+    bool transparent = false;
+    std::filesystem::file_time_type modified{};
+
+    template <class V>
+    void reflect(V& v) {
+        v.field("baseColor", baseColor, kind(FieldKind::Color));
+        v.field("metallic", metallic, range(0.0f, 1.0f, 0.005f));
+        v.field("roughness", roughness, range(0.0f, 1.0f, 0.005f));
+        v.field("emissive", emissive, kind(FieldKind::Color));
+        v.field("emissiveStrength", emissiveStrength, range(0.0f, 1000.0f, 0.05f));
+        v.field("albedoMap", albedoMap, kind(FieldKind::Texture));
+        v.field("normalMap", normalMap, kind(FieldKind::Texture));
+        v.field("ormMap", ormMap, kind(FieldKind::Texture, "R = occlusion, G = roughness, B = metallic"));
+        v.field("normalStrength", normalStrength, range(0.0f, 4.0f, 0.01f));
+        v.field("uvScale", uvScale, range(0.001f, 1000.0f, 0.01f));
+        v.field("worldUv", worldUv, range(0, 0, 0, "Project textures from world space, handy for scaled boxes"));
+        v.field("transparent", transparent, range(0, 0, 0, "Sorted alpha blending using the base color alpha"));
+    }
+};
+
+// CPU side asset store. Names are project relative paths, or "builtin:..." for generated assets.
+// The renderer watches the version counters and uploads what is new.
+class AssetLibrary {
+public:
+    AssetLibrary();
+
+    void setRoot(const std::filesystem::path& root);
+    const std::filesystem::path& root() const { return root_; }
+    std::filesystem::path resolve(const std::string& name) const { return root_ / name; }
+
+    int mesh(const std::string& name);
+    int texture(const std::string& name, bool srgb);
+    int material(const std::string& name);
+
+    const std::vector<MeshAsset>& meshes() const { return meshes_; }
+    const std::vector<TextureAsset>& textures() const { return textures_; }
+    std::vector<MaterialAsset>& materials() { return materials_; }
+    std::vector<int>& changedTextures() { return changedTextures_; }
+
+    void touchMaterials() { ++materialVersion; }
+    bool saveMaterial(const std::string& name);
+
+    // Turns an .obj, .gltf or .glb file into prefab JSON that references its meshes and materials.
+    Json importModel(const std::string& path);
+
+    // Reloads materials and textures whose files changed on disk. Returns true if anything did.
+    bool pollChanges();
+
+    static const std::vector<const char*>& builtinMeshes();
+    static const std::vector<const char*>& builtinTextures();
+
+    std::uint64_t materialVersion = 1;
+
+    // Exposed for tests and tools.
+    static MeshAsset buildMesh(std::string name, std::vector<SourceVertex> vertices, std::vector<std::uint32_t> indices);
+    static bool rayMesh(const MeshAsset& mesh, const Vec3& origin, const Vec3& direction, float& distance);
+
+private:
+    int addMesh(MeshAsset&& mesh);
+    int addMaterial(MaterialAsset&& material);
+    int addTexture(TextureAsset&& texture);
+    bool loadModelFile(const std::string& path);
+    bool loadTextureFile(TextureAsset& texture);
+    bool loadMaterialFile(MaterialAsset& material);
+
+    std::filesystem::path root_ = ".";
+    std::vector<MeshAsset> meshes_;
+    std::vector<TextureAsset> textures_;
+    std::vector<MaterialAsset> materials_;
+    std::vector<int> changedTextures_;
+    std::unordered_map<std::string, int> meshIds_;
+    std::unordered_map<std::string, int> textureIds_;
+    std::unordered_map<std::string, int> materialIds_;
+    std::unordered_map<std::string, Json> models_;
+};
+
+}  // namespace orange

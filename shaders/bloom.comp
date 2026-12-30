@@ -1,0 +1,34 @@
+#version 460
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(set = 1, binding = 0) uniform sampler2D src;
+layout(set = 1, binding = 4, rgba16f) uniform image2D dst;
+layout(push_constant) uniform Push { uint mode, a, b, c; vec4 data, data2; } pc;
+
+vec3 tap(vec2 uv) { return textureLod(src, uv, 0).rgb; }
+
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 size = imageSize(dst);
+    if (any(greaterThanEqual(p, size))) return;
+    vec2 uv = (vec2(p) + 0.5) / vec2(size);
+    vec2 t = 1.0 / vec2(textureSize(src, 0));
+    if (pc.mode < 2) {
+        vec3 c = vec3(0);
+        float total = 0;
+        for (int y = -1; y <= 1; ++y)
+            for (int x = -1; x <= 1; ++x) {
+                vec3 s = tap(uv + vec2(x, y) * t * 1.5);
+                float w = (2.0 - abs(x)) * (2.0 - abs(y));
+                // Weigh down very bright pixels on the first step, so tiny highlights do not flicker.
+                if (pc.mode == 0) w /= 1 + max(s.r, max(s.g, s.b));
+                c += s * w;
+                total += w;
+            }
+        imageStore(dst, p, vec4(min(c / total, vec3(1000)), 1));
+    } else {
+        vec3 c = vec3(0);
+        for (int y = -1; y <= 1; ++y)
+            for (int x = -1; x <= 1; ++x) c += tap(uv + vec2(x, y) * t) * (2 - abs(x)) * (2 - abs(y));
+        imageStore(dst, p, vec4(mix(imageLoad(dst, p).rgb, c / 16, 0.6), 1));
+    }
+}

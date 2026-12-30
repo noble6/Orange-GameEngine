@@ -1,0 +1,112 @@
+#version 460
+#include "common.glsl"
+// Per instance culling and LOD selection. Modes:
+//   0  early: objects that were visible last frame, frustum test only
+//   1  late:  everything, frustum + hierarchical depth test; draws what the early pass missed
+//   2  shadow cascade pc.pass
+layout(local_size_x = 64) in;
+
+layout(set = 0, binding = 5, std430) writeonly buffer VisibleList { uint visible[]; };
+layout(set = 0, binding = 6, std430) buffer DrawArgs { uint args[]; };
+layout(set = 0, binding = 7, std430) buffer Visibility { uint wasVisible[]; };
+layout(set = 0, binding = 9, std430) buffer Stats {
+    uint drawnEarly, drawnLate, frustumCulled, occluded, shadowInstances, triangles, shadowTriangles, lightRefs;
+    uint lodCounts[LOD_COUNT];
+} stats;
+layout(set = 1, binding = 0) uniform sampler2D hizMap;
+
+// Bounds of a sphere on screen. c is in view space with +z pointing away from the eye.
+bool projectSphere(vec3 c, float r, float zn, float p00, float p11, out vec4 uv) {
+    if (c.z < r + zn) return false;
+    vec3 cr = c * r;
+    float czr2 = c.z * c.z - r * r;
+    float vx = sqrt(c.x * c.x + czr2);
+    float minx = (vx * c.x - cr.z) / (vx * c.z + cr.x);
+    float maxx = (vx * c.x + cr.z) / (vx * c.z - cr.x);
+    float vy = sqrt(c.y * c.y + czr2);
+    float miny = (vy * c.y - cr.z) / (vy * c.z + cr.y);
+    float maxy = (vy * c.y + cr.z) / (vy * c.z - cr.y);
+    uv = vec4(minx * p00, -maxy * p11, maxx * p00, -miny * p11) * 0.5 + 0.5;
+    return true;
+}
+
+bool occludedByHiz(vec3 center, float radius) {
+    vec3 c = (g.view * vec4(center, 1)).xyz;
+    c.z = -c.z;
+    vec4 uv;
+    if (!projectSphere(c, radius, g.lod.z, g.proj[0][0], g.proj[1][1], uv)) return false;
+    uv = clamp(uv, 0.0, 1.0);
+    vec2 extent = (uv.zw - uv.xy) * g.hiz.xy;
+    float level = clamp(ceil(log2(max(max(extent.x, extent.y), 1.0))), 0.0, g.hiz.z - 1);
+    ivec2 size = textureSize(hizMap, int(level));
+    ivec2 a = clamp(ivec2(uv.xy * size), ivec2(0), size - 1);
+    ivec2 b = clamp(ivec2(uv.zw * size), ivec2(0), size - 1);
+    float farthest = min(min(texelFetch(hizMap, a, int(level)).r, texelFetch(hizMap, ivec2(b.x, a.y), int(level)).r),
+                         min(texelFetch(hizMap, ivec2(a.x, b.y), int(level)).r, texelFetch(hizMap, b, int(level)).r));
+    float nearest = g.lod.z / (c.z - radius);  // Reversed depth: larger is closer.
+    return nearest < farthest;
+}
+
+void main() {
+    uint i = gl_GlobalInvocationID.x;
+    if (i >= g.counts.x) return;
+    Instance inst = instances[i];
+    if (inst.mesh == 0xFFFFFFFFu) return;
+    Mesh mesh = meshes[inst.mesh];
+    vec3 center = transformPoint(inst, mesh.sphere.xyz);
+    vec3 cx = vec3(inst.row0.x, inst.row1.x, inst.row2.x);
+    vec3 cy = vec3(inst.row0.y, inst.row1.y, inst.row2.y);
+    vec3 cz = vec3(inst.row0.z, inst.row1.z, inst.row2.z);
+    float scale = sqrt(max(dot(cx, cx), max(dot(cy, cy), dot(cz, cz))));
+    float radius = mesh.sphere.w * scale;
+
+    float allowed;  // World space error we can hide.
+    if (pc.mode == 2) {
+        if ((inst.flags & FLAG_CAST_SHADOWS) == 0) return;
+        vec3 clip = (g.cascade[pc.pass] * vec4(center, 1)).xyz;
+        vec4 s = g.cascadeScale[pc.pass];
+        if (abs(clip.x) > 1 + radius * s.x || abs(clip.y) > 1 + radius * s.y || clip.z > 1 + radius * s.z) return;
+        if (radius < s.w * 0.75) return;  // Smaller than a shadow texel.
+        allowed = s.w;
+    } else {
+        if ((inst.flags & FLAG_TRANSPARENT) != 0) return;
+        bool inside = true;
+        for (int p = 0; p < 5; ++p) inside = inside && dot(g.frustum[p], vec4(center, 1)) > -radius;
+        bool before = wasVisible[i] != 0;
+        if (pc.mode == 0) {
+            if (!before || !inside) return;
+        } else {
+            bool shown = inside;
+            if (!inside) atomicAdd(stats.frustumCulled, 1);
+            else if (g.hiz.w > 0 && occludedByHiz(center, radius)) {
+                shown = false;
+                atomicAdd(stats.occluded, 1);
+            }
+            wasVisible[i] = shown ? 1 : 0;
+            if (!shown || (before && inside)) return;
+        }
+        float dist = max(length(center - g.eye.xyz) - radius, g.lod.z);
+        allowed = g.lod.y * dist / g.lod.x;
+    }
+
+    uint lod = 0;
+    for (uint l = 1; l < mesh.lodCount; ++l) {
+        if (mesh.lods[l].error * scale <= allowed) lod = l;
+    }
+    if (g.lod.w >= 0) lod = min(uint(g.lod.w), mesh.lodCount - 1);
+
+    uint slot = (pc.argsBase + inst.mesh * LOD_COUNT + lod) * 5;
+    uint at = atomicAdd(args[slot + 1], 1);
+    visible[args[slot + 4] + at] = i;
+
+    uint triangles = mesh.lods[lod].indexCount / 3;
+    if (pc.mode == 2) {
+        atomicAdd(stats.shadowInstances, 1);
+        atomicAdd(stats.shadowTriangles, triangles);
+    } else {
+        if (pc.mode == 0) atomicAdd(stats.drawnEarly, 1);
+        else atomicAdd(stats.drawnLate, 1);
+        atomicAdd(stats.triangles, triangles);
+        atomicAdd(stats.lodCounts[lod], 1);
+    }
+}

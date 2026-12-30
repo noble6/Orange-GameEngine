@@ -1,0 +1,229 @@
+#pragma once
+
+#include <array>
+#include <functional>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+#include "engine/assets/AssetLibrary.h"
+#include "engine/fx/ParticleSystem.h"
+#include "engine/graphics/RenderGraph.h"
+#include "engine/render/VulkanContext.h"
+#include "engine/runtime/World.h"
+
+namespace orange {
+
+enum class DebugView { Lit, Albedo, Normals, Material, Occlusion, Lights, Cascades, Lods, Overdraw, Count };
+extern const char* const kDebugViewNames[static_cast<int>(DebugView::Count)];
+
+struct RenderSettings {
+    bool shadows = true;
+    bool ambientOcclusion = true;
+    bool bloom = true;
+    bool antialiasing = true;
+    bool fog = true;
+    bool occlusionCulling = true;
+    bool frustumFreeze = false;  // Keep culling from the old camera, to look at what was culled.
+    float renderScale = 1.0f;
+    float lodPixelError = 1.0f;
+    int forcedLod = -1;
+    int shadowResolution = 2048;
+    float budgetMs = 16.67f;
+    DebugView view = DebugView::Lit;
+
+    void loadEnvironment();  // The TPS_* variables documented in the README.
+};
+
+struct PassTiming {
+    std::string name;
+    double gpuMs = 0.0;
+    double smoothMs = 0.0;
+};
+
+// Every number here is read back from the GPU or measured, none are estimates.
+struct RenderStats {
+    std::uint32_t instances = 0;
+    std::uint32_t drawnEarly = 0;
+    std::uint32_t drawnLate = 0;
+    std::uint32_t frustumCulled = 0;
+    std::uint32_t occluded = 0;
+    std::uint32_t shadowInstances = 0;
+    std::uint32_t triangles = 0;
+    std::uint32_t shadowTriangles = 0;
+    std::uint32_t lightReferences = 0;
+    std::uint32_t lodCounts[kMaxLods] = {};
+    std::uint32_t lights = 0;
+    std::uint32_t particles = 0;
+    std::uint32_t meshBatches = 0;
+    std::uint64_t shadedPixels = 0;  // Fragment shader runs in the lighting pass.
+    std::uint64_t screenPixels = 0;
+    std::uint64_t sceneTriangles = 0;  // What a renderer without culling and LODs would submit.
+    double gpuMs = 0.0;
+    double recordMs = 0.0;
+    double waitMs = 0.0;
+    std::uint64_t gpuMemory = 0;
+};
+
+struct RenderView {
+    CameraView camera;
+    bool grid = false;
+    const std::vector<Entity>* selection = nullptr;
+    const LineList* lines = nullptr;
+    const LineList* editorLines = nullptr;
+};
+
+class SceneRenderer {
+public:
+    bool initialize(VulkanContext& context, AssetLibrary& assets, const std::string& shaderDirectory);
+    void shutdown();
+    void resize(std::uint32_t width, std::uint32_t height);
+    void render(VkCommandBuffer cmd, World& world, const RenderView& view);
+    // Must be called when the World's scene object was replaced or reloaded.
+    void invalidateScene() { poolVersion_ = 0; }
+    bool reloadShaders();
+
+    VkImageView output() const { return images_[Ldr].view; }
+    const GpuImage& outputImage() const { return images_[Ldr]; }
+    std::uint32_t outputVersion() const { return outputVersion_; }
+    VkImageView textureView(int id) const { return id >= 0 && id < static_cast<int>(textures_.size()) ? textures_[static_cast<std::size_t>(id)].view : VK_NULL_HANDLE; }
+    VkSampler sampler() const { return linearRepeat_; }
+
+    const RenderStats& stats() const { return stats_; }
+    const std::vector<PassTiming>& timings() const { return timings_; }
+    const RenderGraph& graph() const { return graph_; }
+
+    static Mat4 viewMatrix(const CameraView& camera);
+    static Mat4 projectionMatrix(const CameraView& camera, float aspect);
+
+    RenderSettings settings;
+
+private:
+    enum ImageId { Depth, HiZ, Shadow, AoRaw, Ao, Hdr, Bloom, Selection, Ldr, ImageCount };
+    enum BufferId { Instances, Meshes, Materials, Lights, Visible, DrawArgs, Visibility, Clusters, Stats, Particles, Lines, ArgsTemplate, StatsReadback, GlobalsBuffer, BufferCount };
+    enum PipelineId {
+        CullPipe, HizPipe, ClusterPipe, SsaoPipe, BloomPipe,
+        DepthPipe, ShadowPipe, LightingPipe, OverdrawPipe, SkyPipe, TransparentPipe, ParticlePipe, MaskPipe, PostPipe, GridPipe, LinePipe, LineHiddenPipe,
+        PipelineCount
+    };
+    struct Frame {
+        GpuBuffer buffers[BufferCount];  // Host visible, one set per frame in flight.
+        VkDescriptorSet set = VK_NULL_HANDLE;
+        std::uint32_t texturesWritten = 0;
+        std::vector<std::uint8_t> dirtyChunks;
+        bool instancesStale = true;
+        VkQueryPool timestamps = VK_NULL_HANDLE;
+        VkQueryPool pixelQuery = VK_NULL_HANDLE;
+        std::vector<std::string> timedPasses;
+        bool pending = false;
+        bool pixelsPending = false;
+        std::uint64_t materialVersion = 0;
+        std::size_t meshCount = 0;
+        std::uint64_t screenPixels = 0;
+    };
+    struct Push {
+        std::uint32_t mode = 0;
+        std::uint32_t pass = 0;
+        std::uint32_t argsBase = 0;
+        std::uint32_t direct = 0;
+        float data[4] = {};
+        float data2[4] = {};
+    };
+    struct Track {
+        RenderResourceState state = RenderResourceState::Undefined;
+        VkImageLayout layout = VK_IMAGE_LAYOUT_UNDEFINED;
+    };
+    struct GpuInstance {
+        float rows[12];
+        std::uint32_t mesh;
+        std::uint32_t material;
+        std::uint32_t flags;
+        std::uint32_t pad;
+    };
+
+    bool createPipelines(std::array<VkPipeline, PipelineCount>& out);
+    VkShaderModule loadShader(const std::string& name);
+    void createTargets();
+    void createShadowMap();
+    bool ensure(GpuBuffer& buffer, VkDeviceSize size, VkBufferUsageFlags usage, bool host, bool readback = false);
+    void uploadMeshes();
+    void uploadTextures(VkCommandBuffer cmd);
+    int uploadTexture(const TextureAsset& asset, GpuImage& image);
+    void syncMaterials(Frame& frame);
+    void syncInstances(World& world, Frame& frame);
+    void writeInstance(Scene& scene, std::size_t slot);
+    void fillGlobals(World& world, const RenderView& view, Frame& frame);
+    void gatherLights(World& world, Frame& frame);
+    void updateDescriptors(Frame& frame);
+    void collectResults(Frame& frame);
+    void buildGraph(bool selection, bool hasTransparent);
+    void barriersFor(VkCommandBuffer cmd, const CompiledRenderPass& pass);
+    void bind(VkCommandBuffer cmd, PipelineId id);
+    void push(VkCommandBuffer cmd, const Push& data);
+    void pushImages(VkCommandBuffer cmd, bool compute, std::initializer_list<std::tuple<std::uint32_t, VkImageView, VkImageLayout, VkSampler>> sampled, VkImageView storage = VK_NULL_HANDLE);
+    void beginPass(VkCommandBuffer cmd, std::uint32_t width, std::uint32_t height, VkImageView color, bool clearColor, VkImageView depth, bool clearDepth, bool depthWrite, bool flip = true);
+    void drawBatches(VkCommandBuffer cmd, std::uint32_t pass);
+    void bindGeometry(VkCommandBuffer cmd);
+    void dispatchCull(VkCommandBuffer cmd, std::uint32_t mode, std::uint32_t pass, std::uint32_t argsPass);
+    std::size_t meshCapacity() const { return meshCapacity_; }
+
+    VulkanContext* vk_ = nullptr;
+    AssetLibrary* assets_ = nullptr;
+    std::string shaderDirectory_;
+    std::array<GpuImage, ImageCount> images_{};
+    GpuBuffer shared_[BufferCount];  // GPU only buffers shared by all frames.
+    GpuBuffer vertices_;
+    GpuBuffer indices_;
+    std::size_t vertexCount_ = 0;
+    std::size_t indexCount_ = 0;
+    struct MeshSlot {
+        std::uint32_t firstIndex = 0;
+        std::int32_t vertexOffset = 0;
+    };
+    std::vector<MeshSlot> meshSlots_;
+    std::size_t meshCapacity_ = 256;
+    std::vector<GpuImage> textures_;
+    std::array<VkPipeline, PipelineCount> pipelines_{};
+    VkPipelineLayout layout_ = VK_NULL_HANDLE;
+    VkDescriptorSetLayout setLayout_ = VK_NULL_HANDLE;
+    VkDescriptorSetLayout pushLayout_ = VK_NULL_HANDLE;
+    VkDescriptorPool pool_ = VK_NULL_HANDLE;
+    VkSampler linearRepeat_ = VK_NULL_HANDLE;
+    VkSampler linearClamp_ = VK_NULL_HANDLE;
+    VkSampler nearestClamp_ = VK_NULL_HANDLE;
+    VkSampler shadowSampler_ = VK_NULL_HANDLE;
+    PFN_vkCmdPushDescriptorSetKHR pushDescriptors_ = nullptr;
+    std::array<Frame, kFramesInFlight> frames_;
+
+    std::vector<GpuInstance> instances_;
+    std::vector<std::uint32_t> perMesh_;
+    std::vector<std::uint32_t> transparent_;
+    std::uint64_t poolVersion_ = 0;
+    std::uint64_t sceneStructure_ = 0;
+    std::uint64_t instanceMaterialVersion_ = 0;
+    std::uint64_t sceneTriangles_ = 0;
+    bool resetVisibility_ = true;
+
+    RenderGraph graph_;
+    std::uint64_t graphKey_ = ~0ull;
+    std::unordered_map<std::string, Track> tracks_;
+    std::unordered_map<std::string, int> graphImages_;
+    std::unordered_map<std::string, std::function<void(VkCommandBuffer)>> executors_;
+
+    std::vector<ParticleInstance> particles_;
+    Mat4 cullViewProj_{};
+    Vec3 cullEye_{};
+    std::array<bool, 4> cascadeActive_{};
+    bool sunShadows_ = false;
+    RenderStats stats_;
+    std::vector<PassTiming> timings_;
+    std::uint32_t width_ = 0;
+    std::uint32_t height_ = 0;
+    std::uint32_t pendingWidth_ = 0;
+    std::uint32_t pendingHeight_ = 0;
+    std::uint32_t outputVersion_ = 0;
+    std::uint32_t lineCount_ = 0;
+    std::uint32_t worldLineCount_ = 0;
+};
+
+}  // namespace orange

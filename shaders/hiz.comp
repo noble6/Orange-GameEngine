@@ -1,0 +1,20 @@
+#version 460
+// Builds the farthest-depth pyramid. Depth is reversed, so farthest means minimum.
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(set = 1, binding = 0) uniform sampler2D src;
+layout(set = 1, binding = 4, r32f) uniform writeonly image2D dst;
+layout(push_constant) uniform Push { uint mode, a, b, c; vec4 data, data2; } pc;
+
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 size = imageSize(dst);
+    if (any(greaterThanEqual(p, size))) return;
+    ivec2 from = textureSize(src, 0);
+    // Cover every source texel this one touches; the first level is not an exact 2:1 step.
+    ivec2 lo = p * from / size;
+    ivec2 hi = min(((p + 1) * from + size - 1) / size, from);
+    float d = 1;
+    for (int y = lo.y; y < hi.y; ++y)
+        for (int x = lo.x; x < hi.x; ++x) d = min(d, texelFetch(src, ivec2(x, y), 0).r);
+    imageStore(dst, p, vec4(d));
+}

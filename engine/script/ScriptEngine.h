@@ -1,0 +1,60 @@
+#pragma once
+
+#include <filesystem>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+#include "engine/scene/Scene.h"
+
+struct lua_State;
+
+namespace orange {
+
+class World;
+struct CollisionEvent;
+
+// Lua 5.4 gameplay scripts. The state has no io, os or package access, and every callback runs under an
+// instruction budget, so a broken script reports an error instead of hanging or touching the system.
+class ScriptEngine {
+public:
+    explicit ScriptEngine(World& world) : world_(world) {}
+    ~ScriptEngine() { stop(); }
+    ScriptEngine(const ScriptEngine&) = delete;
+    ScriptEngine& operator=(const ScriptEngine&) = delete;
+
+    void start(unsigned seed);
+    void stop();
+    bool running() const { return lua_ != nullptr; }
+
+    void update(float dt);
+    void dispatch(const std::vector<CollisionEvent>& events);
+    void entityDestroyed(Script& script);
+
+    // Runs a chunk from the editor console and returns its printed result.
+    std::string evaluate(const std::string& code);
+    void reloadChanged();
+    int errors() const { return errors_; }
+
+    // Reads the "properties" table of a script without running a game, for the inspector.
+    static Json readProperties(const std::filesystem::path& file);
+
+    World& world() { return world_; }
+
+private:
+    bool ensureInstance(Entity e);
+    int loadClass(const std::string& file);
+    bool call(int args, int results, const std::string& what);
+    void callMethod(Entity e, const char* method, int extraArgs);
+
+    World& world_;
+    lua_State* lua_ = nullptr;
+    struct Class {
+        int ref = -2;
+        std::filesystem::file_time_type modified{};
+    };
+    std::unordered_map<std::string, Class> classes_;
+    int errors_ = 0;
+};
+
+}  // namespace orange

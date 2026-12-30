@@ -1,0 +1,119 @@
+#extension GL_GOOGLE_include_directive : require
+
+#define LOD_COUNT 5
+#define CASCADES 4
+#define CLUSTER_X 16
+#define CLUSTER_Y 9
+#define CLUSTER_Z 24
+#define CLUSTER_STRIDE 64
+
+#define FLAG_CAST_SHADOWS 1u
+#define FLAG_TRANSPARENT 2u
+
+struct Instance {
+    vec4 row0, row1, row2;
+    uint mesh;
+    uint material;
+    uint flags;
+    uint pad;
+};
+
+struct Lod {
+    uint firstIndex;
+    uint indexCount;
+    float error;
+    uint pad;
+};
+
+struct Mesh {
+    vec4 sphere;
+    uint lodCount;
+    int vertexOffset;
+    uint pad0, pad1;
+    Lod lods[LOD_COUNT];
+};
+
+struct Material {
+    vec4 baseColor;
+    vec4 emissive;   // rgb already multiplied by strength
+    vec4 params;     // metallic, roughness, normal strength, uv scale
+    uint albedoMap, normalMap, ormMap, flags;  // flags: 1 = world space UV
+};
+
+struct GpuLight {
+    vec4 positionRange;
+    vec4 color;      // w: 0 = point, 1 = spot
+    vec4 direction;  // w: cos outer
+    vec4 params;     // x: cos inner
+};
+
+layout(set = 0, binding = 0, std140) uniform Globals {
+    mat4 view, proj, viewProj, invViewProj;
+    vec4 frustum[6];
+    mat4 cascade[CASCADES];
+    vec4 cascadeScale[CASCADES];   // clip units per world unit on x, y, z; w: world size of one texel
+    vec4 cascadeSplits;
+    vec4 eye;                      // w: time
+    vec4 viewport;                 // size, 1 / size
+    vec4 sunDirection;             // towards the sun, w: 1 if there is one
+    vec4 sunColor;                 // w: 1 if shadowed
+    vec4 skyTop;                   // w: sky intensity
+    vec4 skyHorizon;               // w: ambient
+    vec4 ground;
+    vec4 fogColor;                 // w: density
+    vec4 fogParams;                // x: height falloff
+    vec4 post;                     // exposure, bloom, vignette, saturation
+    vec4 ao;                       // strength, radius, enabled
+    vec4 lod;                      // projection scale, pixel error, near plane, forced lod or -1
+    vec4 cluster;                  // log scale, log bias, near, far
+    vec4 hiz;                      // width, height, mips, occlusion enabled
+    uvec4 counts;                  // instances, lights, meshes, debug mode
+} g;
+
+layout(set = 0, binding = 1, std430) readonly buffer Instances { Instance instances[]; };
+layout(set = 0, binding = 2, std430) readonly buffer Meshes { Mesh meshes[]; };
+layout(set = 0, binding = 3, std430) readonly buffer Materials { Material materials[]; };
+layout(set = 0, binding = 4, std430) readonly buffer Lights { GpuLight lights[]; };
+
+layout(push_constant) uniform Push {
+    uint mode;
+    uint pass;
+    uint argsBase;
+    uint direct;   // instance index + 1 for direct draws, 0 when reading the visible list
+    vec4 data;
+    vec4 data2;
+} pc;
+
+vec3 transformPoint(Instance i, vec3 p) {
+    vec4 h = vec4(p, 1);
+    return vec3(dot(i.row0, h), dot(i.row1, h), dot(i.row2, h));
+}
+
+vec3 skyColor(vec3 d) {
+    float up = clamp(d.y, 0, 1);
+    vec3 c = mix(g.skyHorizon.rgb, g.skyTop.rgb, 1 - pow(1 - up, 3));
+    c = mix(c, g.ground.rgb, smoothstep(0.0, -0.18, d.y));
+    if (g.sunDirection.w > 0) {
+        float s = max(dot(d, g.sunDirection.xyz), 0);
+        c += g.sunColor.rgb * (0.06 * pow(s, 24) + 0.02 * pow(s, 4)) * smoothstep(-0.2, 0.05, d.y);
+    }
+    return c * g.skyTop.w;
+}
+
+// Exponential height fog, integrated analytically so it needs no pass of its own.
+vec3 applyFog(vec3 color, vec3 world) {
+    float density = g.fogColor.w;
+    if (density <= 0) return color;
+    vec3 ray = world - g.eye.xyz;
+    float dist = length(ray);
+    float k = max(g.fogParams.x, 1e-4);
+    float h = clamp(ray.y * k, -40.0, 40.0);
+    float line = abs(h) > 1e-3 ? (1 - exp(-h)) / h : 1.0;
+    float amount = density * dist * exp(-clamp(g.eye.y * k, -10.0, 40.0)) * line;
+    float f = 1 - exp(-max(amount, 0));
+    vec3 fog = g.fogColor.rgb * g.skyTop.w;
+    if (g.sunDirection.w > 0) {
+        fog += g.sunColor.rgb * 0.08 * pow(max(dot(ray / max(dist, 1e-3), g.sunDirection.xyz), 0), 8);
+    }
+    return mix(color, fog, f);
+}

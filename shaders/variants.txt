@@ -1,0 +1,21 @@
+# compiled name        source            defines
+cull.comp              cull.comp
+hiz.comp               hiz.comp
+clusters.comp          clusters.comp
+ssao.comp              ssao.comp
+bloom.comp             bloom.comp
+mesh.vert              mesh.vert
+mesh_depth.vert        mesh.vert         -DDEPTH_ONLY
+mesh_shadow.vert       mesh.vert         -DSHADOW
+mesh.frag              mesh.frag
+mesh_overdraw.frag     mesh.frag         -DOVERDRAW
+mesh_transparent.frag  mesh.frag         -DTRANSPARENT
+mask.frag              mask.frag
+sky.frag               sky.frag
+fullscreen.vert        fullscreen.vert
+post.frag              post.frag
+grid.frag              grid.frag
+line.vert              line.vert
+line.frag              line.frag
+particle.vert          particle.vert
+particle.frag          particle.frag

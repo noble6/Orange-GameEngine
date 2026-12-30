@@ -1,0 +1,142 @@
+#pragma once
+
+#include <cstdint>
+#include <unordered_map>
+#include <vector>
+
+#include "engine/scene/Scene.h"
+
+namespace orange {
+
+struct RayHit {
+    Entity entity = kNoEntity;
+    Vec3 point{};
+    Vec3 normal{};
+    float distance = 0.0f;
+};
+
+struct CollisionEvent {
+    Entity a = kNoEntity;
+    Entity b = kNoEntity;
+    bool trigger = false;
+    bool begin = true;
+    Vec3 point{};
+    float impulse = 0.0f;
+};
+
+struct PhysicsStats {
+    int bodies = 0;
+    int awake = 0;
+    int pairs = 0;
+    int contacts = 0;
+};
+
+// Deterministic rigid body simulation. Single threaded, fixed step, no hash iteration in the solver:
+// the same scene and inputs give the same result on the same build.
+class PhysicsWorld {
+public:
+    void start(Scene& scene);
+    void stop();
+    void step(Scene& scene, float dt);
+
+    bool raycast(const Vec3& origin, const Vec3& direction, float maxDistance, RayHit& hit, Entity ignore = kNoEntity) const;
+    void overlapSphere(const Vec3& center, float radius, std::vector<Entity>& out) const;
+
+    void setVelocity(Entity e, const Vec3& velocity);
+    Vec3 velocity(Entity e) const;
+    void setAngularVelocity(Entity e, const Vec3& velocity);
+    void applyImpulse(Entity e, const Vec3& impulse, const Vec3* point = nullptr);
+    void teleport(Scene& scene, Entity e);
+
+    // Slides a CharacterController by (velocity * dt), resolving collisions.
+    void moveCharacter(Scene& scene, Entity e, float dt);
+
+    const std::vector<CollisionEvent>& events() const { return events_; }
+    const PhysicsStats& stats() const { return stats_; }
+
+private:
+    struct Body {
+        Entity entity = kNoEntity;
+        int type = RigidBody::Static;
+        int shape = Collider::Box;
+        bool trigger = false;
+        bool character = false;
+        bool lockRotation = false;
+        Vec3 half{0.5f, 0.5f, 0.5f};
+        float radius = 0.5f;      // Sphere and capsule.
+        float halfSegment = 0.0f;  // Capsule, along local Y.
+        Vec3 offset{};             // Scaled collider offset in body space.
+        Vec3 position{};           // Collider center in world space.
+        Quat rotation{};
+        Vec3 velocity{};
+        Vec3 angular{};
+        float invMass = 0.0f;
+        Vec3 invInertia{};
+        float friction = 0.6f;
+        float restitution = 0.0f;
+        float linearDamping = 0.0f;
+        float angularDamping = 0.0f;
+        float gravityScale = 1.0f;
+        float sleepTime = 0.0f;
+        bool asleep = false;
+        Vec3 aabbMin{};
+        Vec3 aabbMax{};
+        // Per step scratch.
+        Vec3 deltaPosition{};
+        Vec3 startPosition{};
+        Quat startRotation{};
+        int island = 0;
+    };
+
+    struct ContactPoint {
+        Vec3 position{};
+        float separation = 0.0f;
+        float normalImpulse = 0.0f;
+        float tangentImpulse[2] = {0.0f, 0.0f};
+        float maxImpulse = 0.0f;
+        Vec3 rA{}, rB{};
+        float adjusted = 0.0f;
+        float normalMass = 0.0f;
+        float tangentMass[2] = {0.0f, 0.0f};
+        float approach = 0.0f;
+    };
+
+    struct Manifold {
+        int a = 0;
+        int b = 0;
+        std::uint64_t key = 0;
+        Vec3 normal{};  // From a to b.
+        Vec3 tangent[2];
+        int count = 0;
+        ContactPoint points[4];
+        float friction = 0.0f;
+        float restitution = 0.0f;
+    };
+
+    void sync(Scene& scene);
+    void buildBody(Scene& scene, Entity e, Body& body) const;
+    static void updateBounds(Body& body, float margin);
+    static bool collide(const Body& a, const Body& b, Manifold& m, float margin);
+    void broadphase();
+    void solve(float dt, const Vec3& gravity);
+    void updateSleep(float dt);
+    Body* bodyOf(Entity e);
+    const Body* bodyOf(Entity e) const;
+    static bool rayBody(const Body& body, const Vec3& origin, const Vec3& direction, float maxDistance, RayHit& hit);
+    static Vec3 applyInverseInertia(const Body& b, const Vec3& v);
+    void wake(Body& b) const;
+
+    std::vector<Body> bodies_;
+    std::unordered_map<Entity, int> index_;
+    std::vector<int> order_;
+    std::vector<std::pair<int, int>> pairs_;
+    std::vector<Manifold> manifolds_;
+    std::vector<Manifold> previous_;
+    std::vector<std::uint64_t> triggers_;
+    std::vector<std::uint64_t> previousTriggers_;
+    std::vector<CollisionEvent> events_;
+    std::uint64_t structure_ = 0;
+    PhysicsStats stats_;
+};
+
+}  // namespace orange

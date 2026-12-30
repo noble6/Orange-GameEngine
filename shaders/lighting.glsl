@@ -1,0 +1,147 @@
+#extension GL_EXT_nonuniform_qualifier : require
+layout(set = 0, binding = 8, std430) readonly buffer Clusters { uint clusters[]; };
+layout(set = 0, binding = 11) uniform sampler2D textures[];
+layout(set = 1, binding = 0) uniform sampler2DArrayShadow shadowMap;
+layout(set = 1, binding = 1) uniform sampler2D aoMap;
+
+const float PI = 3.14159265;
+
+vec3 perturbNormal(vec3 n, vec3 world, vec2 uv, vec3 t) {
+    vec3 dp1 = dFdx(world), dp2 = dFdy(world);
+    vec2 du1 = dFdx(uv), du2 = dFdy(uv);
+    vec3 p2 = cross(dp2, n), p1 = cross(n, dp1);
+    vec3 T = p2 * du1.x + p1 * du2.x;
+    vec3 B = p2 * du1.y + p1 * du2.y;
+    float m = max(dot(T, T), dot(B, B));
+    if (m < 1e-20) return n;
+    float k = inversesqrt(m);
+    return normalize(T * (k * t.x) - B * (k * t.y) + n * t.z);
+}
+
+vec3 brdf(vec3 n, vec3 v, vec3 l, vec3 albedo, vec3 f0, float rough) {
+    vec3 h = normalize(v + l);
+    float nl = max(dot(n, l), 0), nv = max(dot(n, v), 1e-4), nh = max(dot(n, h), 0), vh = max(dot(v, h), 0);
+    float a = rough * rough, a2 = a * a;
+    float d = nh * nh * (a2 - 1) + 1;
+    float D = a2 / (PI * d * d);
+    float V = 0.5 / max(nl * sqrt(nv * nv * (1 - a2) + a2) + nv * sqrt(nl * nl * (1 - a2) + a2), 1e-5);
+    vec3 F = f0 + (1 - f0) * pow(1 - vh, 5);
+    return (albedo / PI * (1 - F) + D * V * F) * nl;
+}
+
+int cascadeFor(vec3 world) {
+    float z = -(g.view * vec4(world, 1)).z;
+    for (int i = 0; i < CASCADES; ++i) if (z < g.cascadeSplits[i]) return i;
+    return CASCADES;
+}
+
+float sampleCascade(vec3 world, vec3 n, int c) {
+    float texel = g.cascadeScale[c].w;
+    float slope = 1 - max(dot(n, g.sunDirection.xyz), 0);
+    vec3 p = (g.cascade[c] * vec4(world + n * texel * (1.0 + 2.0 * slope), 1)).xyz;
+    vec2 uv = p.xy * vec2(0.5, -0.5) + 0.5;
+    if (p.z >= 1) return 1;
+    vec2 t = 1.0 / vec2(textureSize(shadowMap, 0).xy);
+    float s = 0;
+    for (int y = -1; y <= 1; ++y)
+        for (int x = -1; x <= 1; ++x) s += texture(shadowMap, vec4(uv + vec2(x, y) * t * 1.1, c, p.z));
+    return s / 9;
+}
+
+float sunShadow(vec3 world, vec3 n) {
+    if (g.sunColor.w == 0) return 1;
+    int c = cascadeFor(world);
+    if (c >= CASCADES) return 1;
+    float s = sampleCascade(world, n, c);
+    // Blend into the next cascade near the edge so the seam does not show.
+    float z = -(g.view * vec4(world, 1)).z;
+    float start = c == 0 ? 0 : g.cascadeSplits[c - 1];
+    float t = (z - start) / (g.cascadeSplits[c] - start);
+    if (t > 0.88) {
+        float next = c + 1 < CASCADES ? sampleCascade(world, n, c + 1) : 1.0;
+        s = mix(s, next, (t - 0.88) / 0.12);
+    }
+    return s;
+}
+
+uint clusterIndex(vec2 frag, float z) {
+    uint slice = uint(clamp(log2(max(z, 1e-4)) * g.cluster.x + g.cluster.y, 0, CLUSTER_Z - 1));
+    uvec2 tile = uvec2(clamp(frag * g.viewport.zw, 0.0, 0.9999) * vec2(CLUSTER_X, CLUSTER_Y));
+    return (tile.x + tile.y * CLUSTER_X + slice * CLUSTER_X * CLUSTER_Y) * CLUSTER_STRIDE;
+}
+
+struct Surface {
+    vec3 albedo;
+    vec3 normal;
+    vec3 emissive;
+    float metallic, roughness, alpha, occlusion;
+};
+
+Surface evaluateSurface(Material m, vec3 world, vec3 normal, vec2 uv) {
+    vec3 n = normalize(normal);
+    if ((m.flags & 1u) != 0) {
+        vec3 a = abs(n);
+        uv = a.y > max(a.x, a.z) ? world.xz * vec2(1, 1) : (a.x > a.z ? vec2(world.z * -sign(n.x), -world.y) : vec2(world.x * sign(n.z), -world.y));
+    }
+    uv *= m.params.w;
+    Surface s;
+    vec4 base = m.baseColor * texture(textures[nonuniformEXT(m.albedoMap)], uv);
+    vec3 orm = texture(textures[nonuniformEXT(m.ormMap)], uv).rgb;
+    s.albedo = base.rgb;
+    s.alpha = base.a;
+    s.occlusion = orm.r;
+    s.roughness = clamp(m.params.y * orm.g, 0.045, 1);
+    s.metallic = m.params.x * orm.b;
+    s.emissive = m.emissive.rgb;
+    s.normal = n;
+    if (m.normalMap != 1) {
+        vec3 t = vec3(texture(textures[nonuniformEXT(m.normalMap)], uv).xy * 2 - 1, 0);
+        t.z = sqrt(max(1 - dot(t.xy, t.xy), 0.0));
+        t.xy *= m.params.z;
+        s.normal = perturbNormal(n, world, uv, normalize(t));
+    }
+    return s;
+}
+
+vec3 shade(Surface s, vec3 geometric, vec3 world, vec2 frag, float ao, out uint lightCount) {
+    vec3 v = normalize(g.eye.xyz - world);
+    vec3 n = s.normal;
+    vec3 f0 = mix(vec3(0.04), s.albedo, s.metallic);
+    vec3 diffuse = s.albedo * (1 - s.metallic);
+    vec3 color = s.emissive;
+
+    if (g.sunDirection.w > 0 && dot(n, g.sunDirection.xyz) > 0) {
+        float shadow = sunShadow(world, normalize(geometric));
+        if (shadow > 0) color += brdf(n, v, g.sunDirection.xyz, diffuse, f0, s.roughness) * g.sunColor.rgb * shadow;
+    }
+
+    float z = -(g.view * vec4(world, 1)).z;
+    uint at = clusterIndex(frag, z);
+    lightCount = clusters[at];
+    for (uint i = 0; i < lightCount; ++i) {
+        GpuLight light = lights[clusters[at + 1 + i]];
+        vec3 d = light.positionRange.xyz - world;
+        float d2 = dot(d, d);
+        float range = light.positionRange.w;
+        if (d2 > range * range) continue;
+        vec3 l = d * inversesqrt(max(d2, 1e-6));
+        float window = clamp(1 - pow(d2 / (range * range), 2), 0, 1);
+        float power = window * window / max(d2, 0.01);
+        if (light.color.w > 0) power *= smoothstep(light.direction.w, light.params.x, dot(-l, light.direction.xyz));
+        if (power > 0) color += brdf(n, v, l, diffuse, f0, s.roughness) * light.color.rgb * power;
+    }
+
+    // Ambient from the analytic sky: hemisphere irradiance plus a rough mirror direction.
+    float occlusion = ao * s.occlusion;
+    vec3 up = mix(g.skyHorizon.rgb, g.skyTop.rgb, 0.45);
+    vec3 irradiance = mix(g.ground.rgb * 0.6, up, n.y * 0.5 + 0.5) * g.skyTop.w;
+    vec3 r = reflect(-v, n);
+    vec3 mirror = mix(skyColor(r), mix(g.ground.rgb * 0.6, up, r.y * 0.5 + 0.5) * g.skyTop.w, s.roughness * (2 - s.roughness));
+    float nv = max(dot(n, v), 0);
+    vec4 k = s.roughness * vec4(-1, -0.0275, -0.572, 0.022) + vec4(1, 0.0425, 1.04, -0.04);
+    float a004 = min(k.x * k.x, exp2(-9.28 * nv)) * k.x + k.y;
+    vec2 ab = vec2(-1.04, 1.04) * a004 + k.zw;
+    float specOcclusion = clamp(pow(nv + occlusion, exp2(-16 * s.roughness - 1)) - 1 + occlusion, 0, 1);
+    color += (diffuse * irradiance * occlusion + mirror * (f0 * ab.x + ab.y) * specOcclusion) * g.skyHorizon.w;
+    return color;
+}

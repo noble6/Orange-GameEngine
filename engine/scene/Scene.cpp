@@ -1,0 +1,461 @@
+#include "engine/scene/Scene.h"
+
+#include <algorithm>
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <random>
+
+#include "engine/core/Log.h"
+
+namespace orange {
+namespace {
+
+// Scene files come from disk, downloads and merges: a field of the wrong type falls back to its default.
+std::string textOr(const Json& json, const char* key, const char* fallback) {
+    const auto it = json.find(key);
+    return it != json.end() && it->is_string() ? it->get<std::string>() : fallback;
+}
+
+bool activeOr(const Json& json) {
+    const auto it = json.find("active");
+    return it == json.end() || !it->is_boolean() || it->get<bool>();
+}
+
+}  // namespace
+
+
+std::string uuidToString(std::uint64_t uuid) {
+    char text[20];
+    std::snprintf(text, sizeof(text), "%016llx", static_cast<unsigned long long>(uuid));
+    return text;
+}
+
+std::uint64_t uuidFromString(const std::string& text) {
+    return std::strtoull(text.c_str(), nullptr, 16);
+}
+
+std::uint64_t Scene::newUuid() {
+    if (uuidState_ == 0) {
+        std::random_device device;
+        uuidState_ = (static_cast<std::uint64_t>(device()) << 32) ^ device();
+    }
+    for (;;) {
+        uuidState_ += 0x9E3779B97F4A7C15ull;
+        std::uint64_t z = uuidState_;
+        z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ull;
+        z = (z ^ (z >> 27)) * 0x94D049BB133111EBull;
+        z ^= z >> 31;
+        if (z != 0 && byUuid_.count(z) == 0) {
+            return z;
+        }
+    }
+}
+
+Entity Scene::create(std::string name, Entity parent, std::uint64_t uuid) {
+    std::uint32_t index;
+    if (!free_.empty()) {
+        index = free_.back();
+        free_.pop_back();
+    } else {
+        index = static_cast<std::uint32_t>(generations_.size());
+        generations_.push_back(0);
+        alive_.push_back(false);
+    }
+    alive_[index] = true;
+    const Entity e = index | (static_cast<Entity>(generations_[index]) << 24);
+
+    Info& i = add<Info>(e);
+    i.name = std::move(name);
+    i.uuid = uuid != 0 && byUuid_.count(uuid) == 0 ? uuid : newUuid();
+    byUuid_[i.uuid] = e;
+
+    add<Transform>(e).parent = valid(parent) ? parent : kNoEntity;
+    if (valid(parent)) {
+        transform(parent).children.push_back(e);
+    } else {
+        roots_.push_back(e);
+    }
+    markDirty(e);
+    ++structureVersion;
+    return e;
+}
+
+void Scene::unlink(Entity e) {
+    const Entity parent = transform(e).parent;
+    std::vector<Entity>& list = valid(parent) ? transform(parent).children : roots_;
+    list.erase(std::remove(list.begin(), list.end(), e), list.end());
+}
+
+void Scene::collectSubtree(Entity e, std::vector<Entity>& out) {
+    const std::size_t first = out.size();
+    out.push_back(e);
+    for (std::size_t i = first; i < out.size(); ++i) {
+        for (const Entity c : transform(out[i]).children) {
+            out.push_back(c);
+        }
+    }
+}
+
+void Scene::destroy(Entity entity) {
+    if (!valid(entity)) {
+        return;
+    }
+    unlink(entity);
+    std::vector<Entity> all;
+    collectSubtree(entity, all);
+    for (const Entity e : all) {
+        const std::uint32_t index = e & 0xFFFFFFu;
+        byUuid_.erase(info(e).uuid);
+        std::apply([index](auto&... pools) { (pools.remove(index), ...); }, pools_);
+        alive_[index] = false;
+        generations_[index] = static_cast<std::uint8_t>((generations_[index] + 1) & 0x7F);
+        free_.push_back(index);
+    }
+    ++structureVersion;
+}
+
+void Scene::clear() {
+    std::apply([](auto&... pools) { (pools.clear(), ...); }, pools_);
+    generations_.clear();
+    alive_.clear();
+    free_.clear();
+    roots_.clear();
+    dirty_.clear();
+    moved_.clear();
+    byUuid_.clear();
+    ++structureVersion;
+}
+
+void Scene::markDirty(Entity e) {
+    Transform* t = get<Transform>(e);
+    if (t != nullptr && !t->queued) {
+        t->queued = true;
+        dirty_.push_back(e);
+    }
+}
+
+void Scene::updateTransforms() {
+    if (dirty_.empty()) {
+        return;
+    }
+    ++transformEpoch_;
+    std::vector<Entity> stack;
+    for (const Entity e : dirty_) {
+        Transform* t = get<Transform>(e);
+        if (t == nullptr || !t->queued) {
+            continue;
+        }
+        // Start from the topmost dirty ancestor so each subtree is walked once.
+        Entity top = e;
+        for (Entity p = t->parent; valid(p); p = transform(p).parent) {
+            if (transform(p).queued) {
+                top = p;
+            }
+        }
+        stack.push_back(top);
+        while (!stack.empty()) {
+            const Entity current = stack.back();
+            stack.pop_back();
+            Transform& c = transform(current);
+            c.queued = false;
+            const Mat4 local = composeTransform(c.position, c.rotation, c.scale);
+            c.world = valid(c.parent) ? transform(c.parent).world * local : local;
+            c.display = c.world;
+            if (c.fresh) {
+                c.previous = c.world;
+                c.fresh = false;
+            }
+            moved_.push_back(current);
+            stack.insert(stack.end(), c.children.begin(), c.children.end());
+        }
+    }
+    dirty_.clear();
+}
+
+bool Scene::isAncestor(Entity ancestor, Entity e) {
+    for (Entity p = e; valid(p); p = transform(p).parent) {
+        if (p == ancestor) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void Scene::setParent(Entity child, Entity parent, bool keepWorld, int position) {
+    if (!valid(child) || isAncestor(child, parent)) {
+        return;
+    }
+    updateTransforms();
+    const Mat4 world = transform(child).world;
+    unlink(child);
+    Transform& t = transform(child);
+    t.parent = valid(parent) ? parent : kNoEntity;
+    std::vector<Entity>& list = valid(parent) ? transform(parent).children : roots_;
+    if (position >= 0 && position < static_cast<int>(list.size())) {
+        list.insert(list.begin() + position, child);
+    } else {
+        list.push_back(child);
+    }
+    if (keepWorld) {
+        const Mat4 local = valid(parent) ? inverse(transform(parent).world) * world : world;
+        decomposeTransform(local, t.position, t.rotation, t.scale);
+    }
+    markDirty(child);
+    ++structureVersion;
+}
+
+void Scene::setWorldTransform(Entity e, const Vec3& position, const Quat& rotation) {
+    Transform& t = transform(e);
+    if (valid(t.parent)) {
+        updateTransforms();
+        Vec3 pp;
+        Quat pq;
+        Vec3 ps;
+        decomposeTransform(transform(t.parent).world, pp, pq, ps);
+        t.position = transformPoint(inverse(transform(t.parent).world), position);
+        t.rotation = normalized(conjugate(pq) * rotation);
+    } else {
+        t.position = position;
+        t.rotation = rotation;
+    }
+    markDirty(e);
+}
+
+bool Scene::activeInHierarchy(Entity e) {
+    for (Entity p = e; valid(p); p = transform(p).parent) {
+        if (!info(p).active) {
+            return false;
+        }
+    }
+    return true;
+}
+
+void Scene::setActive(Entity e, bool active) {
+    if (valid(e) && info(e).active != active) {
+        info(e).active = active;
+        ++structureVersion;
+        pool<MeshRenderer>().touch();
+    }
+}
+
+Entity Scene::find(std::string_view name) {
+    Pool<Info>& infos = pool<Info>();
+    for (std::size_t i = 0; i < infos.size(); ++i) {
+        if (infos.data()[i].name == name) {
+            return infos.entities()[i];
+        }
+    }
+    return kNoEntity;
+}
+
+Entity Scene::findUuid(std::uint64_t uuid) const {
+    const auto it = byUuid_.find(uuid);
+    return it != byUuid_.end() ? it->second : kNoEntity;
+}
+
+Json Scene::saveEntity(Entity e) {
+    Json json;
+    const Info& i = info(e);
+    json["id"] = uuidToString(i.uuid);
+    json["name"] = i.name;
+    if (!i.active) {
+        json["active"] = false;
+    }
+    Transform& t = transform(e);
+    if (valid(t.parent)) {
+        json["parent"] = uuidToString(info(t.parent).uuid);
+    }
+    Json& components = json["components"];
+    JsonWriter tw{components["Transform"]};
+    t.reflect(tw);
+    forEachType(OptionalComponents{}, [&]<class T>() {
+        if (T* c = get<T>(e)) {
+            Json& out = components[T::kName];
+            out = Json::object();
+            JsonWriter w{out};
+            c->reflect(w);
+            if constexpr (std::is_same_v<T, Script>) {
+                out["properties"] = c->properties;
+            }
+        }
+    });
+    return json;
+}
+
+void Scene::applyEntity(Entity e, const Json& json) {
+    Info& i = info(e);
+    i.name = textOr(json, "name", "Entity");
+    i.active = activeOr(json);
+    const auto it = json.find("components");
+    if (it == json.end() || !it->is_object()) {
+        return;
+    }
+    const Json& components = *it;
+    if (const auto t = components.find("Transform"); t != components.end()) {
+        JsonReader r{*t};
+        transform(e).reflect(r);
+    }
+    forEachType(OptionalComponents{}, [&]<class T>() {
+        const auto c = components.find(T::kName);
+        if (c == components.end() || !c->is_object()) {
+            remove<T>(e);
+            return;
+        }
+        T fresh{};
+        JsonReader r{*c};
+        fresh.reflect(r);
+        if constexpr (std::is_same_v<T, Script>) {
+            const auto p = c->find("properties");
+            if (p != c->end() && p->is_object()) {
+                fresh.properties = *p;
+            }
+        }
+        add<T>(e) = std::move(fresh);
+        pool<T>().touch();
+    });
+    markDirty(e);
+    ++structureVersion;
+}
+
+Entity Scene::loadEntity(const Json& json, bool keepUuid) {
+    const std::uint64_t uuid = keepUuid ? uuidFromString(textOr(json, "id", "")) : 0;
+    const Entity e = create("Entity", kNoEntity, uuid);
+    applyEntity(e, json);
+    return e;
+}
+
+Json Scene::saveSubtree(Entity e) {
+    std::vector<Entity> all;
+    collectSubtree(e, all);
+    Json list = Json::array();
+    for (const Entity c : all) {
+        list.push_back(saveEntity(c));
+    }
+    list[0].erase("parent");
+    return Json{{"version", 1}, {"entities", std::move(list)}};
+}
+
+Entity Scene::loadSubtree(const Json& json, Entity parent) {
+    const auto list = json.find("entities");
+    if (list == json.end() || !list->is_array() || list->empty()) {
+        return kNoEntity;
+    }
+    std::unordered_map<std::string, Entity> remap;
+    Entity root = kNoEntity;
+    for (const Json& item : *list) {
+        const Entity e = loadEntity(item, false);
+        remap[textOr(item, "id", "")] = e;
+        const auto p = remap.find(item.value("parent", std::string("-")));
+        if (root == kNoEntity) {
+            root = e;
+            if (valid(parent)) {
+                setParent(e, parent, false);
+            }
+        } else {
+            setParent(e, p != remap.end() ? p->second : root, false);
+        }
+    }
+    return root;
+}
+
+Entity Scene::duplicate(Entity e) {
+    const Entity copy = loadSubtree(saveSubtree(e), transform(e).parent);
+    return copy;
+}
+
+Json Scene::save() {
+    Json json;
+    json["version"] = 1;
+    JsonWriter w{json["environment"]};
+    environment.reflect(w);
+    Json& list = json["entities"];
+    list = Json::array();
+    std::vector<Entity> all;
+    for (const Entity r : roots_) {
+        collectSubtree(r, all);
+    }
+    for (const Entity e : all) {
+        list.push_back(saveEntity(e));
+    }
+    return json;
+}
+
+bool Scene::load(const Json& json, std::string* error) {
+    const auto list = json.find("entities");
+    if (!json.is_object() || list == json.end() || !list->is_array()) {
+        if (error != nullptr) {
+            *error = "not a scene file (no entity list)";
+        }
+        return false;
+    }
+    clear();
+    environment = Environment{};
+    if (const auto env = json.find("environment"); env != json.end()) {
+        JsonReader r{*env};
+        environment.reflect(r);
+    }
+    // Two passes, so a parent may appear after its children in the file.
+    std::vector<std::pair<Entity, std::uint64_t>> links;
+    for (const Json& item : *list) {
+        const Entity e = loadEntity(item, true);
+        const std::string parent = textOr(item, "parent", "");
+        links.emplace_back(e, parent.empty() ? 0 : uuidFromString(parent));
+    }
+    roots_.clear();
+    for (const auto& [e, parentId] : links) {
+        const Entity parent = parentId != 0 ? findUuid(parentId) : kNoEntity;
+        if (valid(parent) && !isAncestor(e, parent)) {
+            transform(e).parent = parent;
+            transform(parent).children.push_back(e);
+        } else {
+            roots_.push_back(e);
+        }
+    }
+    updateTransforms();
+    return true;
+}
+
+bool Scene::saveFile(const std::string& path) {
+    // Write next to the target and rename, so a crash cannot leave half a scene behind.
+    const std::string temp = path + ".tmp";
+    {
+        std::ofstream out(temp);
+        if (!out) {
+            ORANGE_ERROR("Cannot write %s", path.c_str());
+            return false;
+        }
+        out << save().dump(1) << '\n';
+        if (!out.flush()) {
+            ORANGE_ERROR("Cannot write %s", path.c_str());
+            return false;
+        }
+    }
+    std::error_code ec;
+    std::filesystem::rename(temp, path, ec);
+    if (ec) {
+        ORANGE_ERROR("Cannot write %s: %s", path.c_str(), ec.message().c_str());
+        return false;
+    }
+    return true;
+}
+
+bool Scene::loadFile(const std::string& path) {
+    std::ifstream in(path);
+    if (!in) {
+        ORANGE_ERROR("Cannot open scene %s", path.c_str());
+        return false;
+    }
+    std::string error;
+    try {
+        if (load(Json::parse(in), &error)) {
+            return true;
+        }
+    } catch (const std::exception& e) {
+        error = e.what();
+    }
+    ORANGE_ERROR("Cannot load scene %s: %s", path.c_str(), error.c_str());
+    return false;
+}
+
+}  // namespace orange

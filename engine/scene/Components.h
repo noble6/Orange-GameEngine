@@ -1,0 +1,300 @@
+#pragma once
+
+#include <cstdint>
+#include <string>
+#include <tuple>
+#include <vector>
+
+#include "engine/scene/Reflect.h"
+
+namespace orange {
+
+using Entity = std::uint32_t;
+constexpr Entity kNoEntity = 0xFFFFFFFFu;
+
+struct Info {
+    std::string name = "Entity";
+    std::uint64_t uuid = 0;
+    bool active = true;
+};
+
+struct Transform {
+    static constexpr const char* kName = "Transform";
+    Vec3 position{};
+    Quat rotation{};
+    Vec3 scale{1.0f, 1.0f, 1.0f};
+
+    // Runtime state, owned by Scene.
+    Entity parent = kNoEntity;
+    std::vector<Entity> children;
+    Mat4 world{};
+    Mat4 previous{};  // World matrix at the start of the current simulation tick.
+    Mat4 display{};   // What gets drawn: interpolated between previous and world while playing.
+    bool queued = false;
+    bool fresh = true;
+
+    template <class V>
+    void reflect(V& v) {
+        v.field("position", position);
+        v.field("rotation", rotation);
+        v.field("scale", scale);
+    }
+};
+
+struct MeshRenderer {
+    static constexpr const char* kName = "MeshRenderer";
+    std::string mesh = "builtin:cube";
+    std::string material = "builtin:default";
+    bool visible = true;
+    bool castShadows = true;
+
+    template <class V>
+    void reflect(V& v) {
+        v.field("mesh", mesh, kind(FieldKind::Mesh));
+        v.field("material", material, kind(FieldKind::Material));
+        v.field("visible", visible);
+        v.field("castShadows", castShadows);
+    }
+};
+
+struct Light {
+    static constexpr const char* kName = "Light";
+    enum Type { Directional, Point, Spot };
+    static constexpr const char* kTypes[] = {"Directional", "Point", "Spot"};
+    int type = Point;
+    Vec3 color{1.0f, 1.0f, 1.0f};
+    float intensity = 10.0f;
+    float range = 10.0f;
+    float innerAngle = 20.0f;
+    float outerAngle = 35.0f;
+    bool castShadows = true;
+
+    template <class V>
+    void reflect(V& v) {
+        v.field("type", type, choice(kTypes));
+        v.field("color", color, kind(FieldKind::Color));
+        v.field("intensity", intensity, orange::range(0.0f, 1000.0f, 0.1f));
+        v.field("range", range, orange::range(0.1f, 500.0f, 0.1f, "Point and spot lights only"));
+        v.field("innerAngle", innerAngle, orange::range(0.0f, 89.0f, 0.2f, "Spot lights only"));
+        v.field("outerAngle", outerAngle, orange::range(0.5f, 89.0f, 0.2f, "Spot lights only"));
+        v.field("castShadows", castShadows, orange::range(0, 0, 0, "Directional lights only"));
+    }
+};
+
+struct Camera {
+    static constexpr const char* kName = "Camera";
+    float fov = 60.0f;
+    float nearPlane = 0.1f;
+    bool primary = true;
+
+    template <class V>
+    void reflect(V& v) {
+        v.field("fov", fov, range(10.0f, 130.0f, 0.2f));
+        v.field("nearPlane", nearPlane, range(0.01f, 10.0f, 0.01f));
+        v.field("primary", primary);
+    }
+};
+
+struct RigidBody {
+    static constexpr const char* kName = "RigidBody";
+    enum Type { Static, Dynamic, Kinematic };
+    static constexpr const char* kTypes[] = {"Static", "Dynamic", "Kinematic"};
+    int type = Dynamic;
+    float mass = 1.0f;
+    float friction = 0.6f;
+    float restitution = 0.1f;
+    float linearDamping = 0.02f;
+    float angularDamping = 0.05f;
+    float gravityScale = 1.0f;
+    bool lockRotation = false;
+    Vec3 initialVelocity{};
+
+    template <class V>
+    void reflect(V& v) {
+        v.field("type", type, choice(kTypes));
+        v.field("mass", mass, range(0.001f, 100000.0f, 0.05f));
+        v.field("friction", friction, range(0.0f, 2.0f, 0.01f));
+        v.field("restitution", restitution, range(0.0f, 1.0f, 0.01f));
+        v.field("linearDamping", linearDamping, range(0.0f, 20.0f, 0.01f));
+        v.field("angularDamping", angularDamping, range(0.0f, 20.0f, 0.01f));
+        v.field("gravityScale", gravityScale, range(-10.0f, 10.0f, 0.02f));
+        v.field("lockRotation", lockRotation);
+        v.field("initialVelocity", initialVelocity);
+    }
+};
+
+struct Collider {
+    static constexpr const char* kName = "Collider";
+    enum Shape { Box, Sphere, Capsule };
+    static constexpr const char* kShapes[] = {"Box", "Sphere", "Capsule"};
+    int shape = Box;
+    Vec3 size{1.0f, 1.0f, 1.0f};
+    float radius = 0.5f;
+    float height = 2.0f;
+    Vec3 offset{};
+    bool trigger = false;
+
+    template <class V>
+    void reflect(V& v) {
+        v.field("shape", shape, choice(kShapes));
+        v.field("size", size, range(0.01f, 10000.0f, 0.02f, "Box only"));
+        v.field("radius", radius, range(0.01f, 1000.0f, 0.01f, "Sphere and capsule"));
+        v.field("height", height, range(0.02f, 1000.0f, 0.02f, "Capsule, total height"));
+        v.field("offset", offset);
+        v.field("trigger", trigger, range(0, 0, 0, "Reports overlaps to scripts without blocking"));
+    }
+};
+
+struct CharacterController {
+    static constexpr const char* kName = "CharacterController";
+    float radius = 0.4f;
+    float height = 1.8f;
+    float maxSlope = 50.0f;
+    float gravityScale = 1.0f;
+    float pushForce = 4.0f;
+
+    Vec3 velocity{};
+    bool grounded = false;
+
+    template <class V>
+    void reflect(V& v) {
+        v.field("radius", radius, range(0.05f, 10.0f, 0.01f));
+        v.field("height", height, range(0.1f, 20.0f, 0.02f));
+        v.field("maxSlope", maxSlope, range(0.0f, 89.0f, 0.5f));
+        v.field("gravityScale", gravityScale, range(0.0f, 10.0f, 0.02f));
+        v.field("pushForce", pushForce, range(0.0f, 100.0f, 0.1f));
+    }
+};
+
+struct Script {
+    static constexpr const char* kName = "Script";
+    std::string file;
+    Json properties = Json::object();
+
+    int instanceRef = -2;
+    bool started = false;
+    bool failed = false;
+
+    template <class V>
+    void reflect(V& v) {
+        v.field("file", file, kind(FieldKind::ScriptFile));
+    }
+};
+
+struct AudioSource {
+    static constexpr const char* kName = "AudioSource";
+    std::string clip;
+    float volume = 0.7f;
+    float pitch = 1.0f;
+    bool loop = false;
+    bool playOnStart = true;
+    bool spatial = true;
+    float range = 30.0f;
+
+    template <class V>
+    void reflect(V& v) {
+        v.field("clip", clip, kind(FieldKind::Sound));
+        v.field("volume", volume, orange::range(0.0f, 2.0f, 0.01f));
+        v.field("pitch", pitch, orange::range(0.1f, 4.0f, 0.01f));
+        v.field("loop", loop);
+        v.field("playOnStart", playOnStart);
+        v.field("spatial", spatial);
+        v.field("range", range, orange::range(0.5f, 1000.0f, 0.2f));
+    }
+};
+
+struct ParticleEmitter {
+    static constexpr const char* kName = "ParticleEmitter";
+    bool emitting = true;
+    float rate = 40.0f;
+    float burst = 0.0f;
+    float duration = 0.0f;
+    float lifetime = 1.5f;
+    float lifetimeJitter = 0.3f;
+    float speed = 3.0f;
+    float speedJitter = 0.3f;
+    float spread = 20.0f;
+    float radius = 0.1f;
+    float gravity = 0.0f;
+    float drag = 0.2f;
+    float sizeStart = 0.2f;
+    float sizeEnd = 0.0f;
+    Vec4 colorStart{1.0f, 0.6f, 0.2f, 1.0f};
+    Vec4 colorEnd{1.0f, 0.1f, 0.0f, 0.0f};
+    float glow = 3.0f;
+    bool additive = true;
+
+    template <class V>
+    void reflect(V& v) {
+        v.field("emitting", emitting);
+        v.field("rate", rate, range(0.0f, 20000.0f, 1.0f, "Particles per second"));
+        v.field("burst", burst, range(0.0f, 20000.0f, 1.0f, "Particles released at start"));
+        v.field("duration", duration, range(0.0f, 1000.0f, 0.05f, "Seconds to emit for, 0 = forever"));
+        v.field("lifetime", lifetime, range(0.01f, 60.0f, 0.02f));
+        v.field("lifetimeJitter", lifetimeJitter, range(0.0f, 1.0f, 0.01f));
+        v.field("speed", speed, range(0.0f, 200.0f, 0.05f));
+        v.field("speedJitter", speedJitter, range(0.0f, 1.0f, 0.01f));
+        v.field("spread", spread, range(0.0f, 180.0f, 0.5f, "Cone half angle around local up"));
+        v.field("radius", radius, range(0.0f, 100.0f, 0.02f));
+        v.field("gravity", gravity, range(-50.0f, 50.0f, 0.05f));
+        v.field("drag", drag, range(0.0f, 20.0f, 0.02f));
+        v.field("sizeStart", sizeStart, range(0.0f, 50.0f, 0.01f));
+        v.field("sizeEnd", sizeEnd, range(0.0f, 50.0f, 0.01f));
+        v.field("colorStart", colorStart, kind(FieldKind::Color));
+        v.field("colorEnd", colorEnd, kind(FieldKind::Color));
+        v.field("glow", glow, range(0.0f, 100.0f, 0.05f));
+        v.field("additive", additive);
+    }
+};
+
+// Every component except the always present Info and Transform.
+template <class... Ts>
+struct TypeList {};
+using OptionalComponents = TypeList<MeshRenderer, Light, Camera, RigidBody, Collider, CharacterController, Script,
+                                    AudioSource, ParticleEmitter>;
+
+template <class Fn, class... Ts>
+void forEachType(TypeList<Ts...>, Fn&& fn) {
+    (fn.template operator()<Ts>(), ...);
+}
+
+struct Environment {
+    Vec3 skyTop{0.10f, 0.22f, 0.48f};
+    Vec3 skyHorizon{0.55f, 0.66f, 0.80f};
+    Vec3 ground{0.16f, 0.14f, 0.12f};
+    float skyIntensity = 1.0f;
+    float ambient = 1.0f;
+    Vec3 fogColor{0.55f, 0.64f, 0.76f};
+    float fogDensity = 0.004f;
+    float fogHeight = 0.08f;
+    float exposure = 1.0f;
+    float bloom = 0.06f;
+    float aoStrength = 1.0f;
+    float aoRadius = 0.6f;
+    float vignette = 0.25f;
+    float saturation = 1.05f;
+    float shadowDistance = 90.0f;
+    Vec3 gravity{0.0f, -14.0f, 0.0f};
+
+    template <class V>
+    void reflect(V& v) {
+        v.field("skyTop", skyTop, kind(FieldKind::Color));
+        v.field("skyHorizon", skyHorizon, kind(FieldKind::Color));
+        v.field("ground", ground, kind(FieldKind::Color));
+        v.field("skyIntensity", skyIntensity, range(0.0f, 20.0f, 0.01f));
+        v.field("ambient", ambient, range(0.0f, 5.0f, 0.01f));
+        v.field("fogColor", fogColor, kind(FieldKind::Color));
+        v.field("fogDensity", fogDensity, range(0.0f, 1.0f, 0.0005f));
+        v.field("fogHeight", fogHeight, range(0.0f, 2.0f, 0.002f, "Falloff with height"));
+        v.field("exposure", exposure, range(0.01f, 20.0f, 0.01f));
+        v.field("bloom", bloom, range(0.0f, 1.0f, 0.002f));
+        v.field("aoStrength", aoStrength, range(0.0f, 4.0f, 0.01f));
+        v.field("aoRadius", aoRadius, range(0.05f, 5.0f, 0.01f));
+        v.field("vignette", vignette, range(0.0f, 1.0f, 0.01f));
+        v.field("saturation", saturation, range(0.0f, 2.0f, 0.01f));
+        v.field("shadowDistance", shadowDistance, range(5.0f, 1000.0f, 0.5f));
+        v.field("gravity", gravity);
+    }
+};
+
+}  // namespace orange

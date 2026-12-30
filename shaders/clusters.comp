@@ -1,0 +1,34 @@
+#version 460
+#include "common.glsl"
+// Assigns lights to a 16x9x24 view space grid, so shading cost follows the lights that matter per pixel.
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 4) in;
+layout(set = 0, binding = 8, std430) writeonly buffer Clusters { uint clusters[]; };
+layout(set = 0, binding = 9, std430) buffer Stats {
+    uint drawnEarly, drawnLate, frustumCulled, occluded, shadowInstances, triangles, shadowTriangles, lightRefs;
+    uint lodCounts[LOD_COUNT];
+} stats;
+
+void main() {
+    uvec3 id = gl_GlobalInvocationID;
+    if (id.x >= CLUSTER_X || id.y >= CLUSTER_Y || id.z >= CLUSTER_Z) return;
+    float z0 = id.z == 0 ? 0.0 : exp2((float(id.z) - g.cluster.y) / g.cluster.x);
+    float z1 = id.z == CLUSTER_Z - 1 ? 1e6 : exp2((float(id.z + 1) - g.cluster.y) / g.cluster.x);
+    vec2 lo = vec2(id.xy) / vec2(CLUSTER_X, CLUSTER_Y) * 2 - 1;
+    vec2 hi = vec2(id.xy + 1) / vec2(CLUSTER_X, CLUSTER_Y) * 2 - 1;
+    // Tiles count down from the top of the screen, clip space counts up.
+    vec2 a = vec2(lo.x, -hi.y) / vec2(g.proj[0][0], g.proj[1][1]);
+    vec2 b = vec2(hi.x, -lo.y) / vec2(g.proj[0][0], g.proj[1][1]);
+    vec3 boxMin = vec3(min(a * z0, a * z1), -z1);
+    vec3 boxMax = vec3(max(b * z0, b * z1), -z0);
+
+    uint base = (id.x + id.y * CLUSTER_X + id.z * CLUSTER_X * CLUSTER_Y) * CLUSTER_STRIDE;
+    uint count = 0;
+    for (uint i = 0; i < g.counts.y && count < CLUSTER_STRIDE - 1; ++i) {
+        vec3 c = (g.view * vec4(lights[i].positionRange.xyz, 1)).xyz;
+        vec3 d = c - clamp(c, boxMin, boxMax);
+        float r = lights[i].positionRange.w;
+        if (dot(d, d) <= r * r) clusters[base + 1 + count++] = i;
+    }
+    clusters[base] = count;
+    if (count > 0) atomicAdd(stats.lightRefs, count);
+}
