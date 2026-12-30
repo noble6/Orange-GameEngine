@@ -1,0 +1,266 @@
+#pragma once
+
+#include <imgui.h>
+
+#include <deque>
+#include <filesystem>
+#include <functional>
+#include <map>
+#include <string>
+#include <vector>
+
+#include "engine/runtime/App.h"
+#include "engine/runtime/Project.h"
+
+namespace orange {
+
+constexpr ImU32 kAccent = IM_COL32(255, 138, 30, 255);
+constexpr const char* kAssetPayload = "ORANGE_ASSET";
+constexpr const char* kEntityPayload = "ORANGE_ENTITY";
+
+enum class AssetType { Folder, Scene, Prefab, Script, Material, Texture, Model, Sound, Other };
+AssetType assetType(const std::filesystem::path& path);
+const char* assetIcon(AssetType type);
+ImU32 assetColor(AssetType type);
+
+// One undo step: the state of every touched entity before and after. Null JSON means "did not exist".
+struct Change {
+    struct Item {
+        std::uint64_t uuid = 0;
+        Json before;
+        Json after;
+        int orderBefore = -1;
+        int orderAfter = -1;
+    };
+    std::string label;
+    std::vector<Item> items;
+    Json environmentBefore;
+    Json environmentAfter;
+};
+
+struct Action {
+    std::string menu;  // Path in the menu bar, e.g. "File". Empty: palette only.
+    std::string name;
+    const char* icon = "";
+    ImGuiKeyChord shortcut = 0;
+    std::function<void()> run;
+    std::function<bool()> enabled;
+    std::function<bool()> checked;
+    bool separator = false;  // Draw a line above.
+    bool repeat = false;
+};
+
+struct EditorCamera {
+    Vec3 position{9, 6, 12};
+    float yaw = 37.0f;
+    float pitch = -20.0f;
+    float focus = 14.0f;  // Distance to the orbit point.
+    float speed = 8.0f;
+    Quat rotation() const { return fromEuler(Vec3{pitch, yaw, 0}); }
+};
+
+class Editor {
+public:
+    Editor(App& app, std::string settingsDirectory);
+
+    bool openProject(const std::filesystem::path& directory);
+    bool createProject(const std::filesystem::path& directory, const std::string& name);
+    bool openScene(const std::string& name);  // Project relative.
+    bool saveScene(const std::string& name);
+    void newScene();
+
+    void event(const union SDL_Event& event);
+    RenderView frame(float dt);
+    bool confirmClose();  // False while the "unsaved changes" dialog is up.
+    int selfTest();
+
+    void play();
+    void stop();
+    bool playing() const { return app_.world.playing(); }
+
+    void select(Entity e, bool add = false);
+    bool selected(Entity e) const;
+    Entity primary() const { return selection_.empty() ? kNoEntity : selection_.back(); }
+    void focusPanel(const std::string& name) { focusPanel_ = name; }
+    void showPanel(const std::string& name) { panels_[name] = true; focusPanel(name); }
+    bool runAction(const std::string& name);
+    void frameSelection();
+
+    EditorCamera camera;
+    bool gridVisible = true;
+
+private:
+    // Editor.cpp
+    void applyTheme();
+    void buildActions();
+    void drawChrome();
+    void drawToolbar();
+    void drawStatusBar(float height);
+    void defaultLayout(ImGuiID dockspace);
+    void handleShortcuts();
+    void drawDialogs();
+    void drawPalette();
+    void guarded(std::function<void()> next);  // Runs next once unsaved changes are dealt with.
+    void loadSettings();
+    void saveSettings();
+    bool exportGame(std::string& result);
+
+    // Undo
+    using Snapshot = std::vector<std::pair<std::uint64_t, std::pair<Json, int>>>;
+    Snapshot capture(const std::vector<Entity>& entities);
+    void record(const std::string& label, const Snapshot& before, const std::vector<Entity>& after);
+    void push(Change change);
+    void apply(const Change& change, bool forward);
+    void undo();
+    void redo();
+    void beginEdit(const std::string& label);  // Coalesces a drag into a single step.
+    void updateEdit();
+    void beginEnvironmentEdit();
+    int siblingIndex(Entity e);
+
+    // Entity operations
+    Entity createEntity(const std::string& name, const std::function<void(Entity)>& setup, bool underSelection = false);
+    void deleteSelection();
+    void duplicateSelection();
+    void copySelection();
+    void paste();
+    void groupSelection();
+    std::vector<Entity> selectionRoots();
+    void instantiateAsset(const std::string& path, const Vec3* position, Entity parent = kNoEntity);
+    void savePrefab(Entity e);
+    void reparent(Entity e, Entity parent, int position);
+
+    // Viewport.cpp
+    void drawViewport(float dt);
+    void navigate(float dt, bool hovered);
+    void drawGizmo(const ImVec2& origin, const ImVec2& size);
+    void drawIcons(const ImVec2& origin, const ImVec2& size);
+    void drawStats(const ImVec2& origin, const ImVec2& size);
+    void buildLines();
+    Entity pick(const Vec3& origin, const Vec3& direction, float* distance = nullptr);
+    void mouseRay(const ImVec2& origin, const ImVec2& size, Vec3& from, Vec3& direction);
+    CameraView editorView() const;
+
+    // Inspector.cpp
+    void drawHierarchy();
+    void drawHierarchyNode(Entity e);
+    void drawInspector();
+    void drawEnvironment();
+    void drawMaterialEditor();
+    bool scriptProperties(Script& script);
+
+    // Assets.cpp
+    void drawAssets();
+    void drawFolderTree(const std::filesystem::path& folder);
+    void openAsset(const std::filesystem::path& path);
+    void drawScriptEditor();
+    void openScript(const std::string& path);
+    void importFile(const std::filesystem::path& file);
+    std::string uniqueName(const std::filesystem::path& folder, const std::string& stem, const std::string& extension);
+
+    // Diagnostics.cpp
+    void drawConsole();
+    void drawProfiler();
+    void drawRenderGraph();
+    void drawRenderSettings();
+    void recordHistory();
+    void pollShaders();
+
+    bool beginPanel(const char* name, ImGuiWindowFlags flags = 0);
+
+    App& app_;
+    World& world_;
+    Project project_;
+    std::string scenePath_;
+    std::string settingsDirectory_;
+    std::vector<std::string> recent_;
+
+    std::vector<Entity> selection_;
+    std::vector<Action> actions_;
+    std::map<std::string, bool> panels_;
+    std::string focusPanel_;
+    bool layoutReset_ = false;
+    int layoutFrames_ = 0;
+
+    std::vector<Change> undo_;
+    std::vector<Change> redo_;
+    std::size_t savedAt_ = 0;
+    bool editing_ = false;
+    std::string editLabel_;
+    Snapshot editBefore_;
+    Snapshot idleSnapshot_;
+    std::vector<Entity> idleSelection_;
+    Json idleEnvironment_;
+    bool environmentEditing_ = false;
+    Json playSnapshot_;
+    std::vector<std::uint64_t> playSelection_;
+    Json clipboard_;
+    Json componentClipboard_;
+    std::string componentClipboardName_;
+
+    std::function<void()> afterGuard_;
+    bool closeConfirmed_ = false;
+    enum class Dialog { None, OpenScene, SaveAs, NewProject, OpenProject, Unsaved, Export, Rename, Trash, About } dialog_ = Dialog::None;
+    bool dialogOpening_ = false;
+    std::string dialogText_;
+    std::string dialogText2_;
+    std::string dialogMessage_;
+    bool paletteOpen_ = false;
+    bool paletteFocus_ = false;
+    std::string paletteText_;
+    int paletteIndex_ = 0;
+
+    // Viewport
+    int gizmo_ = 0;  // 0 select, 1 move, 2 rotate, 3 scale
+    bool localSpace_ = true;
+    bool snap_ = false;
+    float snapMove_ = 0.5f;
+    float snapAngle_ = 15.0f;
+    float snapScale_ = 0.1f;
+    bool showStats_ = true;
+    bool showIcons_ = true;
+    bool showColliders_ = false;
+    bool flying_ = false;
+    Vec2 flyDelta_{};
+    float flyWheel_ = 0;
+    Vec3 flyVelocity_{};
+    bool gameFocused_ = false;
+    bool ejected_ = false;
+    bool gizmoUsed_ = false;
+    ImVec2 viewportSize_{1280, 720};
+    LineList lines_;
+    float hudTimer_ = 0;
+
+    // Hierarchy and assets
+    std::string hierarchyFilter_;
+    Entity renaming_ = kNoEntity;
+    bool renameFocus_ = false;
+    std::string renameText_;
+    Entity scrollTo_ = kNoEntity;
+    Entity rangeAnchor_ = kNoEntity;
+    std::vector<Entity> visibleRows_;
+    std::vector<std::function<void()>> deferred_;  // Scene edits requested while iterating the tree.
+    std::filesystem::path folder_;
+    std::string assetFilter_;
+    float assetSize_ = 78;
+    std::string selectedAsset_;
+    std::string materialName_;
+    bool materialDirty_ = false;
+    std::string scriptPath_;
+    std::string scriptText_;
+    std::string scriptSaved_;
+    std::map<std::string, std::pair<std::filesystem::file_time_type, Json>> scriptDefaults_;
+    std::string componentFilter_;
+
+    // Diagnostics
+    std::string consoleInput_;
+    std::vector<std::string> consoleHistory_;
+    int consoleIndex_ = -1;
+    bool logLevels_[3] = {true, true, true};
+    std::deque<float> gpuHistory_;
+    std::deque<float> frameHistory_;
+    float pollTimer_ = 0;
+    std::map<std::string, std::filesystem::file_time_type> shaderTimes_;
+};
+
+}  // namespace orange
