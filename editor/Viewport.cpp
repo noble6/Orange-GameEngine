@@ -508,6 +508,19 @@ void Editor::buildLines() {
                 lines_.line(corner[i], corner[(i + 1) % 4], blue);
             }
         }
+        if (const Zone* z = s.get<Zone>(e)) {
+            Vec3 low = p, high = p;
+            std::vector<Entity> all;
+            s.collectSubtree(e, all);
+            for (const Entity c : all) {
+                low = minVec(low, translationOf(s.transform(c).world));
+                high = maxVec(high, translationOf(s.transform(c).world));
+            }
+            const Mat4 still = composeTransform(Vec3{}, Quat{}, Vec3{1, 1, 1});
+            const Vec3 reach{z->distance, 0, z->distance};
+            lines_.box(still, low, high, IM_COL32(200, 150, 255, 230));
+            lines_.box(still, Vec3{low.x, p.y, low.z} - reach, Vec3{high.x, p.y, high.z} + reach, IM_COL32(200, 150, 255, 110));
+        }
         if (const NavArea* n = s.get<NavArea>(e)) {
             Mat4 box;
             for (int i = 0; i < 3; ++i) box.m[3][i] = (&p.x)[i];

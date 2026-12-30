@@ -173,7 +173,8 @@ public:
     Entity loadEntity(const Json& json, bool keepUuid);
     void applyEntity(Entity e, const Json& json);
     Json saveSubtree(Entity e);
-    Entity loadSubtree(const Json& json, Entity parent = kNoEntity);
+    // sameIds: it is the same thing that was saved, and not a copy of it.
+    Entity loadSubtree(const Json& json, Entity parent = kNoEntity, bool sameIds = false);
     Json save();
     bool load(const Json& json, std::string* error = nullptr);
     bool saveFile(const std::string& path);

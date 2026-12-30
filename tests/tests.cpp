@@ -1373,6 +1373,90 @@ void testAcoustics() {
     w.stopPlay();
 }
 
+// A walk along houses that are only there while the camera is near.
+void testZones() {
+    const TempFolder folder("zones");
+    fs::create_directories(folder.path / "scripts");
+    folder.write("scripts/door.lua", R"(
+local D = { properties = { step = 1 } }
+function D:start(kept) self.count = kept and kept.count or 0; self.back = kept ~= nil end
+function D:update() self.count = self.count + self.step; self.entity.position = vec3(0, self.count * 0.001, 0) end
+function D:pack() return { count = self.count, note = "x" } end
+return D)");
+    const auto walk = [&](bool print) {
+        World w;
+        w.assets.setRoot(folder.path);
+        Scene& s = w.scene;
+        s.seedUuids(9);
+        const Entity eye = s.create("Eye");
+        s.add<Camera>(eye);
+        std::vector<Entity> zones;
+        std::uint64_t doorId = 0;
+        std::uint64_t ballId = 0;
+        for (int z = 0; z < 20; ++z) {
+            const Entity house = s.create("House");
+            s.add<Zone>(house).distance = 30;
+            s.transform(house).position = Vec3{static_cast<float>(z) * 50, 0, 0};
+            s.markDirty(house);
+            for (int k = 0; k < 40; ++k) {
+                const Entity brick = s.create("Brick", house);
+                s.add<Collider>(brick);
+                s.transform(brick).position = Vec3{static_cast<float>(k % 8), 0, static_cast<float>(k / 8)};
+                s.markDirty(brick);
+                s.add<MeshRenderer>(s.create("Look", brick));
+            }
+            const Entity door = s.create("Door", house);
+            s.add<Script>(door).file = "scripts/door.lua";
+            const Entity ball = s.create("Ball", house);
+            s.add<Collider>(ball).shape = Collider::Sphere;
+            s.add<RigidBody>(ball);
+            s.transform(ball).position = Vec3{3, 3, 2};
+            s.markDirty(ball);
+            if (z == 0) {
+                doorId = s.info(door).uuid;
+                ballId = s.info(ball).uuid;
+            }
+            zones.push_back(house);
+        }
+        const std::size_t all = s.entityCount();
+        w.startPlay(1);
+        CHECK(w.zones.packedZones() == 19 && w.zones.packedEntities() == 19 * 82 && s.entityCount() == all - 19 * 82);
+        const auto go = [&](float x) {
+            s.transform(eye).position = Vec3{x, 2, 0};
+            s.markDirty(eye);
+            w.tick();
+        };
+        for (int i = 0; i < 60; ++i) go(0);
+        CHECK(w.physics.stats().bodies == 41);
+        const float rested = s.transform(s.findUuid(ballId)).position.y;
+        CHECK(near(rested, 1.0f, 0.06f));
+        const float opened = s.transform(s.findUuid(doorId)).position.y;
+        // There at 15 m/s. Never more than a few houses, and always the ones that are near.
+        std::size_t most = 0;
+        for (int i = 0; i <= 3600; ++i) {
+            const float x = static_cast<float>(i) * 0.25f;
+            go(x);
+            most = std::max(most, s.entityCount());
+            const std::size_t here = std::min<std::size_t>(static_cast<std::size_t>((x + 25) / 50), 19);
+            CHECK(s.transform(zones[here]).children.size() == 42);
+        }
+        if (print) std::printf("  %zu entities in all, at most %zu at a time\n", all, most);
+        CHECK(most < 21 + 4 * 82 && s.findUuid(doorId) == kNoEntity && w.zones.packedZones() >= 17);
+        // Back in one jump: it is there with the next tick, as it was left.
+        go(0);
+        const Entity door = s.findUuid(doorId);
+        const Entity ball = s.findUuid(ballId);
+        CHECK(s.valid(door) && s.valid(ball) && s.transform(door).parent == zones[0]);
+        if (!s.valid(door) || !s.valid(ball)) return std::uint64_t{0};
+        CHECK(near(s.transform(ball).position.y, rested, 0.01f) && w.physics.stats().bodies >= 41);
+        CHECK(s.transform(door).position.y > opened && w.scripts.errors() == 0);
+        w.stopPlay();
+        return w.fingerprint();
+    };
+    const std::uint64_t once = walk(true);
+    CHECK(once != 0 && once == walk(false));
+}
+
 // Bodies follow the scene piece by piece. The result has to be that of a world that starts with the scene as it is.
 void testBodyChanges() {
     const auto run = [](bool compare) {
@@ -2260,7 +2344,7 @@ void testNavigation() {
     }
 }
 
-const std::pair<const char*, void (*)()> kTests[] = {{"scene", testScene}, {"prefabs", testPrefabs}, {"serialization", testSerialization}, {"physics", testPhysics}, {"characters", testCharacters}, {"mesh_colliders", testMeshColliders}, {"animation", testAnimation}, {"animation_graph", testAnimationGraph}, {"terrain", testTerrain}, {"scatter", testScatter}, {"decals", testDecals}, {"water", testWater}, {"sequence", testSequence}, {"ragdoll", testRagdoll}, {"limbs", testLimbs}, {"body_tree", testBodyTree}, {"body_changes", testBodyChanges}, {"tape", testTape}, {"lua_order", testLuaOrder}, {"island_game", testIslandGame}, {"navigation", testNavigation}, {"joints", testJoints}, {"audio", testAudio}, {"acoustics", testAcoustics}, {"scripts", testScripts}, {"script_kit", testScriptKit}, {"assets", testAssets}, {"textures", testTextures}, {"import", testImport}, {"import_hash", testHash}, {"jobs", testJobs},
+const std::pair<const char*, void (*)()> kTests[] = {{"scene", testScene}, {"prefabs", testPrefabs}, {"serialization", testSerialization}, {"physics", testPhysics}, {"characters", testCharacters}, {"mesh_colliders", testMeshColliders}, {"animation", testAnimation}, {"animation_graph", testAnimationGraph}, {"terrain", testTerrain}, {"scatter", testScatter}, {"decals", testDecals}, {"water", testWater}, {"sequence", testSequence}, {"ragdoll", testRagdoll}, {"limbs", testLimbs}, {"body_tree", testBodyTree}, {"body_changes", testBodyChanges}, {"zones", testZones}, {"tape", testTape}, {"lua_order", testLuaOrder}, {"island_game", testIslandGame}, {"navigation", testNavigation}, {"joints", testJoints}, {"audio", testAudio}, {"acoustics", testAcoustics}, {"scripts", testScripts}, {"script_kit", testScriptKit}, {"assets", testAssets}, {"textures", testTextures}, {"import", testImport}, {"import_hash", testHash}, {"jobs", testJobs},
                                                      {"render_graph", testRenderGraph}, {"audit", testAudit}, {"determinism", testDeterminism}, {"frame_rate", testFrameRate}};
 
 }  // namespace

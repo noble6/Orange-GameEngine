@@ -35,6 +35,8 @@ public:
     void sequenceEvents(const std::vector<std::pair<Entity, std::string>>& events, const std::vector<Entity>& ended);
     void arrived(const std::vector<Entity>& agents);
     void entityDestroyed(Script& script);
+    // What a script wants back when its zone is loaded again: the table that its pack() returns, or null.
+    Json pack(Entity e);
 
     // Runs a chunk from the editor console and returns its printed result.
     std::string evaluate(const std::string& code);

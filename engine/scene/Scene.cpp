@@ -352,7 +352,7 @@ Json Scene::saveSubtree(Entity e) {
     return Json{{"version", 1}, {"entities", std::move(list)}};
 }
 
-Entity Scene::loadSubtree(const Json& json, Entity parent) {
+Entity Scene::loadSubtree(const Json& json, Entity parent, bool sameIds) {
     const auto list = json.find("entities");
     if (list == json.end() || !list->is_array() || list->empty()) {
         return kNoEntity;
@@ -364,9 +364,10 @@ Entity Scene::loadSubtree(const Json& json, Entity parent) {
         // Copies of an instance stay linked. A part copied on its own does not.
         const std::uint64_t source = uuidFromString(textOr(item, "source", ""));
         const Entity top = source != 0 && p != remap.end() ? instanceOf(p->second) : kNoEntity;
-        const Entity e = create("Entity", kNoEntity, top != kNoEntity ? prefabId(info(top).uuid, source) : 0);
+        const std::uint64_t id = sameIds ? uuidFromString(textOr(item, "id", "")) : (top != kNoEntity ? prefabId(info(top).uuid, source) : 0);
+        const Entity e = create("Entity", kNoEntity, id);
         applyEntity(e, item);
-        if (top == kNoEntity) info(e).source = 0;
+        if (top == kNoEntity && !sameIds) info(e).source = 0;
         remap[textOr(item, "id", "")] = e;
         if (root == kNoEntity) {
             root = e;

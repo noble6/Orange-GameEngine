@@ -19,6 +19,7 @@
 #include "engine/nav/Navigation.h"
 #include "engine/terrain/ScatterSystem.h"
 #include "engine/terrain/TerrainSystem.h"
+#include "engine/runtime/Zones.h"
 #include "engine/scene/Scene.h"
 #include "engine/script/ScriptEngine.h"
 
@@ -89,6 +90,7 @@ public:
     NavSystem navigation;
     SequenceSystem sequences;
     RagdollSystem ragdolls;
+    ZoneSystem zones;
     LimbSystem limbs;
     Input input;
     ScriptEngine scripts;
@@ -107,8 +109,9 @@ public:
     // Where everything is, as one number. Equal runs give equal numbers.
     std::uint64_t fingerprint();
 
+    void flushDestroyed();  // Carries out requestDestroy now.
+
 private:
-    void flushDestroyed();
     void startAudio();
 
     bool playing_ = false;

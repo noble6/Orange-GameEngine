@@ -1767,8 +1767,12 @@ void ScriptEngine::startNow(Entity e) {
     if (!world_.scene.valid(e) || !world_.scene.activeInHierarchy(e)) return;
     const Script* known = world_.scene.get<Script>(e);
     if (known == nullptr || known->started || !ensureInstance(e)) return;
-    world_.scene.get<Script>(e)->started = true;
-    callMethod(e, "start", 0);
+    Script& s = *world_.scene.get<Script>(e);
+    s.started = true;
+    const Json kept = std::exchange(s.kept, Json());
+    if (kept.is_null()) return callMethod(e, "start", 0);
+    pushValue(lua_, kept);
+    callMethod(e, "start", 1);
 }
 
 void ScriptEngine::update(float dt) {
@@ -1848,6 +1852,29 @@ void ScriptEngine::dispatch(const std::vector<std::pair<Entity, std::string>>& a
             break;
         }
     }
+}
+
+Json ScriptEngine::pack(Entity e) {
+    Json out;
+    const Script* s = world_.scene.get<Script>(e);
+    if (lua_ == nullptr || s == nullptr) return out;
+    if (!s->started) return s->kept;  // Packed again before it ever ran.
+    if (s->instanceRef < 0 || s->failed) return out;
+    const std::string file = s->file;
+    lua_rawgeti(lua_, LUA_REGISTRYINDEX, s->instanceRef);
+    lua_getfield(lua_, -1, "pack");
+    if (!lua_isfunction(lua_, -1)) {
+        lua_pop(lua_, 2);
+        return out;
+    }
+    lua_insert(lua_, -2);
+    const Entity outer = std::exchange(current_, e);
+    if (call(1, 1, file + ":pack")) {
+        if (const char* problem = readValue(lua_, lua_gettop(lua_), 0, out)) report(file + ":pack: " + problem);
+        lua_pop(lua_, 1);
+    }
+    current_ = outer;
+    return out;
 }
 
 void ScriptEngine::entityDestroyed(Script& s) {

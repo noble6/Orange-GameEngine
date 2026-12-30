@@ -79,6 +79,7 @@ add_library(orange_engine STATIC
     engine/runtime/Input.cpp
     engine/runtime/Tape.cpp
     engine/runtime/World.cpp
+    engine/runtime/Zones.cpp
     engine/runtime/Project.cpp
     engine/runtime/SaveData.cpp
     engine/runtime/SceneAudit.cpp

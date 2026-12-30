@@ -28,7 +28,8 @@ void World::startPlay(unsigned seed) {
     scene.updateTransforms();
     particles.clear();
     physics.start(scene, &assets);
-    navigation.start(scene, assets);
+    navigation.start(scene, assets);  // Knows the ground of zones that are packed right after.
+    zones.start(*this);
     sequences.start(scene);
     scripts.start(seed);
     audio.setPaused(false);
@@ -40,6 +41,7 @@ void World::stopPlay(bool keepMusic) {
     scripts.stop();
     sequences.clear();
     ragdolls.clear();
+    zones.clear();
     limbs.clear();
     saves.flush();
     physics.stop();
@@ -270,6 +272,7 @@ void World::simulate() {
         return;
     }
     debugLines.vertices.clear();
+    zones.update(*this);
     {
         ORANGE_PROFILE("scripts");
         scripts.update(kTick);

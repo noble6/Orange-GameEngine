@@ -1024,6 +1024,8 @@ void Editor::applyTheme() {
     s.PopupRounding = 6;
     s.GrabRounding = 3;
     s.TabRounding = 4;
+    s.TabMinWidthShrink = FLT_MAX;  // Whole names. Tabs that do not fit are scrolled to.
+    s.TabCloseButtonMinWidthUnselected = FLT_MAX;
     s.ScrollbarRounding = 6;
     s.ScrollbarSize = 11;
     s.WindowPadding = {8, 8};

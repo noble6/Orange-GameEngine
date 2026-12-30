@@ -232,11 +232,23 @@ struct CharacterController {
     }
 };
 
+// What is below this entity is only there while the camera is near. See Zones.h in engine/runtime.
+struct Zone {
+    static constexpr const char* kName = "Zone";
+    float distance = 100.0f;
+
+    template <class V>
+    void reflect(V& v) {
+        v.field("distance", distance, range(1.0f, 10000.0f, 1.0f, "Between the camera and the box around everything in it, in meters"));
+    }
+};
+
 struct Script {
     static constexpr const char* kName = "Script";
     std::string file;
     Json properties = Json::object();
 
+    Json kept;  // From before it was packed with its zone, for start().
     int instanceRef = -2;
     bool started = false;
     bool failed = false;
@@ -624,7 +636,7 @@ struct NavAgent {
 template <class... Ts>
 struct TypeList {};
 using OptionalComponents = TypeList<MeshRenderer, Light, Camera, RigidBody, Collider, CharacterController, Script,
-                                    AudioSource, ParticleEmitter, Animator, Limbs, BoneAttachment, Joint, Terrain, Scatter, Decal, Water, Sequence, NavArea, NavAgent>;
+                                    AudioSource, ParticleEmitter, Animator, Limbs, BoneAttachment, Joint, Terrain, Scatter, Decal, Water, Sequence, NavArea, NavAgent, Zone>;
 
 template <class Fn, class... Ts>
 void forEachType(TypeList<Ts...>, Fn&& fn) {
