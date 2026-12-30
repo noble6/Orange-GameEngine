@@ -199,6 +199,23 @@ int Editor::selfTest() {
         check(fs::exists(root / "textures" / "big.ogt") && finding("raw-texture") == nullptr, "compressing a texture updates its materials");
     }
 
+    // Renaming a folder and a file keeps every reference, in files, the open scene and undo history.
+    saveScene("scenes/main.scene");
+    const Json named = s.save();
+    std::string trouble;
+    check(!renameAsset("materials", "textures", trouble) && !trouble.empty(), "a taken name is refused");
+    check(renameAsset("materials", "looks", trouble) && renameAsset("textures/big.png", "textures/large.png", trouble), "rename");
+    const Json moved = s.save();
+    check(moved != named && moved.dump().find("materials/a.mat") == std::string::npos && moved.dump().find("looks/a.mat") != std::string::npos, "the open scene follows");
+    check(world_.scene.loadFile((root / "scenes" / "main.scene").string()) && s.save() == moved, "the saved scene follows");
+    runAudit();
+    check(audit_.errors() == 1, "nothing else broke");
+    runAction("Undo");
+    runAction("Redo");
+    check(s.save() == moved, "undo history follows");
+    check(renameAsset("looks", "materials", trouble), "rename back");
+    check(s.save() == named, "renaming back restores the scene");
+
     // Measuring leaves the settings alone, fitting changes them only when the budget asks for it.
     RenderSettings& settings = app_.renderer.settings;
     settings.bloom = true;

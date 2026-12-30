@@ -35,12 +35,18 @@ fs::path Editor::templatesDirectory() {
     return fs::exists(beside, ec) ? beside : fs::path(ORANGE_TEMPLATES);
 }
 
+std::string Editor::samplesDirectory() {
+    const fs::path beside = fs::path(App::executableDirectory()) / "samples";
+    std::error_code ec;
+    return fs::exists(beside, ec) ? beside.string() : ORANGE_DEFAULT_PROJECT;
+}
+
 std::string Editor::lastProject() const {
     std::error_code ec;
     for (const std::string& r : recent_) {
         if (fs::exists(fs::path(r) / "project.json", ec)) return r;
     }
-    return ORANGE_DEFAULT_PROJECT;
+    return samplesDirectory();
 }
 
 void Editor::openHub() {
@@ -109,7 +115,7 @@ void Editor::drawHub() {
         ImGui::PopID();
     }
     ImGui::Spacing();
-    if (ImGui::Button(ICON_FA_FLASK "  Open the samples", ImVec2(side - 14, 32))) open = ORANGE_DEFAULT_PROJECT;
+    if (ImGui::Button(ICON_FA_FLASK "  Open the samples", ImVec2(side - 14, 32))) open = samplesDirectory();
     ImGui::SetNextItemWidth(side - 14 - 70);
     ImGui::InputTextWithHint("##path", "Folder with a project.json", &hubOpen_);
     ImGui::SameLine(0, 6);

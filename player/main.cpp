@@ -183,6 +183,7 @@ int main(int argc, char** argv) {
         std::filesystem::path root = o.project;
         if (root.empty()) {
             root = App::executableDirectory() + "project";
+            if (!std::filesystem::exists(root)) root = App::executableDirectory() + "samples";
             if (!std::filesystem::exists(root)) root = ORANGE_DEFAULT_PROJECT;
         }
         if (!project.load(root)) return 1;

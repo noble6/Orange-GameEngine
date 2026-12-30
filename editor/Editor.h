@@ -108,6 +108,7 @@ private:
     void loadSettings();
     void saveSettings();
     bool exportGame(std::string& result);
+    bool renameAsset(const std::string& from, const std::string& to, std::string& message);
 
     // Undo
     using Snapshot = std::vector<std::pair<std::uint64_t, std::pair<Json, int>>>;
@@ -173,6 +174,7 @@ private:
     // Hub.cpp
     void drawHub();
     static std::filesystem::path templatesDirectory();
+    static std::string samplesDirectory();
 
     // Optimizer.cpp
     struct Experiment {

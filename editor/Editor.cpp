@@ -1267,18 +1267,11 @@ void Editor::drawDialogs() {
         case Dialog::Rename: {
             const bool enter = field("New name", dialogText_);
             if (accept("Rename") || enter) {
-                const fs::path from = project_.root / selectedAsset_;
-                const fs::path to = from.parent_path() / dialogText_;
-                std::error_code ec;
-                if (dialogText_.empty() || dialogText_.find('/') != std::string::npos || fs::exists(to)) {
-                    dialogMessage_ = "That name is taken or not valid.";
-                } else {
-                    fs::rename(from, to, ec);
-                    if (ec) dialogMessage_ = ec.message();
-                    else close();
-                }
+                const std::string to = (fs::path(selectedAsset_).parent_path() / dialogText_).generic_string();
+                if (dialogText_.empty() || dialogText_.find('/') != std::string::npos) dialogMessage_ = "That name is taken or not valid.";
+                else if (renameAsset(selectedAsset_, to, dialogMessage_)) close();
             }
-            ImGui::TextDisabled("References in scenes keep the old name.");
+            ImGui::TextDisabled("Scenes, prefabs and materials that use it are updated.");
             if (!dialogMessage_.empty()) ImGui::TextColored(ImColor(kAccent), "%s", dialogMessage_.c_str());
             break;
         }
