@@ -2281,7 +2281,7 @@ void SceneRenderer::render(VkCommandBuffer cmd, World& world, const RenderView& 
             p.mode = mode;
             push(cmd, p);
             const bool half = mode == 2;
-            pushImages(cmd, true, {{0, half ? images_[LensHalf].view : sharp, half ? general : readOnly, linearClamp_}, {1, images_[Depth].view, depthRead, nearestClamp_}, {2, images_[LensMotion].view, general, nearestClamp_},
+            pushImages(cmd, true, {{0, half ? images_[LensHalf].view : sharp, half ? general : readOnly, linearClamp_}, {1, images_[Depth].view, depthRead, nearestClamp_}, {2, half ? images_[LensMotion].view : images_[Velocity].view, half ? general : readOnly, nearestClamp_},
                                    {3, mode == 3 ? images_[LensSoft].view : images_[Velocity].view, mode == 3 ? general : readOnly, mode == 3 ? linearClamp_ : nearestClamp_}}, images_[to].view);
             vkCmdDispatch(cmd, groups(images_[to].width), groups(images_[to].height), 1);
         };
