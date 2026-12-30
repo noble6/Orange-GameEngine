@@ -2,10 +2,12 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <memory>
 #include <string>
 #include <unordered_map>
 #include <vector>
 
+#include "engine/anim/Animation.h"
 #include "engine/scene/Reflect.h"
 
 namespace orange {
@@ -22,7 +24,16 @@ struct SourceVertex {
     Vec3 position;
     Vec3 normal;
     Vec2 uv;
+    std::uint16_t joints[4] = {0, 0, 0, 0};
+    float weights[4] = {0, 0, 0, 0};
 };
+
+// Kept apart from PackedVertex, so rigid meshes do not pay for it.
+struct SkinVertex {
+    std::uint16_t joints[4];
+    std::uint8_t weights[4];
+};
+static_assert(sizeof(SkinVertex) == 12);
 
 constexpr int kMaxLods = 5;
 
@@ -35,6 +46,7 @@ struct MeshLod {
 struct MeshAsset {
     std::string name;
     std::vector<PackedVertex> vertices;
+    std::vector<SkinVertex> skin;  // Empty for rigid meshes, otherwise one per vertex.
     std::vector<std::uint32_t> indices;
     std::vector<MeshLod> lods;
     Vec3 boundsMin{};
@@ -100,6 +112,7 @@ public:
     int mesh(const std::string& name);
     int texture(const std::string& name, bool srgb);
     int material(const std::string& name);
+    const Rig* rig(const std::string& name);  // By model file. Null if it has no skeleton or clips.
 
     const std::vector<MeshAsset>& meshes() const { return meshes_; }
     const std::vector<TextureAsset>& textures() const { return textures_; }
@@ -121,7 +134,7 @@ public:
     std::uint64_t materialVersion = 1;
 
     // Exposed for tests and tools.
-    static MeshAsset buildMesh(std::string name, std::vector<SourceVertex> vertices, std::vector<std::uint32_t> indices);
+    static MeshAsset buildMesh(std::string name, std::vector<SourceVertex> vertices, std::vector<std::uint32_t> indices, bool skinned = false);
     static bool rayMesh(const MeshAsset& mesh, const Vec3& origin, const Vec3& direction, float& distance);
 
 private:
@@ -141,6 +154,7 @@ private:
     std::unordered_map<std::string, int> textureIds_;
     std::unordered_map<std::string, int> materialIds_;
     std::unordered_map<std::string, Json> models_;
+    std::unordered_map<std::string, std::unique_ptr<Rig>> rigs_;
 };
 
 }  // namespace orange

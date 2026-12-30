@@ -29,6 +29,8 @@ struct RenderSettings {
     float lodPixelError = 1.0f;
     int forcedLod = -1;
     int shadowResolution = 2048;
+    bool localShadows = true;      // Point and spot lights.
+    int localShadowUpdates = 8;    // Most cached shadow views redrawn per frame.
     float budgetMs = 16.67f;
     DebugView view = DebugView::Lit;
 
@@ -54,7 +56,10 @@ struct RenderStats {
     std::uint32_t lightReferences = 0;
     std::uint32_t lodCounts[kMaxLods] = {};
     std::uint32_t lights = 0;
+    std::uint32_t localShadowViews = 0;    // Cached views in use, six per point light.
+    std::uint32_t localShadowsDrawn = 0;   // Views redrawn this frame.
     std::uint32_t particles = 0;
+    std::uint32_t animated = 0;  // Skeletons posed this frame.
     std::uint32_t meshBatches = 0;
     std::uint64_t shadedPixels = 0;  // Fragment shader runs in the lighting pass.
     std::uint64_t screenPixels = 0;
@@ -99,11 +104,11 @@ public:
     RenderSettings settings;
 
 private:
-    enum ImageId { Depth, HiZ, Shadow, AoRaw, Ao, Hdr, Bloom, Selection, Ldr, ImageCount };
-    enum BufferId { Instances, Meshes, Materials, Lights, Visible, DrawArgs, Visibility, Clusters, Stats, Particles, Lines, ArgsTemplate, StatsReadback, GlobalsBuffer, BufferCount };
+    enum ImageId { Depth, HiZ, Shadow, ShadowAtlas, AoRaw, Ao, Hdr, Bloom, Selection, Ldr, ImageCount };
+    enum BufferId { Instances, Meshes, Materials, Lights, Visible, DrawArgs, Visibility, Clusters, Stats, Particles, Palettes, ShadowViews, Lines, ArgsTemplate, StatsReadback, GlobalsBuffer, BufferCount };
     enum PipelineId {
         CullPipe, HizPipe, ClusterPipe, SsaoPipe, BloomPipe,
-        DepthPipe, ShadowPipe, LightingPipe, OverdrawPipe, SkyPipe, TransparentPipe, ParticlePipe, MaskPipe, PostPipe, GridPipe, LinePipe, LineHiddenPipe,
+        DepthPipe, ShadowPipe, LocalShadowPipe, LightingPipe, OverdrawPipe, SkyPipe, TransparentPipe, ParticlePipe, MaskPipe, PostPipe, GridPipe, LinePipe, LineHiddenPipe,
         PipelineCount
     };
     struct Frame {
@@ -138,7 +143,7 @@ private:
         std::uint32_t mesh;
         std::uint32_t material;
         std::uint32_t flags;
-        std::uint32_t pad;
+        std::uint32_t palette;
     };
 
     bool createPipelines(std::array<VkPipeline, PipelineCount>& out);
@@ -154,6 +159,9 @@ private:
     void writeInstance(Scene& scene, std::size_t slot);
     void fillGlobals(World& world, const RenderView& view, Frame& frame);
     void gatherLights(World& world, Frame& frame);
+    void planLocalShadows(World& world, const RenderView& view, Frame& frame);
+    void createShadowAtlas();
+    void noteMoved(std::size_t slot);
     void updateDescriptors(Frame& frame);
     void collectResults(Frame& frame);
     void buildGraph(bool selection, bool hasTransparent);
@@ -174,11 +182,15 @@ private:
     GpuBuffer shared_[BufferCount];  // GPU only buffers shared by all frames.
     GpuBuffer vertices_;
     GpuBuffer indices_;
+    GpuBuffer skins_;
+    std::size_t skinCount_ = 0;
     std::size_t vertexCount_ = 0;
     std::size_t indexCount_ = 0;
     struct MeshSlot {
         std::uint32_t firstIndex = 0;
         std::int32_t vertexOffset = 0;
+        std::int32_t skinDelta = 0;  // Added to a vertex index to find its skin data.
+        bool skinned = false;
     };
     std::vector<MeshSlot> meshSlots_;
     std::size_t meshCapacity_ = 256;
@@ -200,6 +212,7 @@ private:
     std::vector<std::uint32_t> transparent_;
     std::uint64_t poolVersion_ = 0;
     std::uint64_t sceneStructure_ = 0;
+    std::uint64_t paletteLayout_ = 0;
     std::uint64_t instanceMaterialVersion_ = 0;
     std::uint64_t sceneTriangles_ = 0;
     bool resetVisibility_ = true;
@@ -215,6 +228,36 @@ private:
     Vec3 cullEye_{};
     std::array<bool, 4> cascadeActive_{};
     bool sunShadows_ = false;
+
+    // Local light shadows live in one atlas of equal tiles. A tile keeps its picture until its light or
+    // something within the light's range moves.
+    struct ShadowTile {
+        Entity light = kNoEntity;
+        Mat4 wanted{};
+        Mat4 drawn{};  // Matrix the current contents were rendered with.
+        float texel = 0;
+        bool valid = false;
+        bool dirty = true;
+        std::uint64_t stamp = 0;
+    };
+    struct ShadowLight {
+        int base = 0;
+        int count = 0;
+        float key[10] = {};
+        Vec3 position{};
+        float range = 0;
+    };
+    struct Bounds {
+        Vec3 center{};
+        float radius = 0;
+    };
+    std::array<ShadowTile, 64> shadowTiles_{};
+    std::unordered_map<Entity, ShadowLight> shadowLights_;
+    std::vector<int> shadowUpdates_;
+    std::vector<Bounds> movedCasters_;
+    std::vector<std::uint32_t> animatedSlots_;
+    bool castersChanged_ = true;
+    std::uint64_t shadowStamp_ = 0;
     RenderStats stats_;
     std::vector<PassTiming> timings_;
     std::uint32_t width_ = 0;

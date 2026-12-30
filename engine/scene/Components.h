@@ -77,7 +77,7 @@ struct Light {
         v.field("range", range, orange::range(0.1f, 500.0f, 0.1f, "Point and spot lights only"));
         v.field("innerAngle", innerAngle, orange::range(0.0f, 89.0f, 0.2f, "Spot lights only"));
         v.field("outerAngle", outerAngle, orange::range(0.5f, 89.0f, 0.2f, "Spot lights only"));
-        v.field("castShadows", castShadows, orange::range(0, 0, 0, "Directional lights only"));
+        v.field("castShadows", castShadows, orange::range(0, 0, 0, "Point and spot shadows are cached and only redrawn when something in range moves"));
     }
 };
 
@@ -247,11 +247,51 @@ struct ParticleEmitter {
     }
 };
 
+// Plays clips of an imported model. Sits on the model's root, meshes below it follow.
+struct Animator {
+    static constexpr const char* kName = "Animator";
+    std::string rig;
+    std::string clip;
+    float speed = 1.0f;
+    float fade = 0.2f;
+    bool loop = true;
+    bool playing = true;
+
+    int current = -1;
+    int previous = -1;
+    float time = 0.0f;
+    float previousTime = 0.0f;
+    float blend = 1.0f;
+    bool finished = false;
+
+    template <class V>
+    void reflect(V& v) {
+        v.field("rig", rig, kind(FieldKind::Rig, "The model file the skeleton comes from"));
+        v.field("clip", clip, kind(FieldKind::Clip, "Changing it cross fades to the new clip"));
+        v.field("speed", speed, range(-10.0f, 10.0f, 0.01f));
+        v.field("fade", fade, range(0.0f, 5.0f, 0.01f, "Seconds to blend between clips"));
+        v.field("loop", loop);
+        v.field("playing", playing);
+    }
+};
+
+// Follows a bone of the Animator on its parent. Put an offset on a child entity.
+struct BoneAttachment {
+    static constexpr const char* kName = "BoneAttachment";
+    std::string bone;
+    int node = -1;
+
+    template <class V>
+    void reflect(V& v) {
+        v.field("bone", bone, kind(FieldKind::Bone));
+    }
+};
+
 // Every component except the always present Info and Transform.
 template <class... Ts>
 struct TypeList {};
 using OptionalComponents = TypeList<MeshRenderer, Light, Camera, RigidBody, Collider, CharacterController, Script,
-                                    AudioSource, ParticleEmitter>;
+                                    AudioSource, ParticleEmitter, Animator, BoneAttachment>;
 
 template <class Fn, class... Ts>
 void forEachType(TypeList<Ts...>, Fn&& fn) {

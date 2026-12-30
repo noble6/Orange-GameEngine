@@ -15,7 +15,7 @@ struct Instance {
     uint mesh;
     uint material;
     uint flags;
-    uint pad;
+    uint palette;  // 1 based first joint matrix, 0 for rigid meshes.
 };
 
 struct Lod {
@@ -29,7 +29,8 @@ struct Mesh {
     vec4 sphere;
     uint lodCount;
     int vertexOffset;
-    uint pad0, pad1;
+    int skinDelta;
+    uint skinned;
     Lod lods[LOD_COUNT];
 };
 
@@ -44,7 +45,14 @@ struct GpuLight {
     vec4 positionRange;
     vec4 color;      // w: 0 = point, 1 = spot
     vec4 direction;  // w: cos outer
-    vec4 params;     // x: cos inner
+    vec4 params;     // x: cos inner, y: 1 based first shadow view or 0
+};
+
+// One cached shadow map view of a point or spot light.
+struct ShadowView {
+    mat4 viewProj;
+    vec4 rect;    // Offset and size in the atlas.
+    vec4 params;  // x: world size of a texel one meter away, y: one texel in tile space
 };
 
 layout(set = 0, binding = 0, std140) uniform Globals {
@@ -74,6 +82,7 @@ layout(set = 0, binding = 1, std430) readonly buffer Instances { Instance instan
 layout(set = 0, binding = 2, std430) readonly buffer Meshes { Mesh meshes[]; };
 layout(set = 0, binding = 3, std430) readonly buffer Materials { Material materials[]; };
 layout(set = 0, binding = 4, std430) readonly buffer Lights { GpuLight lights[]; };
+layout(set = 0, binding = 14, std430) readonly buffer ShadowViews { ShadowView shadowViews[]; };
 
 layout(push_constant) uniform Push {
     uint mode;

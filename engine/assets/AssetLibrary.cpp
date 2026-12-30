@@ -130,6 +130,33 @@ bool parseObj(const fs::path& path, std::vector<SourceVertex>& vertices, std::ve
     return !indices.empty();
 }
 
+// A culling sphere that holds in every pose: joints at their farthest, plus how far skin reaches from its joint.
+void fitSkinnedBounds(MeshAsset& mesh, const Rig& rig, const std::vector<Vec3>& reach) {
+    std::vector<Mat4> rest;
+    rig.pose(-1, 0, -1, 0, 1, rest);
+    float skin = 0;
+    Vec3 lo{1e30f, 1e30f, 1e30f};
+    Vec3 hi = -lo;
+    for (std::size_t i = 0; i < mesh.vertices.size(); ++i) {
+        const SkinVertex& s = mesh.skin[i];
+        for (int k = 0; k < 4; ++k) {
+            if (s.weights[k] == 0) continue;
+            const Rig::Joint& j = rig.joints[s.joints[k]];
+            const Mat4& node = rest[static_cast<std::size_t>(j.node)];
+            const Vec3 p = transformPoint(node * j.inverseBind, mesh.vertices[i].position);
+            skin = std::max(skin, length(p - Vec3{node.m[3][0], node.m[3][1], node.m[3][2]}));
+        }
+    }
+    for (const Vec3& p : reach) {
+        lo = minVec(lo, p);
+        hi = maxVec(hi, p);
+    }
+    mesh.center = (lo + hi) * 0.5f;
+    mesh.radius = 0;
+    for (const Vec3& p : reach) mesh.radius = std::max(mesh.radius, length(p - mesh.center));
+    mesh.radius += skin;
+}
+
 struct OgtHeader {
     char magic[4];
     std::uint32_t width, height, mipCount, format;
@@ -171,7 +198,7 @@ const std::vector<const char*>& AssetLibrary::builtinTextures() {
     return names;
 }
 
-MeshAsset AssetLibrary::buildMesh(std::string name, std::vector<SourceVertex> source, std::vector<std::uint32_t> indices) {
+MeshAsset AssetLibrary::buildMesh(std::string name, std::vector<SourceVertex> source, std::vector<std::uint32_t> indices, bool skinned) {
     MeshAsset mesh;
     mesh.name = std::move(name);
     if (source.empty() || indices.size() < 3) return mesh;
@@ -182,14 +209,38 @@ MeshAsset AssetLibrary::buildMesh(std::string name, std::vector<SourceVertex> so
 
     // Weld, then order for the vertex cache and for fetch locality.
     std::vector<unsigned int> remap(packed.size());
-    const std::size_t unique = meshopt_generateVertexRemap(remap.data(), indices.data(), indices.size(), packed.data(),
-                                                           packed.size(), sizeof(PackedVertex));
-    mesh.vertices.resize(unique);
-    meshopt_remapVertexBuffer(mesh.vertices.data(), packed.data(), packed.size(), sizeof(PackedVertex), remap.data());
+    std::vector<SkinVertex> skin;
+    if (skinned) {
+        for (const SourceVertex& v : source) {
+            SkinVertex s{};
+            const float sum = std::max(v.weights[0] + v.weights[1] + v.weights[2] + v.weights[3], 1e-6f);
+            int total = 0;
+            int heaviest = 0;
+            for (int i = 0; i < 4; ++i) {
+                s.joints[i] = v.joints[i];
+                s.weights[i] = static_cast<std::uint8_t>(std::lround(std::clamp(v.weights[i] / sum, 0.0f, 1.0f) * 255.0f));
+                total += s.weights[i];
+                if (s.weights[i] > s.weights[heaviest]) heaviest = i;
+            }
+            // Rounding must not make the weights add up to anything but one, or vertices shrink towards the origin.
+            s.weights[heaviest] = static_cast<std::uint8_t>(s.weights[heaviest] + 255 - total);
+            skin.push_back(s);
+        }
+    }
+    const meshopt_Stream streams[] = {{packed.data(), sizeof(PackedVertex), sizeof(PackedVertex)}, {skin.data(), sizeof(SkinVertex), sizeof(SkinVertex)}};
+    std::size_t unique = meshopt_generateVertexRemapMulti(remap.data(), indices.data(), indices.size(), packed.size(), streams, skinned ? 2 : 1);
     meshopt_remapIndexBuffer(indices.data(), indices.data(), indices.size(), remap.data());
     meshopt_optimizeVertexCache(indices.data(), indices.data(), indices.size(), unique);
-    meshopt_optimizeVertexFetch(mesh.vertices.data(), indices.data(), indices.size(), mesh.vertices.data(), unique,
-                                sizeof(PackedVertex));
+    std::vector<unsigned int> fetch(unique);
+    unique = meshopt_optimizeVertexFetchRemap(fetch.data(), indices.data(), indices.size(), unique);
+    for (unsigned int& r : remap) r = r == ~0u ? ~0u : fetch[r];
+    meshopt_remapIndexBuffer(indices.data(), indices.data(), indices.size(), fetch.data());
+    mesh.vertices.resize(unique);
+    meshopt_remapVertexBuffer(mesh.vertices.data(), packed.data(), packed.size(), sizeof(PackedVertex), remap.data());
+    if (skinned) {
+        mesh.skin.resize(unique);
+        meshopt_remapVertexBuffer(mesh.skin.data(), skin.data(), skin.size(), sizeof(SkinVertex), remap.data());
+    }
 
     mesh.lods.push_back(MeshLod{0, static_cast<std::uint32_t>(indices.size()), 0.0f});
     mesh.indices = indices;
@@ -292,6 +343,13 @@ int AssetLibrary::texture(const std::string& name, bool srgb) {
     ORANGE_ERROR("Texture not found: %s", name.c_str());
     textureIds_[key] = 0;
     return 0;
+}
+
+const Rig* AssetLibrary::rig(const std::string& name) {
+    if (name.empty()) return nullptr;
+    if (const auto it = rigs_.find(name); it != rigs_.end()) return it->second.get();
+    if (models_.count(name) == 0) loadModelFile(name);
+    return rigs_.try_emplace(name).first->second.get();
 }
 
 int AssetLibrary::material(const std::string& name) {
@@ -468,6 +526,34 @@ bool AssetLibrary::loadModelFile(const std::string& path) {
         addMaterial(std::move(m));
     }
 
+    // Models with bones or moving parts get a rig. Everything else stays plain entities.
+    std::vector<int> nodeIndex;
+    std::vector<int> jointBase;
+    std::unique_ptr<Rig> rig;
+    if (raw->skins_count > 0 || raw->animations_count > 0) {
+        rig = std::make_unique<Rig>(readRig(*raw, nodeIndex, jointBase));
+        rig->name = path;
+    }
+    std::vector<const cgltf_skin*> meshSkin(raw->meshes_count, nullptr);
+    for (std::size_t i = 0; i < raw->nodes_count; ++i) {
+        if (raw->nodes[i].mesh != nullptr && raw->nodes[i].skin != nullptr) meshSkin[static_cast<std::size_t>(raw->nodes[i].mesh - raw->meshes)] = raw->nodes[i].skin;
+    }
+    // Where every joint goes in any clip, to know how far a skinned mesh can reach.
+    std::vector<Vec3> reach;
+    if (rig != nullptr && !rig->joints.empty()) {
+        std::vector<Mat4> nodes;
+        for (int c = -1; c < static_cast<int>(rig->clips.size()); ++c) {
+            const float length = c < 0 ? 0.0f : rig->clips[static_cast<std::size_t>(c)].duration;
+            for (int k = 0; k <= (c < 0 ? 0 : 12); ++k) {
+                rig->pose(c, length * static_cast<float>(k) / 12.0f, -1, 0, 1, nodes);
+                for (const Rig::Joint& j : rig->joints) {
+                    const Mat4& m = nodes[static_cast<std::size_t>(j.node)];
+                    reach.push_back(Vec3{m.m[3][0], m.m[3][1], m.m[3][2]});
+                }
+            }
+        }
+    }
+
     std::vector<std::vector<int>> primitives(raw->meshes_count);
     for (std::size_t i = 0; i < raw->meshes_count; ++i) {
         for (std::size_t p = 0; p < raw->meshes[i].primitives_count; ++p) {
@@ -476,11 +562,20 @@ bool AssetLibrary::loadModelFile(const std::string& path) {
             if (prim.type != cgltf_primitive_type_triangles || position == nullptr) continue;
             const cgltf_accessor* normal = cgltf_find_accessor(&prim, cgltf_attribute_type_normal, 0);
             const cgltf_accessor* uv = cgltf_find_accessor(&prim, cgltf_attribute_type_texcoord, 0);
+            const cgltf_accessor* joints = cgltf_find_accessor(&prim, cgltf_attribute_type_joints, 0);
+            const cgltf_accessor* weights = cgltf_find_accessor(&prim, cgltf_attribute_type_weights, 0);
+            const cgltf_skin* skin = joints != nullptr && weights != nullptr ? meshSkin[i] : nullptr;
+            const int base = skin != nullptr ? jointBase[static_cast<std::size_t>(skin - raw->skins)] : 0;
             std::vector<SourceVertex> v(position->count);
             for (std::size_t k = 0; k < v.size(); ++k) {
                 cgltf_accessor_read_float(position, k, &v[k].position.x, 3);
                 if (normal != nullptr) cgltf_accessor_read_float(normal, k, &v[k].normal.x, 3);
                 if (uv != nullptr) cgltf_accessor_read_float(uv, k, &v[k].uv.x, 2);
+                if (skin == nullptr) continue;
+                cgltf_uint id[4] = {};
+                cgltf_accessor_read_uint(joints, k, id, 4);
+                cgltf_accessor_read_float(weights, k, v[k].weights, 4);
+                for (int c = 0; c < 4; ++c) v[k].joints[c] = static_cast<std::uint16_t>(base + static_cast<int>(id[c] < skin->joints_count ? id[c] : 0));
             }
             std::vector<std::uint32_t> idx(prim.indices != nullptr ? prim.indices->count : v.size());
             bool inRange = true;
@@ -491,13 +586,16 @@ bool AssetLibrary::loadModelFile(const std::string& path) {
             idx.resize(idx.size() / 3 * 3);
             if (!inRange || idx.empty()) continue;
             if (normal == nullptr) computeNormals(v, idx);
-            addMesh(buildMesh(path + "#mesh" + std::to_string(i) + "." + std::to_string(p), std::move(v), std::move(idx)));
+            MeshAsset built = buildMesh(path + "#mesh" + std::to_string(i) + "." + std::to_string(p), std::move(v), std::move(idx), skin != nullptr);
+            if (skin != nullptr) fitSkinnedBounds(built, *rig, reach);
+            addMesh(std::move(built));
             primitives[i].push_back(static_cast<int>(p));
         }
     }
 
     int nextId = 0;
-    entity(nextId++, stem, -1);
+    Json& rootEntity = entity(nextId++, stem, -1);
+    if (rig != nullptr) rootEntity["components"]["Animator"] = {{"rig", path}, {"clip", rig->clips.empty() ? std::string() : rig->clips[0].name}};
     const auto rendererJson = [&](std::size_t meshIndex, int p) {
         const cgltf_primitive& prim = raw->meshes[meshIndex].primitives[p];
         return Json{{"mesh", path + "#mesh" + std::to_string(meshIndex) + "." + std::to_string(p)},
@@ -506,8 +604,18 @@ bool AssetLibrary::loadModelFile(const std::string& path) {
                                      : std::string("builtin:default")}};
     };
     const auto visit = [&](auto&& self, const cgltf_node& node, int parent) -> void {
+        // Bones are not entities. Meshes that ride on one hang below the root and follow it.
+        const Rig::Node* bone = rig != nullptr ? &rig->nodes[static_cast<std::size_t>(nodeIndex[static_cast<std::size_t>(&node - raw->nodes)])] : nullptr;
+        const bool skinnedMesh = node.mesh != nullptr && node.skin != nullptr;
+        const bool rides = bone != nullptr && bone->moves;
+        if (rides && node.mesh == nullptr) {
+            for (std::size_t c = 0; c < node.children_count; ++c) self(self, *node.children[c], 0);
+            return;
+        }
+        if (skinnedMesh || rides) parent = 0;
         const int id = nextId++;
         Json& e = entity(id, node.name != nullptr ? node.name : "Node", parent);
+        if (rides && !skinnedMesh) e["components"]["BoneAttachment"] = {{"bone", bone->name}};
         float local[16];
         cgltf_node_transform_local(&node, local);
         Mat4 m;
@@ -516,7 +624,7 @@ bool AssetLibrary::loadModelFile(const std::string& path) {
         Quat q;
         Vec3 s;
         decomposeTransform(m, t, q, s);
-        e["components"]["Transform"] = {{"position", {t.x, t.y, t.z}}, {"rotation", {q.x, q.y, q.z, q.w}}, {"scale", {s.x, s.y, s.z}}};
+        if (!skinnedMesh) e["components"]["Transform"] = {{"position", {t.x, t.y, t.z}}, {"rotation", {q.x, q.y, q.z, q.w}}, {"scale", {s.x, s.y, s.z}}};
         if (node.mesh != nullptr) {
             const std::size_t mi = static_cast<std::size_t>(node.mesh - raw->meshes);
             if (primitives[mi].size() == 1) {
@@ -527,10 +635,11 @@ bool AssetLibrary::loadModelFile(const std::string& path) {
                 }
             }
         }
-        for (std::size_t c = 0; c < node.children_count; ++c) self(self, *node.children[c], id);
+        for (std::size_t c = 0; c < node.children_count; ++c) self(self, *node.children[c], rides ? 0 : id);
     };
     const cgltf_scene* scene = raw->scene != nullptr ? raw->scene : (raw->scenes_count > 0 ? &raw->scenes[0] : nullptr);
     for (std::size_t i = 0; scene != nullptr && i < scene->nodes_count; ++i) visit(visit, *scene->nodes[i], 0);
+    if (rig != nullptr) rigs_[path] = std::move(rig);
     return true;
 }
 

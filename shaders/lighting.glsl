@@ -4,6 +4,8 @@ layout(set = 0, binding = 11) uniform sampler2D textures[];
 layout(set = 1, binding = 0) uniform sampler2DArrayShadow shadowMap;
 layout(set = 1, binding = 1) uniform sampler2D aoMap;
 
+layout(set = 1, binding = 3) uniform sampler2DShadow localShadowMap;
+
 const float PI = 3.14159265;
 
 vec3 perturbNormal(vec3 n, vec3 world, vec2 uv, vec3 t) {
@@ -62,6 +64,29 @@ float sunShadow(vec3 world, vec3 n) {
         s = mix(s, next, (t - 0.88) / 0.12);
     }
     return s;
+}
+
+// d points from the surface to the light.
+float localShadow(GpuLight light, vec3 world, vec3 n, vec3 d) {
+    uint view = uint(light.params.y) - 1;
+    if (light.color.w == 0) {
+        vec3 a = abs(d);
+        view += a.x >= max(a.y, a.z) ? (d.x < 0 ? 0 : 1) : (a.y >= a.z ? (d.y < 0 ? 2 : 3) : (d.z < 0 ? 4 : 5));
+    }
+    ShadowView s = shadowViews[view];
+    float dist = length(d);
+    float slope = 1 - max(dot(n, d) / dist, 0);
+    vec4 p = s.viewProj * vec4(world + n * (s.params.x * dist * (1.0 + 2.5 * slope)), 1);
+    if (p.w <= 0) return 1;
+    p.xyz /= p.w;
+    vec2 uv = p.xy * vec2(0.5, -0.5) + 0.5;
+    float t = s.params.y, sum = 0;
+    for (int i = 0; i < 4; ++i) {
+        vec2 o = vec2(i & 1, i >> 1) * 1.6 - 0.8;
+        vec2 at = clamp(uv + o * t, vec2(t), vec2(1 - t));
+        sum += texture(localShadowMap, vec3(s.rect.xy + at * s.rect.zw, min(p.z, 1.0)));
+    }
+    return sum * 0.25;
 }
 
 uint clusterIndex(vec2 frag, float z) {
@@ -128,6 +153,7 @@ vec3 shade(Surface s, vec3 geometric, vec3 world, vec2 frag, float ao, out uint 
         float window = clamp(1 - pow(d2 / (range * range), 2), 0, 1);
         float power = window * window / max(d2, 0.01);
         if (light.color.w > 0) power *= smoothstep(light.direction.w, light.params.x, dot(-l, light.direction.xyz));
+        if (power > 0 && light.params.y > 0) power *= localShadow(light, world, normalize(geometric), d);
         if (power > 0) color += brdf(n, v, l, diffuse, f0, s.roughness) * light.color.rgb * power;
     }
 

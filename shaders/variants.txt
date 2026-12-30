@@ -7,6 +7,7 @@ bloom.comp             bloom.comp
 mesh.vert              mesh.vert
 mesh_depth.vert        mesh.vert         -DDEPTH_ONLY
 mesh_shadow.vert       mesh.vert         -DSHADOW
+mesh_local_shadow.vert mesh.vert         -DLOCAL_SHADOW
 mesh.frag              mesh.frag
 mesh_overdraw.frag     mesh.frag         -DOVERDRAW
 mesh_transparent.frag  mesh.frag         -DTRANSPARENT

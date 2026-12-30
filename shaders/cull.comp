@@ -4,6 +4,7 @@
 //   0  early: objects that were visible last frame, frustum test only
 //   1  late:  everything, frustum + hierarchical depth test; draws what the early pass missed
 //   2  shadow cascade pc.pass
+//   3  cached local light view pc.pass
 layout(local_size_x = 64) in;
 
 layout(set = 0, binding = 5, std430) writeonly buffer VisibleList { uint visible[]; };
@@ -68,6 +69,14 @@ void main() {
         if (abs(clip.x) > 1 + radius * s.x || abs(clip.y) > 1 + radius * s.y || clip.z > 1 + radius * s.z) return;
         if (radius < s.w * 0.75) return;  // Smaller than a shadow texel.
         allowed = s.w;
+    } else if (pc.mode == 3) {
+        if ((inst.flags & FLAG_CAST_SHADOWS) == 0) return;
+        mat4 m = transpose(shadowViews[pc.pass].viewProj);
+        const vec4 planes[5] = vec4[](m[3] + m[0], m[3] - m[0], m[3] + m[1], m[3] - m[1], m[3] - m[2]);
+        for (int p = 0; p < 5; ++p) {
+            if (dot(planes[p], vec4(center, 1)) < -radius * length(planes[p].xyz)) return;
+        }
+        allowed = shadowViews[pc.pass].params.x * max(dot(m[3], vec4(center, 1)) - radius, 0.05);
     } else {
         if ((inst.flags & FLAG_TRANSPARENT) != 0) return;
         bool inside = true;
@@ -100,7 +109,7 @@ void main() {
     visible[args[slot + 4] + at] = i;
 
     uint triangles = mesh.lods[lod].indexCount / 3;
-    if (pc.mode == 2) {
+    if (pc.mode >= 2) {
         atomicAdd(stats.shadowInstances, 1);
         atomicAdd(stats.shadowTriangles, triangles);
     } else {

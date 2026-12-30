@@ -18,6 +18,9 @@ enum class FieldKind {
     Texture,
     ScriptFile,
     Sound,
+    Rig,
+    Clip,
+    Bone,
 };
 
 // Editor hints for one reflected field. Serialization only uses the name and the value.

@@ -134,6 +134,7 @@ void World::tick() {
         ORANGE_PROFILE("physics");
         physics.step(scene, kTick);
     }
+    animation.advance(scene, assets, kTick);
     {
         ORANGE_PROFILE("collision events");
         scripts.dispatch(physics.events());
@@ -166,6 +167,7 @@ void World::tick() {
 
 void World::frame(float dt) {
     if (!playing_) {
+        animation.advance(scene, assets, std::min(dt, 0.05f));
         scene.updateTransforms();
         particles.update(scene, std::min(dt, 0.05f));
         return;

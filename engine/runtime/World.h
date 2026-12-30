@@ -36,6 +36,8 @@ public:
     void tick();           // Exactly one tick.
 
     bool playing() const { return playing_; }
+    // How far the drawn picture trails the last simulation tick, in seconds.
+    float displayLag() const { return playing_ && !paused ? std::max(0.0f, kTick - accumulator_) : 0.0f; }
     bool activeCamera(CameraView& view);
 
     Entity instantiate(const std::string& prefab, const Vec3* position = nullptr, const Quat* rotation = nullptr);
@@ -48,6 +50,7 @@ public:
     PhysicsWorld physics;
     AudioEngine audio;
     ParticleSystem particles;
+    AnimationSystem animation;
     Input input;
     ScriptEngine scripts;
 
