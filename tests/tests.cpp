@@ -1732,6 +1732,61 @@ void testStrangers() {
     host.leave(w);
 }
 
+// Writing in a menu, with a paste that is longer than what fits into one tick, and the same again from a recording.
+void testTextField() {
+    const TempFolder folder("field");
+    folder.write("menu.lua", R"lua(
+local M = {}
+function M:gui()
+  Text, self.done = UI.field(100, 100, 300, 40, "Address", Text, 60)
+  Done = Done or self.done
+end
+return M)lua");
+    World w;
+    w.assets.setRoot(folder.path);
+    w.scene.add<Script>(w.scene.create("Menu")).file = "menu.lua";
+    Tape tape;
+    tape.record(w, 1);
+    const auto ticks = [&](int n) {
+        for (int i = 0; i < n; ++i) w.tick();
+    };
+    const auto event = [&](Uint32 type, const char* text, SDL_Keycode key) {
+        SDL_Event e{};
+        e.type = type;
+        if (type == SDL_TEXTINPUT) std::snprintf(e.text.text, sizeof e.text.text, "%s", text);
+        else e.key.keysym.sym = key;
+        w.input.handleEvent(e);
+    };
+    CHECK(!w.input.wantText);
+    ticks(2);
+    CHECK(w.input.wantText);
+    event(SDL_TEXTINPUT, "host.example.org and quite", 0);
+    event(SDL_TEXTINPUT, " some m\u00f6re \u20ac", 0);
+    ticks(4);
+    CHECK(w.scripts.evaluate("Text") == "host.example.org and quite some m\u00f6re \u20ac");
+    event(SDL_KEYDOWN, "", SDLK_BACKSPACE);
+    ticks(1);
+    CHECK(w.scripts.evaluate("Text") == "host.example.org and quite some m\u00f6re ");
+    event(SDL_TEXTINPUT, "0123456789012345678901234567890", 0);
+    ticks(3);
+    CHECK(w.scripts.evaluate("Text") == "host.example.org and quite some m\u00f6re 01234567890123456789012");
+    CHECK(w.scripts.evaluate("Done") != "true");
+    w.input.setKey(Input::scancode("Return"), true);
+    ticks(1);
+    CHECK(w.scripts.evaluate("Done") == "true" && w.scripts.errors() == 0);
+    const std::string file = (folder.path / "menu.tape").string();
+    CHECK(tape.save(file));
+    tape.eject(w);
+    w.stopPlay();
+    World again;
+    again.assets.setRoot(folder.path);
+    Tape seen;
+    CHECK(seen.load(file));
+    seen.rewind(again);
+    for (int i = 0; i < 11; ++i) again.tick();
+    CHECK(again.scripts.evaluate("Text") == "host.example.org and quite some m\u00f6re 01234567890123456789012");
+}
+
 // A game that has just been started finds the same ground to walk on as one that ran in the editor before.
 void testNavigationStart() {
     std::size_t spans[3] = {};
@@ -3067,7 +3122,7 @@ void testNavigation() {
     }
 }
 
-const std::pair<const char*, void (*)()> kTests[] = {{"scene", testScene}, {"prefabs", testPrefabs}, {"serialization", testSerialization}, {"physics", testPhysics}, {"characters", testCharacters}, {"mesh_colliders", testMeshColliders}, {"animation", testAnimation}, {"animation_graph", testAnimationGraph}, {"terrain", testTerrain}, {"scatter", testScatter}, {"decals", testDecals}, {"water", testWater}, {"sequence", testSequence}, {"ragdoll", testRagdoll}, {"limbs", testLimbs}, {"crowd", testCrowd}, {"body_tree", testBodyTree}, {"body_changes", testBodyChanges}, {"zones", testZones}, {"stages", testStages}, {"particles", testParticles}, {"paths", testPaths}, {"navigation_start", testNavigationStart}, {"together", testTogether}, {"lobby", testLobby}, {"strangers", testStrangers}, {"heap", testHeap}, {"tape", testTape}, {"lua_order", testLuaOrder}, {"island_game", testIslandGame}, {"navigation", testNavigation}, {"joints", testJoints}, {"audio", testAudio}, {"acoustics", testAcoustics}, {"scripts", testScripts}, {"script_budget", testScriptBudget}, {"script_kit", testScriptKit}, {"assets", testAssets}, {"textures", testTextures}, {"import", testImport}, {"import_hash", testHash}, {"jobs", testJobs},
+const std::pair<const char*, void (*)()> kTests[] = {{"scene", testScene}, {"prefabs", testPrefabs}, {"serialization", testSerialization}, {"physics", testPhysics}, {"characters", testCharacters}, {"mesh_colliders", testMeshColliders}, {"animation", testAnimation}, {"animation_graph", testAnimationGraph}, {"terrain", testTerrain}, {"scatter", testScatter}, {"decals", testDecals}, {"water", testWater}, {"sequence", testSequence}, {"ragdoll", testRagdoll}, {"limbs", testLimbs}, {"crowd", testCrowd}, {"body_tree", testBodyTree}, {"body_changes", testBodyChanges}, {"zones", testZones}, {"stages", testStages}, {"particles", testParticles}, {"text_field", testTextField}, {"paths", testPaths}, {"navigation_start", testNavigationStart}, {"together", testTogether}, {"lobby", testLobby}, {"strangers", testStrangers}, {"heap", testHeap}, {"tape", testTape}, {"lua_order", testLuaOrder}, {"island_game", testIslandGame}, {"navigation", testNavigation}, {"joints", testJoints}, {"audio", testAudio}, {"acoustics", testAcoustics}, {"scripts", testScripts}, {"script_budget", testScriptBudget}, {"script_kit", testScriptKit}, {"assets", testAssets}, {"textures", testTextures}, {"import", testImport}, {"import_hash", testHash}, {"jobs", testJobs},
                                                      {"render_graph", testRenderGraph}, {"audit", testAudit}, {"determinism", testDeterminism}, {"frame_rate", testFrameRate}};
 
 }  // namespace

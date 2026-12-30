@@ -142,8 +142,9 @@ struct InputBytes {
     std::array<float, 6> pad;
     float mouseX, mouseY, wheel, cursorX, cursorY;
     std::uint32_t padUsed;
+    std::array<char, 24> typed;
 };
-static_assert(sizeof(InputBytes) == 1096 + 24 + 24);
+static_assert(sizeof(InputBytes) == 1096 + 24 + 24 + 24);
 
 template <class To, class From>
 void copyEach(To& to, const From& from) {
@@ -167,6 +168,7 @@ std::vector<std::uint8_t> Input::state() const {
     b.cursorX = cursor.x;
     b.cursorY = cursor.y;
     b.padUsed = padUsed_ ? 1 : 0;
+    std::copy_n(typed_.begin(), std::min(typed_.size(), b.typed.size() - 1), b.typed.begin());
     std::vector<std::uint8_t> out(sizeof b);
     std::memcpy(out.data(), &b, sizeof b);
     return out;
@@ -191,13 +193,40 @@ void Input::setState(const std::vector<std::uint8_t>& bytes) {
     wheel_ = b.wheel;
     cursor = Vec2{b.cursorX, b.cursorY};
     padUsed_ = b.padUsed != 0;
+    b.typed.back() = 0;
+    typed_ = b.typed.data();
+}
+
+void Input::type(const std::string& text) {
+    if (typing_.size() + text.size() > 4096) return;
+    typing_ += text;
+    if (typed_.empty()) nextTyped();
+}
+
+// As many whole characters as fit into the state of one tick.
+void Input::nextTyped() {
+    std::size_t n = std::min<std::size_t>(typing_.size(), 23);
+    while (n > 0 && n < typing_.size() && (static_cast<unsigned char>(typing_[n]) & 0xC0) == 0x80) --n;
+    typed_ = typing_.substr(0, n);
+    typing_.erase(0, n == 0 ? typing_.size() : n);
 }
 
 void Input::handleEvent(const SDL_Event& e) {
     switch (e.type) {
+        case SDL_TEXTINPUT:
+            if (wantText) type(e.text.text);
+            break;
         case SDL_KEYDOWN:
+            if (wantText && e.key.keysym.sym == SDLK_BACKSPACE) type("\b");
+            if (wantText && e.key.keysym.sym == SDLK_v && (e.key.keysym.mod & KMOD_CTRL) != 0) {
+                char* text = SDL_GetClipboardText();
+                if (text != nullptr) type(text);
+                SDL_free(text);
+            }
+            if (e.key.repeat == 0) setKey(e.key.keysym.scancode, true);
+            break;
         case SDL_KEYUP:
-            if (e.key.repeat == 0) setKey(e.key.keysym.scancode, e.type == SDL_KEYDOWN);
+            setKey(e.key.keysym.scancode, false);
             break;
         case SDL_MOUSEBUTTONDOWN:
         case SDL_MOUSEBUTTONUP:
@@ -246,6 +275,7 @@ void Input::endTick() {
     buttonsPressed_.fill(false);
     padPressed_.fill(false);
     last_.clear();
+    nextTyped();
     mouseDelta_ = Vec2{};
     wheel_ = 0.0f;
 }
@@ -255,6 +285,8 @@ void Input::reset() {
     buttons_.fill(false);
     pad_.fill(0.0f);
     padDown_.fill(false);
+    typing_.clear();
+    wantText = false;
     endTick();
 }
 

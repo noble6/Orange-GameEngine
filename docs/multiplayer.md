@@ -28,6 +28,32 @@ orange_player MyGame --join=192.168.1.20         # or ADDRESS:PORT
 | `Game.leave()` | Leaves, and starts the first scene of the project again |
 | `Game.trouble()` | Why joining failed or the game ended, or nil. For the menu, not for decisions in the game |
 
+A menu for it, in a scene of its own that is the start scene of the project:
+
+```lua
+local Lobby = {}
+
+function Lobby:start()
+  self.address = Save.get("address", "")
+end
+
+function Lobby:gui()
+  Input.lock_mouse(false)
+  local w, h = UI.size()
+  local x = w / 2 - 160
+  if UI.button(x, 260, 320, 48, "Host") then Game.host("scenes/main.scene") end
+  local enter
+  self.address, enter = UI.field(x, 330, 320, 48, "Address of the host", self.address)
+  if UI.button(x, 390, 320, 48, "Join") or enter then
+    Save.set("address", self.address)
+    Game.join(self.address)
+  end
+  if Game.trouble() then UI.text(w / 2, 460, Game.trouble(), 18, {1, 0.5, 0.4, 1}, "center") end
+end
+
+return Lobby
+```
+
 * Text, pictures and sounds without a place that a player's script shows are only for that person. Those of other scripts are for everyone.
 * Scripts that belong to no player, such as the rules of the game, read the keys of the first player. The same goes for `UI.button` and the other controls of a menu.
 * `Game.leave` and `Game.quit` in a player's script only concern that person.

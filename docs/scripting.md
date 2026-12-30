@@ -124,6 +124,8 @@ function Menu:gui()
 end
 ```
 
+`UI.field(x, y, w, h, label, text, most)` is a line to write in. It returns the text and whether Enter was pressed.
+
 The screen is always 720 units high. Mouse, arrow keys with Enter, and gamepad all work without further code. `UI.style` holds the colors, `UI.hovered()` tells whether the mouse is over a control.
 
 ## Saved progress

@@ -640,7 +640,10 @@ void Session::before(World& world) {
 void Session::after(World& world) {
     if (!active_) return;
     ++tick_;
-    if (const World::Player* p = world.playerWith(world.localPlayer)) world.input.wantMouseLock = p->input.wantMouseLock;
+    if (const World::Player* p = world.playerWith(world.localPlayer)) {
+        world.input.wantMouseLock = p->input.wantMouseLock;
+        world.input.wantText = p->input.wantText;
+    }
     if (tick_ % kCompareEvery == 0) {
         const std::uint64_t print = world.fingerprint();
         if (hosting()) {

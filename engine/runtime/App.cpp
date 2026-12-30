@@ -125,6 +125,7 @@ void App::setMouseLocked(bool locked) {
 
 bool App::runFrame(const std::function<void(const SDL_Event&)>& onEvent, const std::function<RenderView(float dt)>& frame) {
     CpuProfiler::get().beginFrame();
+    if (world.input.wantText && SDL_IsTextInputActive() == SDL_FALSE) SDL_StartTextInput();
     SDL_Event event;
     while (SDL_PollEvent(&event) != 0) {
         ImGui_ImplSDL2_ProcessEvent(&event);

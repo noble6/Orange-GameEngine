@@ -144,8 +144,15 @@ end
 -- Menus. Mouse, arrow keys and gamepad all move the same focus.
 local focus, items, last, drag, over_any, was_over = 1, 0, 0, nil, false, false
 local mx, my, moved = -1, -1, false
+local typed = Input._typed
+Input._typed = nil
+local writes, wrote, blink = false, false, 0
+local function utf8_length(s) return select(2, s:gsub("[^\128-\191]", "")) end
 UI.style = {back = {0.10, 0.11, 0.13, 0.86}, focus = {1.0, 0.48, 0.1, 1}, text = {1, 1, 1, 1}, focus_text = {0.08, 0.05, 0.02, 1}, size = 22, rounding = 8}
 function _gui()
+  if wrote and not writes then typed(false) end
+  blink = blink + 1  -- Also while the game is paused.
+  wrote, writes = writes, false
   if items ~= last then focus = 1 end
   last, items = items, 0
   was_over, over_any = over_any, false
@@ -203,6 +210,25 @@ function UI.slider(x, y, w, h, label, value, lo, hi)
   UI.rect(x, y, w * (value - lo) / (hi - lo), h, {c[1], c[2], c[3], focused and 0.9 or 0.45}, UI.style.rounding)
   UI.text(x + 16, y + h / 2 - UI.style.size * 0.6, label, UI.style.size, UI.style.text, "left")
   return value, value ~= before
+end
+-- A line of text. Returns it, and whether Enter was pressed.
+function UI.field(x, y, w, h, label, value, most)
+  local _, focused, _, confirmed = item(x, y, w, h)
+  value = tostring(value or "")
+  if focused then
+    writes = true
+    for c in typed(true):gmatch("[%z\1-\127\194-\244][\128-\191]*") do
+      if c == "\b" then value = value:gsub("[%z\1-\127\194-\244][\128-\191]*$", "")
+      elseif c:byte() >= 32 and c ~= "\127" and utf8_length(value) < (most or 64) then value = value .. c end
+    end
+  end
+  panel(x, y, w, h, false, "")
+  local s = UI.style
+  local line = y + h / 2 - s.size * 0.6
+  local empty = value == "" and not focused
+  UI.text(x + 16, line, empty and label or value .. (focused and blink % 60 < 30 and "|" or ""), s.size, empty and {s.text[1], s.text[2], s.text[3], 0.45} or s.text, "left")
+  if focused then UI.rect(x, y + h - 3, w, 3, s.focus) end
+  return value, confirmed
 end
 function UI.hovered() return was_over or over_any end
 )LUA";
@@ -1432,6 +1458,14 @@ int inputActionPressed(lua_State* L) {
     return 1;
 }
 
+// For UI.field. Asking is what makes the keyboard write.
+int inputTyped(lua_State* L) {
+    Input& input = inputOf(L);
+    input.wantText = lua_toboolean(L, 1) != 0;
+    lua_pushstring(L, input.typed().c_str());
+    return 1;
+}
+
 int inputControlPressed(lua_State* L) {
     const char* name = luaL_checkstring(L, 1);
     if (!Input::known(name)) return luaL_error(L, "there is no control '%s'", name);
@@ -1715,7 +1749,7 @@ void ScriptEngine::start(unsigned seed) {
 
     setFunctions(L, "Scene", {{"find", sceneFind}, {"camera", sceneCamera}, {"players", scenePlayers}, {"create", sceneCreate}, {"instantiate", sceneInstantiate}, {"decal", sceneDecal}, {"load", sceneLoad}, {"with", sceneWith}});
     setFunctions(L, "Input", {{"key", inputKey}, {"pressed", inputPressed}, {"button", inputButton}, {"button_pressed", inputButtonPressed},
-                              {"mouse", inputMouse}, {"wheel", inputWheel}, {"axis", inputAxis}, {"lock_mouse", inputLock}, {"action", inputAction}, {"action_pressed", inputActionPressed}, {"control_pressed", inputControlPressed},
+                              {"mouse", inputMouse}, {"wheel", inputWheel}, {"axis", inputAxis}, {"lock_mouse", inputLock}, {"action", inputAction}, {"action_pressed", inputActionPressed}, {"control_pressed", inputControlPressed}, {"_typed", inputTyped},
                               {"bind", inputBind}, {"last_pressed", inputLast}, {"pad_used", inputPadUsed}, {"cursor", inputCursor}, {"player", inputPlayer}});
     setFunctions(L, "Save", {{"get", saveGet}, {"set", saveSet}, {"clear", saveClear}});
     setFunctions(L, "Physics", {{"raycast", physicsRaycast}, {"overlap_sphere", physicsOverlap}});

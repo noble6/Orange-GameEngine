@@ -47,6 +47,10 @@ public:
     // The control that went down since the last tick, for screens that change bindings. Empty if none did.
     const std::string& lastPressed() const { return last_; }
     Vec2 cursor{-1, -1};  // In UI units. Set by whoever shows the picture.
+    // What was written in this tick, as UTF-8. Backspace is '\\b'. A long paste arrives over several ticks.
+    const std::string& typed() const { return typed_; }
+    void type(const std::string& text);
+    bool wantText = false;  // A text field has the focus.
     bool padUsed() const { return padUsed_; }  // The last thing touched was a gamepad.
 
     void setKey(int scancode, bool down);
@@ -58,6 +62,7 @@ public:
     bool wantMouseLock = false;
 
 private:
+    void nextTyped();
     static bool valid(int s) { return s > 0 && s < 512; }
     std::array<bool, 512> down_{};
     std::array<bool, 512> pressed_{};
@@ -68,6 +73,8 @@ private:
     std::array<bool, 18> padPressed_{};  // The triggers are 16 and 17.
     std::string last_;
     bool padUsed_ = false;
+    std::string typed_;
+    std::string typing_;  // Still to come.
     Vec2 mouseDelta_{};
     float wheel_ = 0.0f;
 };
