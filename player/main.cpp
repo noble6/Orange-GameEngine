@@ -1,0 +1,291 @@
+#include <SDL2/SDL.h>
+#include <imgui.h>
+
+#include <algorithm>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <filesystem>
+#include <string>
+#include <vector>
+
+#include "engine/core/Log.h"
+#include "engine/runtime/App.h"
+#include "engine/runtime/Project.h"
+
+using namespace orange;
+
+namespace {
+
+struct Options {
+    std::string project;
+    std::string scene;
+    std::string screenshot;
+    long frames = 0;
+    bool headless = false;
+    bool offscreen = false;
+    bool stats = false;
+    bool benchmark = false;
+    bool vsync = true;
+    int stress = 0;
+    int width = 1280;
+    int height = 720;
+    int view = 0;
+    unsigned seed = 1234;
+    std::vector<std::string> overrides;
+};
+
+void usage() {
+    std::puts(
+        "orange_player [project] [options]\n"
+        "  --scene=FILE       scene to run instead of the project's start scene\n"
+        "  --headless         simulate without a GPU or window (use with --frames)\n"
+        "  --offscreen        render without a window\n"
+        "  --frames=N         stop after N frames\n"
+        "  --screenshot=FILE  save the last frame as PNG (needs --frames)\n"
+        "  --benchmark        vsync off, print a timing report at the end\n"
+        "  --stress=N         ignore scenes and draw N objects\n"
+        "  --size=WxH         window size\n"
+        "  --view=N           debug view (0 lit .. 8 overdraw)\n"
+        "  --set=ENTITY.PROPERTY=VALUE  change a script property before the scene starts\n"
+        "  --stats            show frame statistics\n"
+        "  --no-vsync         do not wait for the display");
+}
+
+// Order independent of memory layout: hashes the final position of every entity by id.
+std::uint64_t stateHash(World& world) {
+    std::uint64_t total = 0;
+    Pool<Info>& infos = world.scene.pool<Info>();
+    for (std::size_t i = 0; i < infos.size(); ++i) {
+        const Transform& t = world.scene.transform(infos.entities()[i]);
+        std::uint64_t h = infos.data()[i].uuid * 0x9E3779B97F4A7C15ull;
+        for (const float f : {t.position.x, t.position.y, t.position.z, t.rotation.x, t.rotation.y, t.rotation.z, t.rotation.w}) {
+            std::uint32_t bits;
+            std::memcpy(&bits, &f, 4);
+            h = (h ^ bits) * 0x100000001B3ull;
+        }
+        total += h;
+    }
+    return total;
+}
+
+void buildStress(World& world, int count) {
+    Scene& s = world.scene;
+    s.clear();
+    s.seedUuids(1);
+    const Entity sun = s.create("Sun");
+    s.transform(sun).rotation = fromEuler(Vec3{-48, 35, 0});
+    Light& l = s.add<Light>(sun);
+    l.type = Light::Directional;
+    l.intensity = 3.5f;
+    const int side = static_cast<int>(std::ceil(std::sqrt(static_cast<double>(count))));
+    const char* meshes[] = {"builtin:rock", "builtin:sphere", "builtin:torus", "builtin:cube", "builtin:cone", "builtin:capsule"};
+    for (int i = 0; i < count; ++i) {
+        const Entity e = s.create("Object");
+        Transform& t = s.transform(e);
+        const int x = i % side;
+        const int z = i / side;
+        const unsigned h = static_cast<unsigned>(i) * 2654435761u;
+        t.position = Vec3{static_cast<float>(x - side / 2) * 2.2f, 0.4f + static_cast<float>((h >> 8) % 100) * 0.012f, static_cast<float>(z - side / 2) * 2.2f};
+        t.rotation = fromEuler(Vec3{0, static_cast<float>(h % 360), 0});
+        const float k = 0.7f + static_cast<float>((h >> 16) % 100) * 0.012f;
+        t.scale = Vec3{k, k, k};
+        s.add<MeshRenderer>(e).mesh = meshes[(h >> 20) % 6];
+    }
+    const Entity floor = s.create("Floor");
+    s.transform(floor).scale = Vec3{static_cast<float>(side) * 2.4f, 1, static_cast<float>(side) * 2.4f};
+    MeshRenderer& f = s.add<MeshRenderer>(floor);
+    f.mesh = "builtin:plane";
+    f.material = "builtin:grid";
+    const Entity cam = s.create("Camera");
+    s.add<Camera>(cam);
+    s.transform(cam).position = Vec3{0, 5, static_cast<float>(side) * 0.6f};
+    s.transform(cam).rotation = fromEuler(Vec3{-12, 0, 0});
+}
+
+bool applyOverrides(World& world, const std::vector<std::string>& list) {
+    for (const std::string& item : list) {
+        const std::size_t dot = item.find('.');
+        const std::size_t equals = item.find('=', dot == std::string::npos ? 0 : dot);
+        Script* s = dot == std::string::npos || equals == std::string::npos ? nullptr : world.scene.get<Script>(world.scene.find(item.substr(0, dot)));
+        if (s == nullptr) {
+            ORANGE_ERROR("--set=%s: expected ENTITY.PROPERTY=VALUE naming an entity with a script", item.c_str());
+            return false;
+        }
+        const std::string text = item.substr(equals + 1);
+        Json value = Json::parse(text, nullptr, false);
+        s->properties[item.substr(dot + 1, equals - dot - 1)] = value.is_discarded() ? Json(text) : value;
+    }
+    return true;
+}
+
+double percentile(std::vector<double> v, double p) {
+    if (v.empty()) return 0;
+    std::sort(v.begin(), v.end());
+    return v[std::min(v.size() - 1, static_cast<std::size_t>(p * static_cast<double>(v.size())))];
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+    Options o;
+    for (int i = 1; i < argc; ++i) {
+        const std::string a = argv[i];
+        const auto value = [&](const char* key) -> const char* {
+            const std::size_t n = std::strlen(key);
+            return a.compare(0, n, key) == 0 ? a.c_str() + n : nullptr;
+        };
+        if (const char* v = value("--scene=")) o.scene = v;
+        else if (const char* v2 = value("--screenshot=")) o.screenshot = v2;
+        else if (const char* v3 = value("--frames=")) o.frames = std::atol(v3);
+        else if (const char* v4 = value("--stress=")) o.stress = std::atoi(v4);
+        else if (const char* v5 = value("--view=")) o.view = std::clamp(std::atoi(v5), 0, static_cast<int>(DebugView::Count) - 1);
+        else if (const char* v7 = value("--set=")) o.overrides.push_back(v7);
+        else if (const char* v6 = value("--size=")) {
+            if (std::sscanf(v6, "%dx%d", &o.width, &o.height) != 2 || o.width < 64 || o.height < 64) {
+                std::fputs("bad --size\n", stderr);
+                return 2;
+            }
+        }
+        else if (a == "--headless") o.headless = true;
+        else if (a == "--offscreen") o.offscreen = true;
+        else if (a == "--stats") o.stats = true;
+        else if (a == "--benchmark") o.benchmark = true;
+        else if (a == "--no-vsync") o.vsync = false;
+        else if (a == "--help" || a == "-h") {
+            usage();
+            return 0;
+        } else if (a[0] == '-') {
+            std::fprintf(stderr, "unknown option %s\n", a.c_str());
+            usage();
+            return 2;
+        } else o.project = a;
+    }
+    if (const char* s = std::getenv("TPS_RANDOM_SEED"); s != nullptr && s[0] != '\0') o.seed = static_cast<unsigned>(std::atoi(s));
+    if ((o.headless || !o.screenshot.empty()) && o.frames <= 0) {
+        std::fputs("--headless and --screenshot need --frames=N\n", stderr);
+        return 2;
+    }
+    if (o.benchmark && o.frames <= 0) o.frames = 600;
+
+    Project project;
+    if (o.stress == 0) {
+        std::filesystem::path root = o.project;
+        if (root.empty()) {
+            root = App::executableDirectory() + "project";
+            if (!std::filesystem::exists(root)) root = ORANGE_DEFAULT_PROJECT;
+        }
+        if (!project.load(root)) return 1;
+        if (!o.scene.empty()) project.startScene = o.scene;
+    }
+    const auto loadWorld = [&](World& world) {
+        if (o.stress > 0) {
+            buildStress(world, o.stress);
+            return true;
+        }
+        world.assets.setRoot(project.root);
+        world.audio.setRoot(project.root);
+        return world.scene.loadFile(world.assets.resolve(project.startScene).string()) && applyOverrides(world, o.overrides);
+    };
+
+    if (o.headless) {
+        World world;
+        if (!loadWorld(world)) return 1;
+        world.startPlay(o.seed);
+        long ticks = 0;
+        for (; ticks < o.frames && !world.quitRequested; ++ticks) {
+            world.tick();
+            world.scene.consumeMoved();
+        }
+        const int errors = world.scripts.errors();
+        std::printf("ticks=%ld entities=%zu bodies=%d contacts=%d script_errors=%d state=%016llx\n", ticks, world.scene.entityCount(), world.physics.stats().bodies,
+                    world.physics.stats().contacts, errors, static_cast<unsigned long long>(stateHash(world)));
+        return errors == 0 ? 0 : 1;
+    }
+
+    App app;
+    AppOptions options;
+    options.title = o.stress > 0 ? "Orange stress test" : project.name;
+    options.width = static_cast<std::uint32_t>(o.width);
+    options.height = static_cast<std::uint32_t>(o.height);
+    options.offscreen = o.offscreen;
+    options.vsync = o.vsync && !o.benchmark;
+    if (!app.initialize(options) || !loadWorld(app.world)) {
+        app.shutdown();
+        return 1;
+    }
+    app.renderer.settings.loadEnvironment();
+    app.renderer.settings.view = static_cast<DebugView>(o.view);
+    if (o.offscreen) app.fixedDelta = 1.0f / 60.0f;
+    app.world.startPlay(o.seed);
+
+    bool captured = true;
+    long frame = 0;
+    std::vector<double> gpu;
+    std::vector<double> cpu;
+    std::vector<double> total;
+    const auto onEvent = [&](const SDL_Event& e) {
+        if (e.type == SDL_KEYDOWN && e.key.keysym.scancode == SDL_SCANCODE_ESCAPE) {
+            if (app.mouseLocked()) captured = false;
+            else app.closeRequested = true;
+        }
+        if (e.type == SDL_KEYDOWN && e.key.keysym.scancode == SDL_SCANCODE_F3 && e.key.repeat == 0) o.stats = !o.stats;
+        if (e.type == SDL_KEYDOWN && e.key.keysym.scancode == SDL_SCANCODE_F11 && e.key.repeat == 0) {
+            const bool full = (SDL_GetWindowFlags(app.window) & SDL_WINDOW_FULLSCREEN_DESKTOP) != 0;
+            SDL_SetWindowFullscreen(app.window, full ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP);
+        }
+        if (e.type == SDL_MOUSEBUTTONDOWN) captured = true;
+        app.world.input.handleEvent(e);
+    };
+    bool running = true;
+    while (running) {
+        running = app.runFrame(onEvent, [&](float dt) {
+            const ImVec2 size = ImGui::GetIO().DisplaySize;
+            app.world.aspect = size.x / size.y;
+            app.renderer.resize(static_cast<std::uint32_t>(size.x), static_cast<std::uint32_t>(size.y));
+            app.world.frame(dt);
+            ImGui::GetBackgroundDrawList()->AddImage(ImTextureRef(static_cast<ImTextureID>(app.sceneTexture())), ImVec2(0, 0), size);
+            if (app.world.quitRequested) app.closeRequested = true;
+            if (!o.offscreen) app.setMouseLocked(captured && app.world.input.wantMouseLock);
+            RenderView view;
+            app.world.activeCamera(view.camera);
+            view.lines = &app.world.debugLines;
+            App::drawHud(ImGui::GetBackgroundDrawList(), app.world.ui, ImVec2(0, 0), size);
+            if (o.stats) {
+                const RenderStats& s = app.renderer.stats();
+                char text[512];
+                std::snprintf(text, sizeof(text), "%.2f ms   GPU %.2f ms\n%u / %u objects   %.2f M of %.2f M triangles\n%u outside view   %u hidden   %d mesh batches", static_cast<double>(app.frameMs), s.gpuMs,
+                              s.drawnEarly + s.drawnLate, s.instances, s.triangles / 1e6, static_cast<double>(s.sceneTriangles) / 1e6, s.frustumCulled, s.occluded, static_cast<int>(s.meshBatches));
+                ImGui::GetForegroundDrawList()->AddText(ImVec2(12, 10), IM_COL32(255, 255, 255, 230), text);
+            }
+            return view;
+        });
+        ++frame;
+        if (o.benchmark && frame > 60) {
+            gpu.push_back(app.renderer.stats().gpuMs);
+            cpu.push_back(app.renderer.stats().recordMs);
+            total.push_back(static_cast<double>(app.frameMs));
+        }
+        if (o.frames > 0 && frame >= o.frames) running = false;
+    }
+    if (o.benchmark) {
+        const RenderStats& s = app.renderer.stats();
+        std::printf("device            %s\n", app.context.properties.deviceName);
+        std::printf("resolution        %dx%d, %zu frames measured\n", o.width, o.height, total.size());
+        std::printf("frame ms          p50 %.3f   p99 %.3f\n", percentile(total, 0.5), percentile(total, 0.99));
+        std::printf("GPU ms            p50 %.3f   p99 %.3f\n", percentile(gpu, 0.5), percentile(gpu, 0.99));
+        std::printf("CPU record ms     p50 %.3f   p99 %.3f\n", percentile(cpu, 0.5), percentile(cpu, 0.99));
+        std::printf("objects           %u total, %u drawn, %u outside view, %u hidden\n", s.instances, s.drawnEarly + s.drawnLate, s.frustumCulled, s.occluded);
+        std::printf("triangles         %.2f M drawn of %.2f M in scene\n", s.triangles / 1e6, static_cast<double>(s.sceneTriangles) / 1e6);
+        if (s.screenPixels > 0) std::printf("shading           %.3f fragment runs per screen pixel\n", static_cast<double>(s.shadedPixels) / static_cast<double>(s.screenPixels));
+        for (const PassTiming& t : app.renderer.timings()) std::printf("  %-18s %.3f ms\n", t.name.c_str(), t.smoothMs);
+    }
+    int code = 0;
+    if (!o.screenshot.empty() && !app.screenshot(o.screenshot)) {
+        ORANGE_ERROR("Cannot write %s", o.screenshot.c_str());
+        code = 1;
+    }
+    if (app.world.scripts.errors() > 0 || VulkanContext::validationErrors() > 0) code = 1;
+    app.shutdown();
+    return code;
+}

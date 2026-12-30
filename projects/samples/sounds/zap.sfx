@@ -1,0 +1,12 @@
+{
+ "wave": "square",
+ "seconds": 0.22,
+ "frequency": 900,
+ "slide": -1.5,
+ "vibrato": 0.5,
+ "vibratoRate": 45,
+ "noise": 0.3,
+ "decay": 4,
+ "lowpass": 0.5,
+ "gain": 0.35
+}

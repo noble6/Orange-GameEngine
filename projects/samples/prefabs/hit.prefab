@@ -1,0 +1,60 @@
+{
+ "version": 1,
+ "entities": [
+  {
+   "id": "9daa37e51b591d75",
+   "name": "Hit",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    "Script": {
+     "file": "scripts/lifetime.lua",
+     "properties": {
+      "seconds": 0.5
+     }
+    },
+    "ParticleEmitter": {
+     "rate": 0,
+     "burst": 12,
+     "duration": 0.1,
+     "lifetime": 0.3,
+     "speed": 4,
+     "spread": 180,
+     "radius": 0.05,
+     "gravity": -6,
+     "sizeStart": 0.09,
+     "sizeEnd": 0.01,
+     "colorStart": [
+      1,
+      0.5,
+      0.2,
+      1
+     ],
+     "colorEnd": [
+      1,
+      0.1,
+      0.05,
+      0
+     ],
+     "glow": 7
+    }
+   }
+  }
+ ]
+}

@@ -1,0 +1,39 @@
+{
+ "version": 1,
+ "entities": [
+  {
+   "id": "1f70d5dc2e675fc7",
+   "name": "Crate",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:cube",
+     "material": "materials/crate.mat"
+    },
+    "Collider": {
+     "shape": "Box"
+    },
+    "RigidBody": {
+     "mass": 3
+    }
+   }
+  }
+ ]
+}

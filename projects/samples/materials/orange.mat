@@ -1,0 +1,12 @@
+{
+ "baseColor": [
+  1.0,
+  0.55,
+  0.08,
+  1
+ ],
+ "roughness": 0.45,
+ "normalMap": "builtin:bumps",
+ "normalStrength": 0.8,
+ "uvScale": 3
+}

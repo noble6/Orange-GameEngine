@@ -1,0 +1,44 @@
+{
+ "version": 1,
+ "entities": [
+  {
+   "id": "6a06e9ab85a0bcc1",
+   "name": "Ball",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      0.7,
+      0.7,
+      0.7
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:sphere",
+     "material": "materials/orange.mat"
+    },
+    "Collider": {
+     "shape": "Sphere"
+    },
+    "RigidBody": {
+     "mass": 6,
+     "restitution": 0.35
+    },
+    "Script": {
+     "file": "scripts/impact_sound.lua",
+     "properties": {}
+    }
+   }
+  }
+ ]
+}

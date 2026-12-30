@@ -1,0 +1,85 @@
+{
+ "version": 1,
+ "entities": [
+  {
+   "id": "4a6f188a424e617b",
+   "name": "Sparks",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    "Script": {
+     "file": "scripts/lifetime.lua",
+     "properties": {
+      "seconds": 0.6
+     }
+    }
+   }
+  },
+  {
+   "id": "e8d79f49af6d114d",
+   "name": "Burst",
+   "parent": "4a6f188a424e617b",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      -0.707107,
+      0.0,
+      0.0,
+      0.707107
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    "ParticleEmitter": {
+     "rate": 0,
+     "burst": 14,
+     "duration": 0.1,
+     "lifetime": 0.35,
+     "speed": 5,
+     "spread": 45,
+     "radius": 0.02,
+     "gravity": -12,
+     "sizeStart": 0.05,
+     "sizeEnd": 0.01,
+     "colorStart": [
+      1,
+      0.75,
+      0.4,
+      1
+     ],
+     "colorEnd": [
+      1,
+      0.3,
+      0.05,
+      0
+     ],
+     "glow": 6
+    }
+   }
+  }
+ ]
+}

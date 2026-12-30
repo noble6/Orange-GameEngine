@@ -1,0 +1,12 @@
+{
+ "baseColor": [
+  0.62,
+  0.62,
+  0.66,
+  1
+ ],
+ "roughness": 0.35,
+ "albedoMap": "builtin:grid",
+ "worldUv": true,
+ "uvScale": 0.25
+}

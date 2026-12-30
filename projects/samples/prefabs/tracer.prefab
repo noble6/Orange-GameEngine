@@ -1,0 +1,65 @@
+{
+ "version": 1,
+ "entities": [
+  {
+   "id": "44dcda6a797d76df",
+   "name": "Tracer",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    "Script": {
+     "file": "scripts/lifetime.lua",
+     "properties": {
+      "seconds": 0.06
+     }
+    }
+   }
+  },
+  {
+   "id": "87751d4ca8501e2d",
+   "name": "Beam",
+   "parent": "44dcda6a797d76df",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      0.025,
+      0.025,
+      1
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:cube",
+     "material": "materials/tracer.mat",
+     "castShadows": false
+    }
+   }
+  }
+ ]
+}

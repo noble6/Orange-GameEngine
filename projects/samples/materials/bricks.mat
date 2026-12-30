@@ -1,0 +1,13 @@
+{
+ "baseColor": [
+  0.72,
+  0.42,
+  0.32,
+  1
+ ],
+ "roughness": 0.9,
+ "albedoMap": "builtin:bricks",
+ "normalMap": "builtin:bricks_normal",
+ "uvScale": 0.4,
+ "worldUv": true
+}

@@ -1,0 +1,11 @@
+{
+ "wave": "saw",
+ "seconds": 0.16,
+ "frequency": 320,
+ "slide": -2.6,
+ "noise": 0.55,
+ "decay": 6,
+ "lowpass": 0.45,
+ "drive": 2.5,
+ "gain": 0.5
+}

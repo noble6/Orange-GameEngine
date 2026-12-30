@@ -1,0 +1,14 @@
+{
+ "baseColor": [
+  0.3,
+  0.9,
+  1.0,
+  1
+ ],
+ "emissive": [
+  0.1,
+  0.75,
+  0.9
+ ],
+ "emissiveStrength": 7
+}

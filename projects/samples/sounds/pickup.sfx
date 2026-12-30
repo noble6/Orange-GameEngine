@@ -1,0 +1,8 @@
+{
+ "wave": "triangle",
+ "seconds": 0.35,
+ "frequency": 520,
+ "slide": 1,
+ "decay": 3,
+ "gain": 0.5
+}

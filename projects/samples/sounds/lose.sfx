@@ -1,0 +1,12 @@
+{
+ "wave": "saw",
+ "seconds": 1.6,
+ "frequency": 220,
+ "slide": -1.6,
+ "vibrato": 0.05,
+ "attack": 0.02,
+ "decay": 1.8,
+ "lowpass": 0.15,
+ "drive": 2,
+ "gain": 0.5
+}

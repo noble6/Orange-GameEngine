@@ -1,0 +1,11 @@
+{
+ "wave": "triangle",
+ "seconds": 1.6,
+ "frequency": 392,
+ "slide": 1,
+ "vibrato": 0.06,
+ "vibratoRate": 7,
+ "attack": 0.05,
+ "decay": 1.6,
+ "gain": 0.5
+}

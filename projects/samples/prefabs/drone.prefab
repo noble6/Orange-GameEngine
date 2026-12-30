@@ -1,0 +1,238 @@
+{
+ "version": 1,
+ "entities": [
+  {
+   "id": "dda1494c73cf256d",
+   "name": "Drone",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    "CharacterController": {
+     "radius": 0.45,
+     "height": 1.7,
+     "pushForce": 6
+    },
+    "Script": {
+     "file": "scripts/enemy.lua",
+     "properties": {}
+    }
+   }
+  },
+  {
+   "id": "db5b5fab8f4d3e27",
+   "name": "Body",
+   "parent": "dda1494c73cf256d",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      1,
+      0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    }
+   }
+  },
+  {
+   "id": "c7fde805ec99108d",
+   "name": "Hull",
+   "parent": "db5b5fab8f4d3e27",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      0.95,
+      0.72,
+      0.95
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:sphere",
+     "material": "materials/drone.mat"
+    }
+   }
+  },
+  {
+   "id": "73ab48767734d7c1",
+   "name": "Ring",
+   "parent": "db5b5fab8f4d3e27",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0.104528,
+      0.0,
+      0.0,
+      0.994522
+     ],
+     "scale": [
+      1.5,
+      0.9,
+      1.5
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:torus",
+     "material": "materials/dark_steel.mat"
+    }
+   }
+  },
+  {
+   "id": "dae445508201e2bd",
+   "name": "Eye",
+   "parent": "db5b5fab8f4d3e27",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      0.05,
+      -0.47
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      0.42,
+      0.2,
+      0.2
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:sphere",
+     "material": "materials/glow_red.mat",
+     "castShadows": false
+    }
+   }
+  },
+  {
+   "id": "309d6b79965eda33",
+   "name": "Fin",
+   "parent": "db5b5fab8f4d3e27",
+   "components": {
+    "Transform": {
+     "position": [
+      -0.62,
+      0.12,
+      0.1
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.207912,
+      0.978148
+     ],
+     "scale": [
+      0.07,
+      0.62,
+      0.34
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:cube",
+     "material": "materials/barrel.mat"
+    }
+   }
+  },
+  {
+   "id": "cdcc69292f45e679",
+   "name": "Fin",
+   "parent": "db5b5fab8f4d3e27",
+   "components": {
+    "Transform": {
+     "position": [
+      0.62,
+      0.12,
+      0.1
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      -0.207912,
+      0.978148
+     ],
+     "scale": [
+      0.07,
+      0.62,
+      0.34
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:cube",
+     "material": "materials/barrel.mat"
+    }
+   }
+  },
+  {
+   "id": "79cb9e86830c71c3",
+   "name": "Claw",
+   "parent": "db5b5fab8f4d3e27",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      -0.42,
+      -0.1
+     ],
+     "rotation": [
+      1.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "scale": [
+      0.26,
+      0.42,
+      0.26
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:cone",
+     "material": "materials/steel.mat"
+    }
+   }
+  }
+ ]
+}

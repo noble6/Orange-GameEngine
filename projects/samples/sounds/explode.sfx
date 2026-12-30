@@ -1,0 +1,11 @@
+{
+ "wave": "sine",
+ "seconds": 0.8,
+ "frequency": 110,
+ "slide": -2,
+ "noise": 0.75,
+ "decay": 5,
+ "lowpass": 0.16,
+ "drive": 6,
+ "gain": 0.7
+}

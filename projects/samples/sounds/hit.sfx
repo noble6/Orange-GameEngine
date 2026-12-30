@@ -1,0 +1,10 @@
+{
+ "wave": "square",
+ "seconds": 0.09,
+ "frequency": 640,
+ "slide": -1.2,
+ "noise": 0.35,
+ "decay": 5,
+ "lowpass": 0.5,
+ "gain": 0.4
+}

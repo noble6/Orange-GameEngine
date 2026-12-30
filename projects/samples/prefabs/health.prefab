@@ -1,0 +1,106 @@
+{
+ "version": 1,
+ "entities": [
+  {
+   "id": "781ef86f5c8cc1ab",
+   "name": "Health",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    "Collider": {
+     "shape": "Sphere",
+     "radius": 0.8,
+     "trigger": true
+    },
+    "Script": {
+     "file": "scripts/pickup.lua",
+     "properties": {}
+    },
+    "Light": {
+     "type": "Point",
+     "color": [
+      0.2,
+      1,
+      0.4
+     ],
+     "intensity": 6,
+     "range": 5
+    }
+   }
+  },
+  {
+   "id": "48f165d57b00c7f5",
+   "name": "Bar",
+   "parent": "781ef86f5c8cc1ab",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      0.46,
+      0.15,
+      0.15
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:cube",
+     "material": "materials/glow_green.mat"
+    }
+   }
+  },
+  {
+   "id": "3a0562d56abd685b",
+   "name": "Bar",
+   "parent": "781ef86f5c8cc1ab",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      0.15,
+      0.46,
+      0.15
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:cube",
+     "material": "materials/glow_green.mat"
+    }
+   }
+  }
+ ]
+}
