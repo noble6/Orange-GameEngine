@@ -74,7 +74,15 @@ To get a folder that runs from anywhere: `cmake --install build --prefix orange`
 
 Measured with `orange_player --stress=100000 --benchmark --offscreen --size=1920x1080 --frames=1500` on a Radeon RX 6600, all effects on.
 
-@BENCH@
+| 100,000 objects, 192.5 million triangles | |
+| --- | --- |
+| GPU time per frame | 3.16 ms median, 3.3 ms at the 99th percentile |
+| CPU time to record a frame | 0.07 ms median |
+| Objects drawn | 45,448. 47,090 were out of view and 7,463 hidden behind others |
+| Triangles drawn | 7.27 million |
+| Shading | 1.00 times per pixel |
+
+The templates and the sample game take about 1.5 ms per frame on the same card.
 
 These numbers describe one synthetic scene on one computer. Run the command on yours.
 
