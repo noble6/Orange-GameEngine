@@ -1373,6 +1373,74 @@ void testAcoustics() {
     w.stopPlay();
 }
 
+// Bodies follow the scene piece by piece. The result has to be that of a world that starts with the scene as it is.
+void testBodyChanges() {
+    const auto run = [](bool compare) {
+        World w;
+        Scene& s = w.scene;
+        s.seedUuids(5);
+        std::mt19937 rng(11);
+        const auto random = [&](float a, float b) { return a + (b - a) * static_cast<float>(rng() % 10000) / 10000.0f; };
+        const Entity floor = s.create("Floor");
+        s.add<Collider>(floor).size = Vec3{60, 1, 60};
+        s.transform(floor).position = Vec3{0, -0.5f, 0};
+        s.markDirty(floor);
+        std::vector<Entity> made;
+        w.startPlay(3);
+        for (int tick = 0; tick < 400; ++tick) {
+            for (int k = 0; k < 3; ++k) {
+                const std::uint32_t what = rng() % 8;
+                const Entity some = made.empty() ? kNoEntity : made[rng() % made.size()];
+                if (what < 3 || !s.valid(some)) {
+                    const Entity e = s.create("Thing");
+                    s.add<Collider>(e).shape = rng() % 2 == 0 ? Collider::Box : Collider::Sphere;
+                    if (rng() % 3 != 0) s.add<RigidBody>(e);
+                    s.transform(e).position = Vec3{random(-8, 8), random(1, 6), random(-8, 8)};
+                    s.markDirty(e);
+                    if (made.size() > 3 && rng() % 4 == 0) {
+                        Joint& j = s.add<Joint>(e);
+                        j.type = Joint::Ball;
+                    }
+                    made.push_back(e);
+                } else if (what < 5) {
+                    s.destroy(some);
+                } else if (what == 5) {
+                    s.setActive(some, !s.info(some).active);
+                } else if (what == 6) {
+                    if (s.get<RigidBody>(some) != nullptr) s.remove<RigidBody>(some);
+                    else s.add<RigidBody>(some);
+                } else {
+                    s.get<Collider>(some)->size = Vec3{random(0.3f, 2), random(0.3f, 2), random(0.3f, 2)};
+                    s.pool<Collider>().touch(some);
+                }
+            }
+            w.tick();
+            if (!compare || tick % 20 != 0) continue;
+            PhysicsWorld fresh;
+            fresh.start(s);
+            w.physics.refresh(s);
+            for (int k = 0; k < 40; ++k) {
+                const Vec3 at{random(-9, 9), random(0, 6), random(-9, 9)};
+                std::vector<Entity> a, b;
+                w.physics.overlapSphere(at, 1.5f, a);
+                fresh.overlapSphere(at, 1.5f, b);
+                std::sort(a.begin(), a.end());
+                std::sort(b.begin(), b.end());
+                CHECK(a == b);
+                RayHit x, y;
+                const Vec3 direction = normalizedOrZero(Vec3{random(-1, 1), random(-1, 1), random(-1, 1)});
+                const bool hitA = w.physics.raycast(at, direction, 30, x);
+                const bool hitB = fresh.raycast(at, direction, 30, y);
+                CHECK(hitA == hitB && (!hitA || near(x.distance, y.distance, 1e-3f)));
+            }
+        }
+        return w.fingerprint();
+    };
+    const std::uint64_t once = run(false);
+    CHECK(once == run(false));
+    run(true);
+}
+
 // The tree has to find what a look at every single box finds, after any amount of coming, going and moving.
 void testBodyTree() {
     struct Item {
@@ -2192,7 +2260,7 @@ void testNavigation() {
     }
 }
 
-const std::pair<const char*, void (*)()> kTests[] = {{"scene", testScene}, {"prefabs", testPrefabs}, {"serialization", testSerialization}, {"physics", testPhysics}, {"characters", testCharacters}, {"mesh_colliders", testMeshColliders}, {"animation", testAnimation}, {"animation_graph", testAnimationGraph}, {"terrain", testTerrain}, {"scatter", testScatter}, {"decals", testDecals}, {"water", testWater}, {"sequence", testSequence}, {"ragdoll", testRagdoll}, {"limbs", testLimbs}, {"body_tree", testBodyTree}, {"tape", testTape}, {"lua_order", testLuaOrder}, {"island_game", testIslandGame}, {"navigation", testNavigation}, {"joints", testJoints}, {"audio", testAudio}, {"acoustics", testAcoustics}, {"scripts", testScripts}, {"script_kit", testScriptKit}, {"assets", testAssets}, {"textures", testTextures}, {"import", testImport}, {"import_hash", testHash}, {"jobs", testJobs},
+const std::pair<const char*, void (*)()> kTests[] = {{"scene", testScene}, {"prefabs", testPrefabs}, {"serialization", testSerialization}, {"physics", testPhysics}, {"characters", testCharacters}, {"mesh_colliders", testMeshColliders}, {"animation", testAnimation}, {"animation_graph", testAnimationGraph}, {"terrain", testTerrain}, {"scatter", testScatter}, {"decals", testDecals}, {"water", testWater}, {"sequence", testSequence}, {"ragdoll", testRagdoll}, {"limbs", testLimbs}, {"body_tree", testBodyTree}, {"body_changes", testBodyChanges}, {"tape", testTape}, {"lua_order", testLuaOrder}, {"island_game", testIslandGame}, {"navigation", testNavigation}, {"joints", testJoints}, {"audio", testAudio}, {"acoustics", testAcoustics}, {"scripts", testScripts}, {"script_kit", testScriptKit}, {"assets", testAssets}, {"textures", testTextures}, {"import", testImport}, {"import_hash", testHash}, {"jobs", testJobs},
                                                      {"render_graph", testRenderGraph}, {"audit", testAudit}, {"determinism", testDeterminism}, {"frame_rate", testFrameRate}};
 
 }  // namespace

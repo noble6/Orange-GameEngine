@@ -147,6 +147,7 @@ public:
     void render(VkCommandBuffer cmd, World& world, const RenderView& view);
     // Must be called when the World's scene object was replaced or reloaded.
     void invalidateScene() { poolVersion_ = 0; }
+    bool instancesMatch(World& world);  // For tests: what was updated piece by piece equals what is built from scratch.
     bool reloadShaders();
 
     VkImageView output() const { return images_[Ldr].view; }
@@ -322,9 +323,15 @@ private:
     std::vector<std::uint32_t> perMesh_;
     std::vector<std::uint32_t> transparent_;
     std::uint64_t poolVersion_ = 0;
-    std::uint64_t sceneStructure_ = 0;
+    std::uint64_t hierarchyVersion_ = 0;
+    std::vector<Entity> changed_;
+    std::vector<std::uint32_t> skinnedSlots_;  // Shown or not.
+    void retractInstance(std::size_t slot);
+    void describeInstance(World& world, std::size_t slot);
+    bool updateInstances(World& world);
     std::uint64_t paletteLayout_ = 0;
     std::uint64_t instanceMaterialVersion_ = 0;
+    std::uint64_t instanceMeshVersion_ = 0;
     std::uint64_t sceneTriangles_ = 0;
     bool resetVisibility_ = true;
 

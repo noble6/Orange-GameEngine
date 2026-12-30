@@ -41,6 +41,7 @@ The first two are made for continuous integration.
 * Light lists per cluster. Lamp shadows are cached and redrawn only when a light or a caster in range moves.
 * Animation runs at 60 Hz near the camera and less often far away.
 * Rays, characters and the search for touching pairs go through a tree of boxes. With 9,650 bodies and 150 walking characters a tick takes 3.5 ms, where looking at every body took 55.
+* Whatever comes, goes or changes is followed piece by piece, in physics and on the GPU. Making and removing an object every tick costs the same in an empty world and among 50,000 others.
 * Static scenes upload nothing. Only moved objects are written.
 * Pictures are block compressed on import, and only the detail in view is in GPU memory, see [assets](assets.md).
 * Features a scene does not use are separate pipelines, so they cost nothing.

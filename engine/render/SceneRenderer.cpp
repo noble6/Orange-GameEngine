@@ -4,6 +4,7 @@
 #include <chrono>
 #include <cstdlib>
 #include <cstring>
+#include <tuple>
 #include <fstream>
 
 #include "engine/core/CpuProfiler.h"
@@ -35,6 +36,7 @@ constexpr std::uint32_t kMaxTimestamps = 64;
 constexpr std::uint32_t kChunk = 256;  // Instances per dirty chunk.
 constexpr std::uint32_t kClusterWords = 16 * 9 * 24 * (64 + 16);  // Lamps, then decals.
 constexpr std::uint32_t kNoDecals = 8;  // Instance flag.
+constexpr std::uint32_t kSkinned = 16;  // Only for the CPU.
 constexpr VkFormat kHdrFormat = VK_FORMAT_B10G11R11_UFLOAT_PACK32;
 constexpr VkFormat kLdrFormat = VK_FORMAT_R8G8B8A8_UNORM;
 constexpr VkFormat kDepthFormat = VK_FORMAT_D32_SFLOAT;
@@ -1086,56 +1088,137 @@ void SceneRenderer::setMoved(std::size_t slot, bool moved) {
     }
 }
 
+// Takes an instance out of everything that is counted per mesh or listed.
+void SceneRenderer::retractInstance(std::size_t slot) {
+    GpuInstance& g = instances_[slot];
+    const std::uint32_t id = static_cast<std::uint32_t>(slot);
+    if (g.mesh != 0xFFFFFFFFu) {
+        noteMoved(slot);
+        --perMesh_[g.mesh];
+        const std::vector<MeshLod>& lods = assets_->meshes()[g.mesh].lods;
+        sceneTriangles_ -= lods.empty() ? 0 : lods[0].indexCount / 3;
+        if (g.flags & 2u) std::erase(transparent_, id);
+        if (g.palette != 0) std::erase(animatedSlots_, id);
+    }
+    if (g.flags & kSkinned) std::erase(skinnedSlots_, id);
+    g.mesh = 0xFFFFFFFFu;
+    g.flags = 0;
+    g.palette = 0;
+}
+
+void SceneRenderer::describeInstance(World& world, std::size_t slot) {
+    Scene& scene = world.scene;
+    const Pool<MeshRenderer>& pool = scene.pool<MeshRenderer>();
+    const Entity e = pool.entities()[slot];
+    const MeshRenderer& r = *scene.get<MeshRenderer>(e);
+    GpuInstance& g = instances_[slot];
+    const bool shown = r.visible && scene.activeInHierarchy(e);
+    const int mesh = assets_->mesh(r.mesh);
+    const int material = assets_->material(r.material);
+    const bool clear = assets_->materials()[static_cast<std::size_t>(material)].transparent;
+    const bool skinned = !assets_->meshes()[static_cast<std::size_t>(mesh)].skin.empty();
+    g.mesh = shown ? static_cast<std::uint32_t>(mesh) : 0xFFFFFFFFu;
+    g.material = static_cast<std::uint32_t>(material);
+    g.flags = (r.castShadows && !clear ? 1u : 0u) | (clear ? 2u : 0u) | (r.decals ? 0u : kNoDecals) | (skinned ? kSkinned : 0u) |
+              static_cast<std::uint32_t>(std::clamp(r.clearView * 8.0f, 0.0f, 255.0f)) << 8;  // Bits 8 to 15, in eighths of a meter.
+    g.palette = skinned ? world.animation.paletteFor(scene, e) : 0;
+    writeInstance(scene, slot);
+    if (skinned) skinnedSlots_.push_back(static_cast<std::uint32_t>(slot));
+    if (!shown) return;
+    if (g.palette != 0) animatedSlots_.push_back(static_cast<std::uint32_t>(slot));
+    if (clear) transparent_.push_back(static_cast<std::uint32_t>(slot));
+    if (perMesh_.size() <= static_cast<std::size_t>(mesh)) perMesh_.resize(static_cast<std::size_t>(mesh) + 1, 0);
+    ++perMesh_[static_cast<std::size_t>(mesh)];
+    const std::vector<MeshLod>& lods = assets_->meshes()[static_cast<std::size_t>(mesh)].lods;
+    sceneTriangles_ += lods.empty() ? 0 : lods[0].indexCount / 3;
+}
+
+bool SceneRenderer::instancesMatch(World& world) {
+    const auto state = [&] {
+        std::vector<GpuInstance> list = instances_;
+        for (GpuInstance& g : list) g.flags &= ~kMoved;
+        std::vector<std::vector<std::uint32_t>> lists{transparent_, animatedSlots_, skinnedSlots_, perMesh_};
+        for (std::size_t i = 0; i < 3; ++i) std::sort(lists[i].begin(), lists[i].end());
+        while (!lists[3].empty() && lists[3].back() == 0) lists[3].pop_back();
+        return std::tuple(std::move(list), std::move(lists), sceneTriangles_);
+    };
+    const auto [before, lists, triangles] = state();
+    poolVersion_ = 0;
+    syncInstances(world, frames_[0]);
+    const auto [after, freshLists, freshTriangles] = state();
+    return before.size() == after.size() && std::memcmp(before.data(), after.data(), before.size() * sizeof(GpuInstance)) == 0 && lists == freshLists && triangles == freshTriangles;
+}
+
+// Redoes only the instances that changed. False if it cannot tell which those are.
+bool SceneRenderer::updateInstances(World& world) {
+    Scene& scene = world.scene;
+    Pool<MeshRenderer>& pool = scene.pool<MeshRenderer>();
+    changed_.clear();
+    std::vector<Entity> moved;
+    if (poolVersion_ == 0 || instanceMaterialVersion_ != assets_->materialVersion - assets_->textureArrivals || instanceMeshVersion_ != assets_->meshVersion) return false;
+    if (!pool.changes().since(poolVersion_, changed_) || !scene.hierarchy.since(hierarchyVersion_, moved)) return false;
+    for (const Entity e : moved) {
+        if (scene.valid(e)) scene.collectSubtree(e, changed_);
+    }
+    std::vector<std::uint32_t> slots;
+    for (const Entity e : changed_) {
+        // By number only: what was removed left its place to another one, which is in the list as well.
+        if (const std::uint32_t slot = pool.slotOf(e & 0xFFFFFFu); slot != Pool<MeshRenderer>::kNone) slots.push_back(slot);
+    }
+    if (paletteLayout_ != world.animation.layoutVersion()) slots.insert(slots.end(), skinnedSlots_.begin(), skinnedSlots_.end());
+    std::sort(slots.begin(), slots.end());
+    slots.erase(std::unique(slots.begin(), slots.end()), slots.end());
+    if (slots.size() > 4 * ChangeLog::kKept) return false;
+    for (std::size_t i = pool.size(); i < instances_.size(); ++i) retractInstance(i);
+    for (const std::uint32_t slot : slots) {
+        if (slot < instances_.size()) retractInstance(slot);
+    }
+    instances_.resize(pool.size());
+    while (!slots.empty() && slots.back() >= pool.size()) slots.pop_back();
+    for (const std::uint32_t slot : slots) {
+        describeInstance(world, slot);
+        noteMoved(slot);
+        for (Frame& f : frames_) {
+            if (f.dirtyChunks.size() <= slot / kChunk) f.dirtyChunks.resize(slot / kChunk + 1, 0);
+            f.dirtyChunks[slot / kChunk] = 1;
+        }
+    }
+    return true;
+}
+
 // The instance buffer persists between frames. A static scene costs no upload and no per object CPU work.
 void SceneRenderer::syncInstances(World& world, Frame& frame) {
     ORANGE_PROFILE("instance sync");
     Scene& scene = world.scene;
     Pool<MeshRenderer>& pool = scene.pool<MeshRenderer>();
     movers_.clear();
-    const bool rebuild = pool.version() != poolVersion_ || paletteLayout_ != world.animation.layoutVersion() || instanceMaterialVersion_ != assets_->materialVersion || (sceneStructure_ != scene.structureVersion && instances_.size() != pool.size());
-    if (rebuild) {
-        poolVersion_ = pool.version();
-        paletteLayout_ = world.animation.layoutVersion();
-        sceneStructure_ = scene.structureVersion;
-        instances_.resize(pool.size());
+    const bool rebuilt = !updateInstances(world);
+    if (rebuilt) {
+        instances_.assign(pool.size(), GpuInstance{});
         perMesh_.clear();
         transparent_.clear();
         animatedSlots_.clear();
+        skinnedSlots_.clear();
         castersChanged_ = true;
         sceneTriangles_ = 0;
-        for (std::size_t i = 0; i < pool.size(); ++i) {
-            const MeshRenderer& r = pool.data()[i];
-            GpuInstance& g = instances_[i];
-            const bool shown = r.visible && scene.activeInHierarchy(pool.entities()[i]);
-            const int mesh = assets_->mesh(r.mesh);
-            const int material = assets_->material(r.material);
-            const bool clear = assets_->materials()[static_cast<std::size_t>(material)].transparent;
-            g.mesh = shown ? static_cast<std::uint32_t>(mesh) : 0xFFFFFFFFu;
-            g.material = static_cast<std::uint32_t>(material);
-            g.flags = (r.castShadows && !clear ? 1u : 0u) | (clear ? 2u : 0u) | (r.decals ? 0u : kNoDecals) | static_cast<std::uint32_t>(std::clamp(r.clearView * 8.0f, 0.0f, 255.0f)) << 8;  // Bits 8 to 15, in eighths of a meter.
-            g.palette = assets_->meshes()[static_cast<std::size_t>(mesh)].skin.empty() ? 0 : world.animation.paletteFor(scene, pool.entities()[i]);
-            writeInstance(scene, i);
-            if (!shown) continue;
-            if (g.palette != 0) animatedSlots_.push_back(static_cast<std::uint32_t>(i));
-            if (clear) transparent_.push_back(static_cast<std::uint32_t>(i));
-            if (perMesh_.size() <= static_cast<std::size_t>(mesh)) perMesh_.resize(static_cast<std::size_t>(mesh) + 1, 0);
-            ++perMesh_[static_cast<std::size_t>(mesh)];
-            const std::vector<MeshLod>& lods = assets_->meshes()[static_cast<std::size_t>(mesh)].lods;
-            sceneTriangles_ += lods.empty() ? 0 : lods[0].indexCount / 3;
-        }
-        instanceMaterialVersion_ = assets_->materialVersion;
+        for (std::size_t i = 0; i < pool.size(); ++i) describeInstance(world, i);
         for (Frame& f : frames_) f.instancesStale = true;
-    } else {
-        for (const Entity e : scene.moved()) {
-            const std::uint32_t slot = scene.valid(e) ? pool.slotOf(e & 0xFFFFFFu) : Pool<MeshRenderer>::kNone;
-            if (slot == Pool<MeshRenderer>::kNone) continue;
-            noteMoved(slot);
-            writeInstance(scene, slot);
-            noteMoved(slot);
-            for (Frame& f : frames_) {
-                if (f.dirtyChunks.size() <= slot / kChunk) f.dirtyChunks.resize(slot / kChunk + 1, 0);
-                f.dirtyChunks[slot / kChunk] = 1;
-            }
+    }
+    poolVersion_ = pool.version();
+    hierarchyVersion_ = scene.hierarchy.version();
+    paletteLayout_ = world.animation.layoutVersion();
+    instanceMaterialVersion_ = assets_->materialVersion - assets_->textureArrivals;
+    instanceMeshVersion_ = assets_->meshVersion;
+    for (const Entity e : scene.moved()) {
+        if (rebuilt) break;  // They are where they belong.
+        const std::uint32_t slot = scene.valid(e) ? pool.slotOf(e & 0xFFFFFFu) : Pool<MeshRenderer>::kNone;
+        if (slot == Pool<MeshRenderer>::kNone) continue;
+        noteMoved(slot);
+        writeInstance(scene, slot);
+        noteMoved(slot);
+        for (Frame& f : frames_) {
+            if (f.dirtyChunks.size() <= slot / kChunk) f.dirtyChunks.resize(slot / kChunk + 1, 0);
+            f.dirtyChunks[slot / kChunk] = 1;
         }
     }
     if (stats_.animated > 0) {

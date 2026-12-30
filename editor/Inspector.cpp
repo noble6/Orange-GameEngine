@@ -670,7 +670,7 @@ void Editor::drawInspector() {
             }
             if (f.changed) {
                 beginEdit(std::string("Edit ") + T::kName);
-                if constexpr (!std::is_same_v<T, Script>) s.pool<T>().touch();
+                if constexpr (!std::is_same_v<T, Script>) s.pool<T>().touch(e);
             }
             ImGui::Spacing();
         }

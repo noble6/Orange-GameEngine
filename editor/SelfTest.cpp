@@ -1,6 +1,7 @@
 #include <SDL2/SDL.h>
 #include <cstdio>
 #include <fstream>
+#include <random>
 
 #include <imgui.h>
 #include <imgui_internal.h>
@@ -594,6 +595,44 @@ int Editor::selfTest() {
         frames(4);
         check(world_.assets.textures()[static_cast<std::size_t>(id)].width == 512, "a changed picture is imported again");
         select(kNoEntity);
+        s.load(scene);
+        frames(2);
+    }
+
+    // Things come, go, change and move, and only what did is redone on the GPU side.
+    {
+        const Json scene = s.save();
+        std::mt19937 rng(7);
+        std::vector<Entity> made;
+        bool good = true;
+        for (int round = 0; round < 30; ++round) {
+            for (int k = 0; k < 6; ++k) {
+                const std::uint32_t what = rng() % 6;
+                const Entity some = made.empty() ? kNoEntity : made[rng() % made.size()];
+                if (what < 2 || !s.valid(some)) {
+                    const Entity e = s.create("Thing", rng() % 3 == 0 && s.valid(some) ? some : kNoEntity);
+                    s.add<MeshRenderer>(e).material = rng() % 2 == 0 ? "materials/a.mat" : "materials/b.mat";
+                    s.get<MeshRenderer>(e)->mesh = rng() % 2 == 0 ? "builtin:sphere" : "builtin:cube";
+                    s.transform(e).position = Vec3{static_cast<float>(rng() % 20), 1, static_cast<float>(rng() % 20)};
+                    s.markDirty(e);
+                    made.push_back(e);
+                } else if (what == 2) {
+                    s.destroy(some);
+                } else if (what == 3) {
+                    s.setActive(some, !s.info(some).active);
+                } else if (what == 4) {
+                    s.get<MeshRenderer>(some)->castShadows = false;
+                    s.pool<MeshRenderer>().touch(some);
+                } else {
+                    s.transform(some).position.y += 1;
+                    s.markDirty(some);
+                }
+            }
+            frames(1);
+            s.updateTransforms();
+            good = good && app_.renderer.instancesMatch(world_);
+        }
+        check(good, "instances that are updated one by one equal a fresh start");
         s.load(scene);
         frames(2);
     }

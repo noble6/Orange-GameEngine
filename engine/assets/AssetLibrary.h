@@ -187,6 +187,7 @@ public:
     static const std::vector<const char*>& builtinTextures();
 
     std::uint64_t materialVersion = 1;
+    std::uint64_t textureArrivals = 0;  // How many of those were only a picture that finished loading.
     std::uint64_t meshVersion = 1;  // Counts meshes that changed in place.
 
     // Exposed for tests and tools.

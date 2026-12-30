@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <unordered_map>
 #include <vector>
@@ -101,6 +102,7 @@ private:
         float buoyancy = 2.0f;
         float sleepTime = 0.0f;
         bool asleep = false;
+        bool written = false;  // The entity knows where it fell asleep.
         Vec3 aabbMin{};
         Vec3 aabbMax{};
         int leaf = -1;         // In the tree.
@@ -156,6 +158,10 @@ private:
     };
 
     void sync(Scene& scene);
+    bool wanted(Scene& scene, Entity e) const;
+    static void carryOver(const Body& old, Body& body);  // How it moves, for a body that was built anew.
+    void rebuild(Scene& scene);
+    void update(Scene& scene, const std::vector<Entity>& changed);
     void buildBody(Scene& scene, Entity e, Body& body) const;
     static void updateBounds(Body& body, float margin);
     static bool collide(const Body& a, const Body& b, Manifold& m, float margin);
@@ -202,7 +208,9 @@ private:
     std::vector<Manifold> found_;
     AssetLibrary* assets_ = nullptr;
     bool hasMeshes_ = false;
-    std::uint64_t structure_ = 0;
+    std::array<std::uint64_t, 7> versions_{};  // Of the changes that sync has seen. All 0: none yet.
+    bool jointsStale_ = false;
+    std::vector<Entity> changed_;
     PhysicsStats stats_;
 };
 

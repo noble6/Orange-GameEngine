@@ -230,7 +230,7 @@ bool RagdollSystem::start(Scene& scene, AssetLibrary& assets, PhysicsWorld& phys
     if (CharacterController* cc = scene.get<CharacterController>(l.root)) {
         velocity += cc->velocity;
         cc->limp = true;
-        scene.pool<CharacterController>().touch();
+        scene.pool<CharacterController>().touch(l.root);
     }
     const Mat4 world = scene.transform(e).world;
     l.holder = scene.create("Ragdoll");
@@ -324,7 +324,7 @@ void RagdollSystem::stop(Scene& scene, AssetLibrary& assets, AnimationSystem& an
     if (CharacterController* cc = scene.valid(l.root) ? scene.get<CharacterController>(l.root) : nullptr) {
         cc->limp = false;
         cc->velocity = Vec3{};
-        scene.pool<CharacterController>().touch();
+        scene.pool<CharacterController>().touch(l.root);
     }
     if (scene.valid(l.holder)) scene.destroy(l.holder);
     l.holder = kNoEntity;
@@ -348,7 +348,7 @@ void RagdollSystem::follow(Scene& scene, float dt) {
             if (scene.valid(l.holder)) scene.destroy(l.holder);
             if (CharacterController* cc = alive && l.holder != kNoEntity ? scene.get<CharacterController>(l.root) : nullptr) {
                 cc->limp = false;
-                scene.pool<CharacterController>().touch();
+                scene.pool<CharacterController>().touch(l.root);
             }
             it = limp_.erase(it);
             continue;

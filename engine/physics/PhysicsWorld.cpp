@@ -268,22 +268,142 @@ void PhysicsWorld::stop() {
     joints_.clear();
     unlinked_.clear();
     ground_ = Body{};
-    structure_ = 0;
+    versions_ = {};
+    jointsStale_ = false;
     stats_ = PhysicsStats{};
 }
 
-// Rebuilds the body list when entities or components were added or removed, keeping existing motion.
+bool PhysicsWorld::wanted(Scene& scene, Entity e) const {
+    if (!scene.valid(e) || !scene.activeInHierarchy(e)) return false;
+    if (scene.get<Collider>(e) != nullptr) return true;
+    if (const CharacterController* cc = scene.get<CharacterController>(e); cc != nullptr && !cc->limp) return true;
+    const Terrain* t = scene.get<Terrain>(e);
+    return t != nullptr && t->solid && assets_ != nullptr && assets_->terrain(t->file) != nullptr;
+}
+
+void PhysicsWorld::carryOver(const Body& o, Body& body) {
+    body.leaf = o.leaf;
+    body.velocity = o.velocity;
+    body.angular = o.angular;
+    body.asleep = o.asleep && body.type == RigidBody::Dynamic;
+    body.sleepTime = o.sleepTime;
+    if (o.type == RigidBody::Dynamic) {
+        body.position = o.position;
+        body.rotation = o.rotation;
+    }
+}
+
+// Follows entities and components that came, went or were edited, keeping existing motion.
 void PhysicsWorld::sync(Scene& scene) {
-    const auto version = [&] {
-        return scene.structureVersion + scene.pool<Collider>().version() + scene.pool<RigidBody>().version() + scene.pool<CharacterController>().version() + scene.pool<Joint>().version() + scene.pool<Terrain>().version() +
-               (hasMeshes_ ? scene.pool<MeshRenderer>().version() : 0);
-    };
-    if (version() == structure_) return;
+    const std::array<const ChangeLog*, 7> logs{&scene.hierarchy, &scene.pool<Collider>().changes(), &scene.pool<RigidBody>().changes(), &scene.pool<CharacterController>().changes(),
+                                               &scene.pool<Joint>().changes(), &scene.pool<Terrain>().changes(), &scene.pool<MeshRenderer>().changes()};
+    bool same = !jointsStale_;
+    for (std::size_t i = 0; i < logs.size(); ++i) same = same && logs[i]->version() == versions_[i];
+    if (same) return;
     scene.updateTransforms();  // A script may have made something this very tick, and its body starts where it is.
+    changed_.clear();
+    bool few = true;
+    std::vector<Entity> list;
+    for (std::size_t i = 0; i < logs.size(); ++i) {
+        list.clear();
+        // Meshes only matter to colliders made from them. A world without those need not know what else is new.
+        const bool meshes = i == 6;
+        if (!meshes || hasMeshes_ || versions_[i] == 0) few = logs[i]->since(versions_[i], list) && few;
+        versions_[i] = logs[i]->version();
+        for (const Entity e : list) {
+            if (i == 0 && scene.valid(e)) {
+                scene.collectSubtree(e, changed_);
+            } else if (const Collider* c = meshes ? scene.get<Collider>(e) : nullptr; !meshes || (c != nullptr && c->shape == Collider::Mesh)) {
+                changed_.push_back(e);
+            }
+        }
+    }
+    std::sort(changed_.begin(), changed_.end());
+    changed_.erase(std::unique(changed_.begin(), changed_.end()), changed_.end());
+    if (few && changed_.size() <= ChangeLog::kKept) {
+        update(scene, changed_);
+    } else {
+        rebuild(scene);
+    }
+    if (scene.pool<Joint>().size() > 0 || !joints_.empty() || !unlinked_.empty()) syncJoints(scene);
+    jointsStale_ = false;
+}
+
+void PhysicsWorld::update(Scene& scene, const std::vector<Entity>& changed) {
+    // What is gone leaves a hole, and the last bodies move into the holes.
+    std::vector<Body> gone;
+    std::vector<int> holes;
+    for (const Entity e : changed) {
+        const auto it = index_.find(e);
+        if (it == index_.end() || wanted(scene, e)) continue;
+        holes.push_back(it->second);
+        gone.push_back(bodies_[static_cast<std::size_t>(it->second)]);
+        tree_.remove(gone.back().leaf);
+        index_.erase(it);
+    }
+    if (!holes.empty()) {
+        std::sort(holes.begin(), holes.end());
+        std::vector<int> target(bodies_.size());
+        std::iota(target.begin(), target.end(), 0);
+        for (const int h : holes) target[static_cast<std::size_t>(h)] = -1;
+        std::size_t end = bodies_.size();
+        const std::size_t left = bodies_.size() - holes.size();
+        for (const int h : holes) {
+            const std::size_t hole = static_cast<std::size_t>(h);
+            if (hole >= left) break;
+            do --end;
+            while (target[end] < 0);
+            bodies_[hole] = bodies_[end];
+            target[end] = h;
+            index_[bodies_[hole].entity] = h;
+            tree_.rename(bodies_[hole].leaf, h);
+        }
+        bodies_.resize(left);
+        std::erase_if(manifolds_, [&](Manifold& m) {
+            m.a = target[static_cast<std::size_t>(m.a)];
+            m.b = target[static_cast<std::size_t>(m.b)];
+            return m.a < 0 || m.b < 0;
+        });
+        std::erase_if(pairs_, [&](std::pair<int, int>& p) {
+            const int a = target[static_cast<std::size_t>(p.first)];
+            const int b = target[static_cast<std::size_t>(p.second)];
+            p = {std::min(a, b), std::max(a, b)};
+            return p.first < 0;
+        });
+        std::sort(pairs_.begin(), pairs_.end());
+        // Something a sleeping body rested on may be gone.
+        for (const Body& g : gone) {
+            near(g.aabbMin, g.aabbMax, candidates_);
+            for (const int i : candidates_) {
+                Body& b = bodies_[static_cast<std::size_t>(i)];
+                if (b.asleep && b.aabbMin.x <= g.aabbMax.x && b.aabbMax.x >= g.aabbMin.x && b.aabbMin.y <= g.aabbMax.y && b.aabbMax.y >= g.aabbMin.y && b.aabbMin.z <= g.aabbMax.z && b.aabbMax.z >= g.aabbMin.z) wake(b);
+            }
+        }
+    }
+    for (const Entity e : changed) {
+        if (!wanted(scene, e)) continue;
+        if (const Collider* c = scene.get<Collider>(e)) hasMeshes_ |= c->shape == Collider::Mesh;
+        Body body;
+        buildBody(scene, e, body);
+        const auto it = index_.find(e);
+        if (it != index_.end()) {
+            Body& b = bodies_[static_cast<std::size_t>(it->second)];
+            carryOver(b, body);
+            b = body;
+            track(b);
+            continue;
+        }
+        if (const RigidBody* rb = scene.get<RigidBody>(e)) body.velocity = rb->type != RigidBody::Static ? rb->initialVelocity : Vec3{};
+        const int i = static_cast<int>(bodies_.size());
+        body.leaf = tree_.insert(i, body.aabbMin, body.aabbMax);
+        index_[e] = i;
+        bodies_.push_back(body);
+    }
+}
+
+void PhysicsWorld::rebuild(Scene& scene) {
     hasMeshes_ = false;
     for (std::size_t i = 0; i < scene.pool<Collider>().size() && !hasMeshes_; ++i) hasMeshes_ = scene.pool<Collider>().data()[i].shape == Collider::Mesh;
-    structure_ = version();
-
     std::vector<Body> old = std::move(bodies_);
     const std::unordered_map<Entity, int> oldIndex = std::move(index_);
     bodies_.clear();
@@ -294,16 +414,7 @@ void PhysicsWorld::sync(Scene& scene) {
         buildBody(scene, e, body);
         const auto it = oldIndex.find(e);
         if (it != oldIndex.end()) {
-            const Body& o = old[static_cast<std::size_t>(it->second)];
-            body.leaf = o.leaf;
-            body.velocity = o.velocity;
-            body.angular = o.angular;
-            body.asleep = o.asleep && body.type == RigidBody::Dynamic;
-            body.sleepTime = o.sleepTime;
-            if (o.type == RigidBody::Dynamic) {
-                body.position = o.position;
-                body.rotation = o.rotation;
-            }
+            carryOver(old[static_cast<std::size_t>(it->second)], body);
         } else if (const RigidBody* rb = scene.get<RigidBody>(e)) {
             body.velocity = rb->type != RigidBody::Static ? rb->initialVelocity : Vec3{};
         }
@@ -358,7 +469,6 @@ void PhysicsWorld::sync(Scene& scene) {
         list.resize(kept);
     };
     remap(manifolds_);
-    syncJoints(scene);
 }
 
 void PhysicsWorld::track(Body& b) {
@@ -1109,10 +1219,11 @@ void PhysicsWorld::step(Scene& scene, float dt) {
     stats_.pairs = static_cast<int>(pairs_.size());
     for (const Manifold& m : manifolds_) stats_.contacts += m.count;
     for (Body& b : bodies_) {
-        if (b.type == RigidBody::Static || b.asleep) continue;
+        if (b.type == RigidBody::Static || (b.asleep && b.written)) continue;
+        b.written = b.asleep;
         track(b);  // For rays, until the next step.
         if (b.type != RigidBody::Dynamic) continue;
-        ++stats_.awake;
+        stats_.awake += !b.asleep;
         scene.setWorldTransform(b.entity, b.position - rotate(b.rotation, b.offset), b.rotation);
     }
     scene.updateTransforms();

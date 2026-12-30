@@ -11,6 +11,37 @@
 
 namespace orange {
 
+// What was changed, so that whoever made something out of it can redo just that part.
+class ChangeLog {
+public:
+    // Further back than this it answers "everything". It counts from the caller's version and not from what happens to
+    // be stored, so that two runs of a game get the same answers.
+    static constexpr std::size_t kKept = 1024;
+
+    void add(Entity e) {
+        ++version_;
+        if (entries_.size() >= 2 * kKept) entries_.erase(entries_.begin(), entries_.begin() + kKept);
+        entries_.push_back(e);
+    }
+    void all() {
+        add(kNoEntity);
+        all_ = version_;
+    }
+    std::uint64_t version() const { return version_; }
+    // Appends what changed after that version. False: too much to tell.
+    bool since(std::uint64_t version, std::vector<Entity>& out) const {
+        const std::uint64_t n = version_ - version;
+        if (version < all_ || n > kKept) return false;
+        out.insert(out.end(), entries_.end() - static_cast<std::ptrdiff_t>(n), entries_.end());
+        return true;
+    }
+
+private:
+    std::vector<Entity> entries_;
+    std::uint64_t version_ = 1;
+    std::uint64_t all_ = 1;
+};
+
 // Sparse set: O(1) add, remove and lookup, dense iteration.
 template <class T>
 class Pool {
@@ -30,7 +61,7 @@ public:
         }
         sparse_[index] = static_cast<std::uint32_t>(dense_.size());
         entities_.push_back(entity);
-        ++version_;
+        log_.add(entity);
         return dense_.emplace_back();
     }
 
@@ -40,36 +71,39 @@ public:
         }
         const std::uint32_t slot = sparse_[index];
         const std::uint32_t last = static_cast<std::uint32_t>(dense_.size()) - 1;
+        log_.add(entities_[slot]);
         if (slot != last) {
             dense_[slot] = std::move(dense_[last]);
             entities_[slot] = entities_[last];
             sparse_[entities_[slot] & 0xFFFFFFu] = slot;
+            log_.add(entities_[slot]);  // It has another place now.
         }
         dense_.pop_back();
         entities_.pop_back();
         sparse_[index] = kNone;
-        ++version_;
     }
 
     void clear() {
         sparse_.clear();
         dense_.clear();
         entities_.clear();
-        ++version_;
+        log_.all();
     }
 
     std::uint32_t slotOf(std::uint32_t index) const { return index < sparse_.size() ? sparse_[index] : kNone; }
     std::size_t size() const { return dense_.size(); }
     std::vector<T>& data() { return dense_; }
     const std::vector<Entity>& entities() const { return entities_; }
-    void touch() { ++version_; }
-    std::uint64_t version() const { return version_; }
+    void touch() { log_.all(); }           // Anything may be different.
+    void touch(Entity e) { log_.add(e); }  // Only this one is.
+    std::uint64_t version() const { return log_.version(); }
+    const ChangeLog& changes() const { return log_; }
 
 private:
     std::vector<std::uint32_t> sparse_;
     std::vector<T> dense_;
     std::vector<Entity> entities_;
-    std::uint64_t version_ = 1;
+    ChangeLog log_;
 };
 
 class Scene {
@@ -151,10 +185,11 @@ public:
     // The top of the prefab instance that an entity is part of, or no entity.
     Entity instanceOf(Entity e);
     std::uint64_t structureVersion = 1;
+    ChangeLog hierarchy;  // Got another parent, or was switched on or off. That goes for everything below it, too.
+    void collectSubtree(Entity e, std::vector<Entity>& out);
 
 private:
     void unlink(Entity e);
-    void collectSubtree(Entity e, std::vector<Entity>& out);
 
     template <class List>
     struct PoolsOf;

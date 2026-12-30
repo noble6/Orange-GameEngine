@@ -716,13 +716,17 @@ bool AssetLibrary::collect() {
                 t.data = {255, 255, 255, 255};
                 changedTextures_.push_back(i.id);
                 ++materialVersion;
+                ++textureArrivals;
             }
             continue;
         }
         const bool first = t.pending;
         t = std::move(i.asset);
         changedTextures_.push_back(i.id);
-        if (first) ++materialVersion;  // Materials showed a stand-in.
+        if (first) {  // Materials showed a stand-in.
+            ++materialVersion;
+            ++textureArrivals;
+        }
     }
     return any;
 }

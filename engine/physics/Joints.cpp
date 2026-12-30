@@ -315,7 +315,7 @@ void PhysicsWorld::breakJoints(Scene& scene) {
             j.broken = true;
             if (Joint* def = scene.get<Joint>(j.entity)) def->broken = true;
             wake(bodies_[static_cast<std::size_t>(j.b)]);
-            structure_ = 0;  // Collisions between the two come back.
+            jointsStale_ = true;  // Collisions between the two come back.
         }
         j.peak = 0;
     }

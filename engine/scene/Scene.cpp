@@ -125,6 +125,7 @@ void Scene::clear() {
     moved_.clear();
     byUuid_.clear();
     ++structureVersion;
+    hierarchy.all();
 }
 
 void Scene::markDirty(Entity e) {
@@ -203,6 +204,7 @@ void Scene::setParent(Entity child, Entity parent, bool keepWorld, int position)
     }
     markDirty(child);
     ++structureVersion;
+    hierarchy.add(child);
 }
 
 void Scene::setWorldTransform(Entity e, const Vec3& position, const Quat& rotation) {
@@ -235,7 +237,7 @@ void Scene::setActive(Entity e, bool active) {
     if (valid(e) && info(e).active != active) {
         info(e).active = active;
         ++structureVersion;
-        pool<MeshRenderer>().touch();
+        hierarchy.add(e);
     }
 }
 
@@ -324,10 +326,11 @@ void Scene::applyEntity(Entity e, const Json& json) {
             if (p != c->end() && p->is_array()) fresh.tracks = *p;
         }
         add<T>(e) = std::move(fresh);
-        pool<T>().touch();
+        pool<T>().touch(e);
     });
     markDirty(e);
     ++structureVersion;
+    hierarchy.add(e);
 }
 
 Entity Scene::loadEntity(const Json& json, bool keepUuid) {

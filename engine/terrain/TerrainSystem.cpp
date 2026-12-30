@@ -46,8 +46,10 @@ void TerrainSystem::sync(Scene& scene, AssetLibrary& assets) {
         }
         if (asset == nullptr) continue;
         if (const MeshRenderer* first = scene.get<MeshRenderer>(s.chunks.front()); first != nullptr && first->castShadows != t.castShadows) {
-            for (const Entity c : s.chunks) scene.get<MeshRenderer>(c)->castShadows = t.castShadows;
-            scene.pool<MeshRenderer>().touch();
+            for (const Entity c : s.chunks) {
+                scene.get<MeshRenderer>(c)->castShadows = t.castShadows;
+                scene.pool<MeshRenderer>().touch(c);
+            }
         }
         // Where the weights lie in the world, and what to mix by them.
         MaterialAsset m;

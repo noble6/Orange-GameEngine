@@ -405,7 +405,7 @@ int componentNewIndex(lua_State* L) {
         using T = std::decay_t<decltype(c)>;
         if constexpr (std::is_same_v<T, MeshRenderer> || std::is_same_v<T, RigidBody> || std::is_same_v<T, Collider> ||
                       std::is_same_v<T, CharacterController> || std::is_same_v<T, Joint>) {
-            scene.pool<T>().touch();
+            scene.pool<T>().touch(ref.entity);
         }
     });
     if (!exists) return luaL_error(L, "component no longer exists");
@@ -477,7 +477,15 @@ int entityNewIndex(lua_State* L) {
         const Vec3 v = toVec3(L, 3);
         if (k == "position") t.position = v;
         else if (k == "rotation") t.rotation = fromEuler(v);
-        else t.scale = v;
+        else {
+            const bool changed = lengthSquared(t.scale - v) > 0;
+            t.scale = v;
+            std::vector<Entity> below;  // Colliders have the size of what they are on.
+            if (changed) scene.collectSubtree(e, below);
+            for (const Entity b : below) {
+                if (scene.get<Collider>(b) != nullptr) scene.pool<Collider>().touch(b);
+            }
+        }
         scene.markDirty(e);
         world.physics.teleport(scene, e);
     } else {

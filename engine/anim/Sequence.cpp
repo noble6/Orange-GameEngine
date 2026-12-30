@@ -83,7 +83,7 @@ bool set(Scene& scene, Entity e, const std::string& component, const std::string
         using T = std::decay_t<decltype(c)>;
         // These keep something that was made from their fields.
         if constexpr (std::is_same_v<T, MeshRenderer> || std::is_same_v<T, RigidBody> || std::is_same_v<T, Collider> || std::is_same_v<T, CharacterController> || std::is_same_v<T, Joint>) {
-            if (setter.changed) scene.pool<T>().touch();
+            if (setter.changed) scene.pool<T>().touch(e);
         }
     });
 }
