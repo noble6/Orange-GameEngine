@@ -567,7 +567,7 @@ void testMeshColliders() {
         bodies.push_back(e);
     }
     const Entity walker = w.scene.create("Walker");
-    w.scene.transform(walker).position = Vec3{-20, 3, 0.4f};
+    w.scene.transform(walker).position = Vec3{-20, 3, 19.4f};  // Out of the way of the bodies.
     w.scene.add<CharacterController>(walker);
     w.scene.markDirty(walker);
     w.startPlay();
