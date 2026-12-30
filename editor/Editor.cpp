@@ -131,6 +131,7 @@ bool Editor::openProject(const fs::path& directory) {
     Project next;
     if (!next.load(directory)) return false;
     if (playing()) stop();
+    if (hasKept_) forgetWork();  // Whoever opens another project has been asked about unsaved changes.
     project_ = next;
     if (experimentStep_ >= 0) {
         experimentStep_ = -1;
@@ -157,6 +158,7 @@ bool Editor::openProject(const fs::path& directory) {
     if (recent_.size() > 8) recent_.resize(8);
     saveSettings();
     if (project_.startScene.empty() || !openScene(project_.startScene)) newScene();
+    findWork();
     return true;
 }
 
@@ -340,6 +342,7 @@ void Editor::play() {
     sequencePreview_ = sequencePlaying_ = false;
     poseOff();
     playSnapshot_ = world_.scene.save();
+    keepWork(&playSnapshot_);
     playSelection_.clear();
     for (const Entity e : selection_) {
         if (world_.scene.valid(e)) playSelection_.push_back(world_.scene.info(e).uuid);
@@ -741,11 +744,15 @@ void Editor::guarded(std::function<void()> next) {
 
 bool Editor::confirmClose() {
     if (closeConfirmed_) {
+        if (hasKept_) forgetWork();
         saveSettings();
         return true;
     }
     if (dialog_ != Dialog::Unsaved) guarded([this] { closeConfirmed_ = true; });
-    if (closeConfirmed_) saveSettings();
+    if (closeConfirmed_) {
+        if (hasKept_) forgetWork();
+        saveSettings();
+    }
     return closeConfirmed_;
 }
 
@@ -1305,7 +1312,7 @@ void Editor::drawChrome() {
 
 void Editor::drawDialogs() {
     if (dialog_ == Dialog::None) return;
-    static const char* const titles[] = {"", "Open scene", "Save scene as", "Open project", "Unsaved changes", "Export game", "Rename", "Move to trash", "Orange Engine"};
+    static const char* const titles[] = {"", "Open scene", "Save scene as", "Open project", "Unsaved changes", "Unsaved work was found", "Export game", "Rename", "Move to trash", "Orange Engine"};
     const char* title = titles[static_cast<int>(dialog_)];
     if (dialogOpening_) {
         ImGui::OpenPopup(title);
@@ -1419,6 +1426,22 @@ void Editor::drawDialogs() {
                 savedAt_ = undo_.size();
                 if (afterGuard_) std::exchange(afterGuard_, {})();
             }
+            break;
+        }
+        case Dialog::Recover: {
+            ImGui::TextUnformatted("The editor was closed before everything was saved. This was kept:");
+            ImGui::Spacing();
+            ImGui::TextUnformatted(keptTitle().c_str());
+            ImGui::Spacing();
+            ImGui::PushStyleColor(ImGuiCol_Button, IM_COL32(200, 100, 16, 255));
+            const bool restore = ImGui::Button("Restore", ImVec2(120, 0));
+            ImGui::PopStyleColor();
+            ImGui::SameLine();
+            const bool drop = ImGui::Button("Throw away", ImVec2(150, 0));
+            ImGui::TextDisabled("%s", "Restoring does not change the saved scene until you save.");
+            if (restore) deferred_.push_back([this] { restoreWork(); });
+            if (drop) forgetWork();
+            if (restore || drop) close();
             break;
         }
         case Dialog::Export: {
@@ -1615,6 +1638,11 @@ RenderView Editor::frame(float dt) {
     absorbPose();
     updateEdit();
     updateSeek();
+    keepWork();
+    if (kept_ != nullptr && dialog_ == Dialog::None && !hub_ && deferred_.empty() && layoutFrames_ > 2) {
+        dialog_ = Dialog::Recover;
+        dialogOpening_ = true;
+    }
 
     world_.aspect = viewportSize_.x / viewportSize_.y;
     world_.frame(dt);

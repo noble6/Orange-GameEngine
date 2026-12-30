@@ -8,6 +8,9 @@
 #include <functional>
 #include <map>
 #include <set>
+#include <memory>
+#include <mutex>
+#include <utility>
 #include <string>
 #include <vector>
 
@@ -345,7 +348,7 @@ private:
 
     std::function<void()> afterGuard_;
     bool closeConfirmed_ = false;
-    enum class Dialog { None, OpenScene, SaveAs, OpenProject, Unsaved, Export, Rename, Trash, About } dialog_ = Dialog::None;
+    enum class Dialog { None, OpenScene, SaveAs, OpenProject, Unsaved, Recover, Export, Rename, Trash, About } dialog_ = Dialog::None;
     bool dialogOpening_ = false;
     std::string dialogText_;
     std::string dialogMessage_;
@@ -372,6 +375,24 @@ private:
     std::uint64_t navBuilt_ = 0;
     float navWait_ = 0;
     std::uint64_t edits_ = 0;  // Counts every change of the scene.
+
+    // Unsaved work, kept in case of a crash. See Recovery.cpp.
+    struct Keeper {
+        std::mutex mutex;
+        std::uint64_t turn = 0;
+    };
+    std::string recoveryBase() const;
+    void keepWork(const Json* scene = nullptr);  // Every frame, or right now with the scene to keep.
+    void forgetWork();
+    void findWork();
+    bool restoreWork();
+    std::string keptTitle() const;
+    std::shared_ptr<Keeper> keeper_ = std::make_shared<Keeper>();
+    std::unique_ptr<Json> kept_;  // Found when the project was opened, until somebody decides about it.
+    std::pair<std::uint64_t, std::size_t> keptState_{};
+    bool hasKept_ = false;
+    double keepEvery_ = 60;
+    double nextKeep_ = 0;
     void drawNavigation();
     bool flying_ = false;
     Vec2 flyDelta_{};

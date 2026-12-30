@@ -382,9 +382,9 @@ int AssetLibrary::addTexture(TextureAsset&& t) {
 
 PackedVertex AssetLibrary::pack(const SourceVertex& v) { return orange::pack(v); }
 
-bool AssetLibrary::loadTerrainFile(TerrainAsset& t) {
+bool AssetLibrary::loadTerrainFile(TerrainAsset& t, const std::filesystem::path& from) {
     t.modified = modifiedTime(resolve(t.name));
-    if (!t.read(resolve(t.name))) {
+    if (!t.read(from.empty() ? resolve(t.name) : from)) {
         ORANGE_ERROR("Cannot load terrain %s", t.name.c_str());
         return false;
     }
@@ -456,6 +456,17 @@ bool AssetLibrary::saveTerrain(const std::string& name) {
 
 void AssetLibrary::reloadTerrain(const std::string& name) {
     if (const auto it = terrains_.find(name); it != terrains_.end()) loadTerrainFile(*it->second);
+}
+
+bool AssetLibrary::restoreTerrain(const std::string& name, const std::filesystem::path& from) {
+    std::error_code ec;
+    if (!std::filesystem::exists(from, ec)) return false;
+    std::unique_ptr<TerrainAsset>& t = terrains_[name];
+    if (t == nullptr) {
+        t = std::make_unique<TerrainAsset>();
+        t->name = name;
+    }
+    return loadTerrainFile(*t, from);
 }
 
 int AssetLibrary::setMaterial(MaterialAsset m) {

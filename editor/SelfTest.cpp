@@ -1,4 +1,10 @@
 #include <sys/wait.h>
+#include <unistd.h>
+
+#include <chrono>
+#include <unistd.h>
+
+#include <thread>
 
 #include <SDL2/SDL.h>
 #include <cstdio>
@@ -1224,6 +1230,65 @@ int Editor::selfTest() {
     runAction("Reset layout");
     frames(5);
     check(arranged(), "resetting the layout brings closed panels back");
+
+    // The editor dies with unsaved work, and the next one offers it.
+    {
+        openScene("scenes/land.scene");
+        const std::string base = recoveryBase();
+        const auto written = [&](bool there) {
+            for (int i = 0; i < 200 && fs::exists(base + ".json") != there; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            return fs::exists(base + ".json") == there;
+        };
+        // Leaves the file as it would be after a crash of that process.
+        const auto crash = [&](int process) {
+            { const std::lock_guard lock(keeper_->mutex); }
+            std::ifstream in(base + ".json");
+            Json j = Json::parse(in);
+            in.close();
+            j["process"] = process;
+            std::ofstream(base + ".json") << j.dump();
+            hasKept_ = false;
+        };
+        frames(2);
+        check(written(false), "nothing is kept of a saved scene");
+        const Json saved = s.save();
+        createEntity("Unsaved", {});
+        const Entity land = s.pool<Terrain>().entities()[0];
+        TerrainAsset* t = world_.assets.terrain(s.get<Terrain>(land)->file);
+        beginStroke(*t);
+        for (int i = 0; i < 10; ++i) brushAt(*t, land, Vec3{5, 0, 5}, TerrainBrush::Raise, 0.05f);
+        endStroke(*t, "Raise");
+        const std::vector<float> raised = t->heights;
+        frames(2);
+        check(!fs::exists(base + ".json"), "unsaved work is not kept in every frame");
+        play();
+        check(written(true), "unsaved work is kept before the game starts");
+        stop();
+        crash(getppid());
+        check(openProject(root) && kept_ == nullptr, "the work of another editor that still runs is left alone");
+        crash(-1);
+        world_.assets.reloadTerrain(t->name);
+        dirtyTerrains_.clear();
+        check(t->heights != raised && openProject(root) && kept_ != nullptr, "lost work is found");
+        frames(3);
+        check(dialog_ == Dialog::Recover, "lost work is offered");
+        dialog_ = Dialog::None;
+        check(restoreWork() && s.find("Unsaved") != kNoEntity && t->heights == raised && scenePath_ == "scenes/land.scene" && undo_.size() != savedAt_, "lost work is restored");
+        frames(3);
+        check(fs::exists(base + ".json") && dialog_ == Dialog::None, "it stays kept until it is saved");
+        saveScene("scenes/land.scene");
+        frames(2);
+        check(written(false) && !fs::exists(base + "-0.terrain"), "saving ends that");
+        s.load(saved);
+        createEntity("Again", {});
+        nextKeep_ = 0;
+        frames(2);
+        check(written(true), "unsaved work is kept after a while");
+        savedAt_ = undo_.size();
+        frames(2);
+        check(written(false), "discarding takes it away");
+        openScene("scenes/main.scene");
+    }
     settingsDirectory_.clear();
 
     // Open every panel and debug view once.

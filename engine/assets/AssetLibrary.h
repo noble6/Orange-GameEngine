@@ -165,6 +165,7 @@ public:
     void terrainChanged(TerrainAsset& t, const TerrainRect& rect, bool heights, bool weights);
     bool saveTerrain(const std::string& name);
     void reloadTerrain(const std::string& name);  // Forgets unsaved edits.
+    bool restoreTerrain(const std::string& name, const std::filesystem::path& from);  // Unsaved edits from another file.
     int setMaterial(MaterialAsset material);  // Adds it or replaces the one of that name.
     std::vector<int>& changedMeshes() { return changedMeshes_; }
 
@@ -218,7 +219,7 @@ private:
     std::vector<MaterialAsset> materials_;
     std::vector<int> changedTextures_;
     std::vector<int> changedMeshes_;
-    bool loadTerrainFile(TerrainAsset& t);
+    bool loadTerrainFile(TerrainAsset& t, const std::filesystem::path& from = {});
     std::unordered_map<std::string, std::unique_ptr<TerrainAsset>> terrains_;
     std::unordered_map<std::string, int> meshIds_;
     std::unordered_map<std::string, int> textureIds_;
