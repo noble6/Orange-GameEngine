@@ -48,6 +48,7 @@ public:
 
     void setVelocity(Entity e, const Vec3& velocity);
     Vec3 velocity(Entity e) const;
+    Vec3 angularVelocity(Entity e) const;
     void setAngularVelocity(Entity e, const Vec3& velocity);
     void applyImpulse(Entity e, const Vec3& impulse, const Vec3* point = nullptr);
     void teleport(Scene& scene, Entity e);
@@ -94,6 +95,22 @@ private:
         int island = 0;
     };
 
+    struct JointState {
+        Entity entity = kNoEntity;
+        Entity other = kNoEntity;
+        int a = -1;  // Body index, -1 is the world.
+        int b = 0;
+        Joint def;
+        Vec3 anchorA{}, anchorB{};  // In body space.
+        Vec3 axisA{}, axisB{};
+        Quat reference{};
+        float restLength = 0;
+        Vec3 linear{}, angular{};  // Accumulated impulses.
+        float motor = 0, lower = 0, upper = 0;
+        float peak = 0;
+        bool broken = false;
+    };
+
     struct ContactPoint {
         Vec3 position{};
         float separation = 0.0f;
@@ -132,6 +149,11 @@ private:
     void broadphase();
     void solve(float dt, const Vec3& gravity);
     void updateSleep(float dt);
+    void syncJoints(Scene& scene);
+    bool jointActive(const JointState& joint) const;
+    void warmStartJoints();
+    void solveJoints(float h, bool useBias, float biasRate, float massScale, float impulseScale);
+    void breakJoints(Scene& scene);
     Body* bodyOf(Entity e);
     const Body* bodyOf(Entity e) const;
     static bool rayBody(const Body& body, const Vec3& origin, const Vec3& direction, float maxDistance, RayHit& hit);
@@ -147,6 +169,9 @@ private:
     std::vector<std::uint64_t> triggers_;
     std::vector<std::uint64_t> previousTriggers_;
     std::vector<CollisionEvent> events_;
+    std::vector<JointState> joints_;
+    std::vector<std::uint64_t> unlinked_;  // Pairs that a joint keeps from colliding, sorted.
+    Body ground_;
     std::vector<Manifold> found_;
     AssetLibrary* assets_ = nullptr;
     bool hasMeshes_ = false;

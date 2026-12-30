@@ -237,6 +237,9 @@ void PhysicsWorld::stop() {
     triggers_.clear();
     previousTriggers_.clear();
     events_.clear();
+    joints_.clear();
+    unlinked_.clear();
+    ground_ = Body{};
     structure_ = 0;
     stats_ = PhysicsStats{};
 }
@@ -244,11 +247,11 @@ void PhysicsWorld::stop() {
 // Rebuilds the body list when entities or components were added or removed, keeping existing motion.
 void PhysicsWorld::sync(Scene& scene) {
     const std::uint64_t version = scene.structureVersion + scene.pool<Collider>().version() + scene.pool<RigidBody>().version() +
-                                  scene.pool<CharacterController>().version() + (hasMeshes_ ? scene.pool<MeshRenderer>().version() : 0);
+                                  scene.pool<CharacterController>().version() + scene.pool<Joint>().version() + (hasMeshes_ ? scene.pool<MeshRenderer>().version() : 0);
     if (version == structure_) return;
     hasMeshes_ = false;
     for (std::size_t i = 0; i < scene.pool<Collider>().size() && !hasMeshes_; ++i) hasMeshes_ = scene.pool<Collider>().data()[i].shape == Collider::Mesh;
-    structure_ = scene.structureVersion + scene.pool<Collider>().version() + scene.pool<RigidBody>().version() + scene.pool<CharacterController>().version() +
+    structure_ = scene.structureVersion + scene.pool<Collider>().version() + scene.pool<RigidBody>().version() + scene.pool<CharacterController>().version() + scene.pool<Joint>().version() +
                  (hasMeshes_ ? scene.pool<MeshRenderer>().version() : 0);
 
     std::vector<Body> old = std::move(bodies_);
@@ -307,6 +310,7 @@ void PhysicsWorld::sync(Scene& scene) {
         list.resize(kept);
     };
     remap(manifolds_);
+    syncJoints(scene);
 }
 
 // Sweep and prune along X. Insertion sort is near linear because the order barely changes per step.
@@ -344,6 +348,7 @@ void PhysicsWorld::broadphase() {
             }
             const bool dynamic = b.type == RigidBody::Dynamic || o.type == RigidBody::Dynamic;
             if (!dynamic && !b.trigger && !o.trigger) continue;
+            if (!unlinked_.empty() && std::binary_search(unlinked_.begin(), unlinked_.end(), pairKey(b.entity, o.entity))) continue;
             pairs_.emplace_back(std::min(i, j), std::max(i, j));
         }
         active.resize(kept);
@@ -747,6 +752,7 @@ void PhysicsWorld::solve(float dt, const Vec3& gravity) {
             b.velocity = (b.velocity + gravity * (b.gravityScale * h)) * (1.0f / (1.0f + h * b.linearDamping));
             b.angular = b.angular * (1.0f / (1.0f + h * b.angularDamping));
         }
+        warmStartJoints();
         for (const int mi : live) {
             Manifold& m = manifolds_[static_cast<std::size_t>(mi)];
             Body& a = bodies_[static_cast<std::size_t>(m.a)];
@@ -756,6 +762,7 @@ void PhysicsWorld::solve(float dt, const Vec3& gravity) {
                 applyAt(a, b, p, m.normal * p.normalImpulse + m.tangent[0] * p.tangentImpulse[0] + m.tangent[1] * p.tangentImpulse[1]);
             }
         }
+        solveJoints(h, true, biasRate, massScale, impulseScale);
         solveContacts(true);
         for (Body& b : bodies_) {
             if (b.type == RigidBody::Static || b.character || b.asleep) continue;
@@ -765,6 +772,7 @@ void PhysicsWorld::solve(float dt, const Vec3& gravity) {
             b.rotation = normalized(Quat{b.rotation.x + dq.x, b.rotation.y + dq.y, b.rotation.z + dq.z, b.rotation.w + dq.w});
             b.position = b.startPosition + b.deltaPosition;
         }
+        solveJoints(h, false, 0, 1, 0);
         solveContacts(false);
     }
 
@@ -809,6 +817,10 @@ void PhysicsWorld::updateSleep(float dt) {
             parent[static_cast<std::size_t>(find(m.a))] = find(m.b);
         }
     }
+    for (const JointState& j : joints_) {
+        if (j.a < 0 || j.broken) continue;
+        if (bodies_[static_cast<std::size_t>(j.a)].type == RigidBody::Dynamic && bodies_[static_cast<std::size_t>(j.b)].type == RigidBody::Dynamic) parent[static_cast<std::size_t>(find(j.a))] = find(j.b);
+    }
     for (std::size_t i = 0; i < bodies_.size(); ++i) {
         if (bodies_[i].type != RigidBody::Dynamic) continue;
         float& r = rest[static_cast<std::size_t>(find(static_cast<int>(i)))];
@@ -820,6 +832,13 @@ void PhysicsWorld::updateSleep(float dt) {
         const Body& b = bodies_[static_cast<std::size_t>(m.b)];
         if (a.type == RigidBody::Kinematic && lengthSquared(a.velocity) > 1e-6f) rest[static_cast<std::size_t>(find(m.b))] = 0;
         if (b.type == RigidBody::Kinematic && lengthSquared(b.velocity) > 1e-6f) rest[static_cast<std::size_t>(find(m.a))] = 0;
+    }
+    for (const JointState& j : joints_) {
+        if (j.a < 0 || j.broken) continue;
+        for (const auto& [mover, held] : {std::pair(j.a, j.b), std::pair(j.b, j.a)}) {
+            const Body& m = bodies_[static_cast<std::size_t>(mover)];
+            if (m.type == RigidBody::Kinematic && (lengthSquared(m.velocity) > 1e-6f || lengthSquared(m.angular) > 1e-6f)) rest[static_cast<std::size_t>(find(held))] = 0;
+        }
     }
     for (std::size_t i = 0; i < bodies_.size(); ++i) {
         Body& b = bodies_[i];
@@ -937,6 +956,7 @@ void PhysicsWorld::step(Scene& scene, float dt) {
     }
 
     solve(dt, scene.environment.gravity);
+    breakJoints(scene);
     updateSleep(dt);
 
     // Manifolds of one pair are neighbours in both lists, so a pair reports a single event.
@@ -1217,6 +1237,11 @@ void PhysicsWorld::setVelocity(Entity e, const Vec3& v) {
 Vec3 PhysicsWorld::velocity(Entity e) const {
     const Body* b = bodyOf(e);
     return b != nullptr ? b->velocity : Vec3{};
+}
+
+Vec3 PhysicsWorld::angularVelocity(Entity e) const {
+    const Body* b = bodyOf(e);
+    return b != nullptr ? b->angular : Vec3{};
 }
 
 void PhysicsWorld::setAngularVelocity(Entity e, const Vec3& v) {

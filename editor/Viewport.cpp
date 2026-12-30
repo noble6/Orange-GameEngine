@@ -300,6 +300,14 @@ void Editor::buildLines() {
             capsule(p + Vec3{0, cc->height * 0.5f, 0}, cc->radius, std::max(0.0f, cc->height * 0.5f - cc->radius), Quat{});
             return;
         }
+        if (const Joint* j = s.get<Joint>(e)) {
+            const ImU32 cyan = IM_COL32(96, 176, 255, 255);
+            const Vec3 at = transformPoint(s.transform(e).display, j->anchor);
+            const Vec3 axis = normalizedOrZero(rotate(q, j->axis));
+            const Vec3 side = normalizedOrZero(std::fabs(axis.x) > 0.7f ? cross(axis, Vec3{0, 1, 0}) : cross(axis, Vec3{1, 0, 0}));
+            lines_.circle(at, side, cross(axis, side), 0.15f, cyan);
+            if (j->type == Joint::Hinge) lines_.line(at - axis * 0.4f, at + axis * 0.4f, cyan);
+        }
         const Collider* c = s.get<Collider>(e);
         if (c == nullptr) return;
         const Vec3 center = p + rotate(q, c->offset * k);

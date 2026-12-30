@@ -254,7 +254,7 @@ int componentNewIndex(lua_State* L) {
         c.reflect(set);
         using T = std::decay_t<decltype(c)>;
         if constexpr (std::is_same_v<T, MeshRenderer> || std::is_same_v<T, RigidBody> || std::is_same_v<T, Collider> ||
-                      std::is_same_v<T, CharacterController>) {
+                      std::is_same_v<T, CharacterController> || std::is_same_v<T, Joint>) {
             scene.pool<T>().touch();
         }
     });

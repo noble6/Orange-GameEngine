@@ -145,6 +145,47 @@ struct Collider {
     }
 };
 
+// Connects this rigid body to another one, or to the world.
+struct Joint {
+    static constexpr const char* kName = "Joint";
+    enum Type { Ball, Hinge, Fixed, Distance };
+    static constexpr const char* kTypes[] = {"Ball", "Hinge", "Fixed", "Distance"};
+    int type = Hinge;
+    std::string connected;
+    Vec3 anchor{};
+    Vec3 axis{0.0f, 1.0f, 0.0f};
+    bool limited = false;
+    float lowerAngle = -90.0f;
+    float upperAngle = 90.0f;
+    float motorSpeed = 0.0f;
+    float motorTorque = 0.0f;
+    float length = 0.0f;
+    float frequency = 0.0f;
+    float damping = 0.5f;
+    float breakForce = 0.0f;
+    bool collide = false;
+
+    bool broken = false;
+
+    template <class V>
+    void reflect(V& v) {
+        v.field("type", type, choice(kTypes));
+        v.field("connected", connected, tooltip("Name of the other body, siblings first. Empty: the parent, or the world"));
+        v.field("anchor", anchor, tooltip("Where the bodies meet, in the space of this entity"));
+        v.field("axis", axis, tooltip("Hinge only, in the space of this entity"));
+        v.field("limited", limited, tooltip("Hinge only"));
+        v.field("lowerAngle", lowerAngle, range(-180.0f, 180.0f, 0.5f));
+        v.field("upperAngle", upperAngle, range(-180.0f, 180.0f, 0.5f));
+        v.field("motorSpeed", motorSpeed, range(-7200.0f, 7200.0f, 1.0f, "Hinge only, degrees per second"));
+        v.field("motorTorque", motorTorque, range(0.0f, 1e6f, 0.5f, "Strongest the motor may push. 0 turns it off"));
+        v.field("length", length, range(0.0f, 1000.0f, 0.02f, "Distance only. 0 keeps the starting distance"));
+        v.field("frequency", frequency, range(0.0f, 30.0f, 0.05f, "Distance only. Spring speed in hertz, 0 is a stiff rod"));
+        v.field("damping", damping, range(0.0f, 4.0f, 0.01f, "Spring only. 1 stops without swinging back"));
+        v.field("breakForce", breakForce, range(0.0f, 1e7f, 1.0f, "Force in newtons that breaks the joint. 0 never breaks"));
+        v.field("collide", collide, tooltip("Let the two connected bodies touch"));
+    }
+};
+
 struct CharacterController {
     static constexpr const char* kName = "CharacterController";
     float radius = 0.4f;
@@ -291,7 +332,7 @@ struct BoneAttachment {
 template <class... Ts>
 struct TypeList {};
 using OptionalComponents = TypeList<MeshRenderer, Light, Camera, RigidBody, Collider, CharacterController, Script,
-                                    AudioSource, ParticleEmitter, Animator, BoneAttachment>;
+                                    AudioSource, ParticleEmitter, Animator, BoneAttachment, Joint>;
 
 template <class Fn, class... Ts>
 void forEachType(TypeList<Ts...>, Fn&& fn) {

@@ -437,6 +437,70 @@ void testAnimation() {
     CHECK(near(m.rows[1] * 2 + m.rows[3], -1, 0.01f) && near(m.rows[5] * 2 + m.rows[7], 1, 0.01f));
 }
 
+void testJoints() {
+    World w;
+    const auto joint = [&](Entity e, int type, const char* other, const Vec3& anchor) -> Joint& {
+        Joint& j = w.scene.add<Joint>(e);
+        j.type = type;
+        j.connected = other;
+        j.anchor = anchor;
+        return j;
+    };
+    // A hanging chain of 12 links keeps its length.
+    for (int i = 0; i < 12; ++i) {
+        const Entity e = box(w.scene, Vec3{static_cast<float>(i) * 0.5f + 0.25f, 10, 0}, Vec3{0.5f, 0.1f, 0.1f}, true);
+        w.scene.info(e).name = "Link" + std::to_string(i);
+        joint(e, Joint::Ball, i == 0 ? "" : ("Link" + std::to_string(i - 1)).c_str(), Vec3{-0.5f, 0, 0});
+    }
+    // A door with a motor stops at its limit. The hinge sits on its edge.
+    const Entity door = box(w.scene, Vec3{20.5f, 1, 0}, Vec3{1, 2, 0.1f}, true);
+    Joint& hinge = joint(door, Joint::Hinge, "", Vec3{-0.5f, 0, 0});
+    hinge.limited = true;
+    hinge.lowerAngle = 0;
+    hinge.upperAngle = 70;
+    hinge.motorSpeed = 90;
+    hinge.motorTorque = 50;
+    // A wheel spins at motor speed, a spring settles where the forces balance, a fixed pair acts as one.
+    const Entity wheel = box(w.scene, Vec3{30, 5, 0}, Vec3{1, 1, 1}, true);
+    Joint& axle = joint(wheel, Joint::Hinge, "", Vec3{});
+    axle.axis = Vec3{0, 0, 1};
+    axle.motorSpeed = 180;
+    axle.motorTorque = 100;
+    const Entity weight = box(w.scene, Vec3{40, 5, 0}, Vec3{1, 1, 1}, true);
+    Joint& spring = joint(weight, Joint::Distance, "", Vec3{});
+    spring.length = 2;
+    spring.frequency = 1;
+    spring.damping = 1;
+    box(w.scene, Vec3{50, 5, 0}, Vec3{1, 1, 1}, false);
+    w.scene.info(w.scene.pool<Collider>().entities().back()).name = "Wall";
+    const Entity arm = box(w.scene, Vec3{51.5f, 5, 0}, Vec3{2, 0.2f, 0.2f}, true);
+    joint(arm, Joint::Fixed, "Wall", Vec3{-0.5f, 0, 0});
+    const Entity weak = box(w.scene, Vec3{60, 5, 0}, Vec3{1, 1, 1}, true);
+    joint(weak, Joint::Ball, "", Vec3{0, 0.5f, 0}).breakForce = 2;
+    w.startPlay();
+    for (int i = 0; i < 900; ++i) w.tick();
+    Vec3 previous{0, 10, 0};
+    float worst = 0;
+    for (int i = 0; i < 12; ++i) {
+        const Transform& t = w.scene.transform(w.scene.find("Link" + std::to_string(i)));
+        worst = std::max(worst, length(transformPoint(t.world, Vec3{-0.5f, 0, 0}) - previous));
+        previous = transformPoint(t.world, Vec3{0.5f, 0, 0});
+    }
+    CHECK(worst < 0.02f && previous.y < 9);  // Undamped, so it may still swing.
+    CHECK(near(toEuler(w.scene.transform(door).rotation).y, 70, 1.5f));
+    CHECK(length(transformPoint(w.scene.transform(door).world, Vec3{-0.5f, 0, 0}) - Vec3{20, 1, 0}) < 0.01f);
+    const Vec3 spun = w.physics.angularVelocity(wheel);
+    CHECK(near(spun.z, kPi, 0.05f) && near(w.scene.transform(wheel).position.y, 5, 0.01f));
+    CHECK(near(w.scene.transform(weight).position.y, 5 + w.scene.environment.gravity.y / (4 * kPi * kPi), 0.005f));
+    CHECK(near(w.scene.transform(arm).position.x, 51.5f, 0.02f) && near(w.scene.transform(arm).position.y, 5, 0.03f));
+    CHECK(w.scene.transform(weak).position.y < 0 && w.scene.get<Joint>(weak)->broken);
+    // Turning the motor round wakes the door and closes it.
+    w.scene.get<Joint>(door)->motorSpeed = -90;
+    w.scene.pool<Joint>().touch();
+    for (int i = 0; i < 200; ++i) w.tick();
+    CHECK(near(toEuler(w.scene.transform(door).rotation).y, 0, 1.5f));
+}
+
 void testAudit() {
     // The shipped scenes have no broken references.
     for (const char* project : {ORANGE_DEFAULT_PROJECT, ORANGE_TEMPLATES "/third_person", ORANGE_TEMPLATES "/first_person", ORANGE_TEMPLATES "/top_down"}) {
@@ -480,7 +544,7 @@ void testFrameRate() {
     CHECK(a.first == b.first && std::memcmp(&a.second, &b.second, sizeof(Vec3)) == 0);
 }
 
-const std::pair<const char*, void (*)()> kTests[] = {{"scene", testScene}, {"serialization", testSerialization}, {"physics", testPhysics}, {"characters", testCharacters}, {"mesh_colliders", testMeshColliders}, {"animation", testAnimation}, {"scripts", testScripts}, {"assets", testAssets}, {"textures", testTextures},
+const std::pair<const char*, void (*)()> kTests[] = {{"scene", testScene}, {"serialization", testSerialization}, {"physics", testPhysics}, {"characters", testCharacters}, {"mesh_colliders", testMeshColliders}, {"animation", testAnimation}, {"joints", testJoints}, {"scripts", testScripts}, {"assets", testAssets}, {"textures", testTextures},
                                                      {"render_graph", testRenderGraph}, {"audit", testAudit}, {"determinism", testDeterminism}, {"frame_rate", testFrameRate}};
 
 }  // namespace

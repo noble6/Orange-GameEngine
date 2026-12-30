@@ -43,6 +43,12 @@ inline FieldInfo range(float lo, float hi, float speed = 0.05f, const char* tip 
     return f;
 }
 
+inline FieldInfo tooltip(const char* tip) {
+    FieldInfo f;
+    f.tip = tip;
+    return f;
+}
+
 inline FieldInfo kind(FieldKind k, const char* tip = nullptr) {
     FieldInfo f;
     f.kind = k;
