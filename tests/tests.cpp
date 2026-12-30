@@ -280,6 +280,59 @@ void testScripts() {
     w.stopPlay();
 }
 
+// Whatever a script does, it comes to an end, and after the same number of steps each time.
+void testScriptBudget() {
+    const TempFolder folder("budget");
+    const char* const endless[] = {
+        "local n = 0 while true do n = n + 1 Reached = n end",
+        "for i = 1, math.huge do Reached = i end",
+        "local n = 0 ::again:: n = n + 1 Reached = n goto again",
+        "local n = 0 local function f(k) n = n + 1 Reached = n if k > 0 then f(k - 1) f(k - 1) end end f(90)",
+        "local n = 0 local function f() n = n + 1 Reached = n return f() end f()",
+        "local n = 0 while true do pcall(function() while true do n = n + 1 Reached = n end end) end",
+        "local n = 0 local w = coroutine.wrap(function() while true do n = n + 1 Reached = n end end) w()",
+        "local n = 0 for _ in function() return 1 end do n = n + 1 Reached = n end",
+        "local n = 0 local t = setmetatable({}, {__index = function() n = n + 1 Reached = n return nil end}) while not t.x do end",
+    };
+    for (std::size_t k = 0; k < std::size(endless); ++k) {
+        std::string reached[2];
+        for (std::string& r : reached) {
+            const std::string file = "endless" + std::to_string(k) + ".lua";
+            folder.write(file.c_str(), std::string("local M = {}\nfunction M:update() Reached = 0 ") + endless[k] + " end\nreturn M\n");
+            World w;
+            w.assets.setRoot(folder.path);
+            const Entity a = w.scene.create("A");
+            w.scene.add<Script>(a).file = file;
+            w.startPlay();
+            w.tick();
+            CHECK(w.scripts.errors() == 1 && w.scene.get<Script>(a)->failed);
+            r = w.scripts.evaluate("Reached");
+        }
+        CHECK(reached[0] == reached[1] && std::atof(reached[0].c_str()) > 1000);
+    }
+    // One script makes another one start, and then does not end.
+    folder.write("inner.lua", "return { start = function(self) self.fine = true end }");
+    folder.write("outer.lua", "return { update = function() local e = Scene.create('B') e:add('Script').file = 'inner.lua' if e:script().fine then Fine = true end while true do end end }");
+    {
+        World w;
+        w.assets.setRoot(folder.path);
+        const Entity a = w.scene.create("A");
+        w.scene.add<Script>(a).file = "outer.lua";
+        w.startPlay();
+        w.tick();
+        CHECK(w.scripts.errors() == 1 && w.scene.get<Script>(a)->failed && w.scripts.evaluate("Fine") == "true");
+    }
+    // The next call has the whole budget again, also in tasks that go on for long.
+    folder.write("long.lua", "local M = {}\nfunction M:start() Task.run(function() for i = 1, 40 do for k = 1, 1000000 do end Task.wait(0) end Done = true end) end\n"
+                             "function M:update() for i = 1, 1000000 do end end\nreturn M\n");
+    World w;
+    w.assets.setRoot(folder.path);
+    w.scene.add<Script>(w.scene.create("A")).file = "long.lua";
+    w.startPlay();
+    for (int i = 0; i < 45; ++i) w.tick();
+    CHECK(w.scripts.errors() == 0 && w.scripts.evaluate("Done") == "true");
+}
+
 void testScriptKit() {
     const TempFolder folder("script_kit");
     folder.write("game.lua", R"lua(
@@ -2874,7 +2927,7 @@ void testNavigation() {
     }
 }
 
-const std::pair<const char*, void (*)()> kTests[] = {{"scene", testScene}, {"prefabs", testPrefabs}, {"serialization", testSerialization}, {"physics", testPhysics}, {"characters", testCharacters}, {"mesh_colliders", testMeshColliders}, {"animation", testAnimation}, {"animation_graph", testAnimationGraph}, {"terrain", testTerrain}, {"scatter", testScatter}, {"decals", testDecals}, {"water", testWater}, {"sequence", testSequence}, {"ragdoll", testRagdoll}, {"limbs", testLimbs}, {"crowd", testCrowd}, {"body_tree", testBodyTree}, {"body_changes", testBodyChanges}, {"zones", testZones}, {"stages", testStages}, {"particles", testParticles}, {"together", testTogether}, {"lobby", testLobby}, {"strangers", testStrangers}, {"heap", testHeap}, {"tape", testTape}, {"lua_order", testLuaOrder}, {"island_game", testIslandGame}, {"navigation", testNavigation}, {"joints", testJoints}, {"audio", testAudio}, {"acoustics", testAcoustics}, {"scripts", testScripts}, {"script_kit", testScriptKit}, {"assets", testAssets}, {"textures", testTextures}, {"import", testImport}, {"import_hash", testHash}, {"jobs", testJobs},
+const std::pair<const char*, void (*)()> kTests[] = {{"scene", testScene}, {"prefabs", testPrefabs}, {"serialization", testSerialization}, {"physics", testPhysics}, {"characters", testCharacters}, {"mesh_colliders", testMeshColliders}, {"animation", testAnimation}, {"animation_graph", testAnimationGraph}, {"terrain", testTerrain}, {"scatter", testScatter}, {"decals", testDecals}, {"water", testWater}, {"sequence", testSequence}, {"ragdoll", testRagdoll}, {"limbs", testLimbs}, {"crowd", testCrowd}, {"body_tree", testBodyTree}, {"body_changes", testBodyChanges}, {"zones", testZones}, {"stages", testStages}, {"particles", testParticles}, {"together", testTogether}, {"lobby", testLobby}, {"strangers", testStrangers}, {"heap", testHeap}, {"tape", testTape}, {"lua_order", testLuaOrder}, {"island_game", testIslandGame}, {"navigation", testNavigation}, {"joints", testJoints}, {"audio", testAudio}, {"acoustics", testAcoustics}, {"scripts", testScripts}, {"script_budget", testScriptBudget}, {"script_kit", testScriptKit}, {"assets", testAssets}, {"textures", testTextures}, {"import", testImport}, {"import_hash", testHash}, {"jobs", testJobs},
                                                      {"render_graph", testRenderGraph}, {"audit", testAudit}, {"determinism", testDeterminism}, {"frame_rate", testFrameRate}};
 
 }  // namespace

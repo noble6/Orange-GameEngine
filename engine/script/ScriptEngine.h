@@ -1,12 +1,14 @@
 #pragma once
 
 #include <filesystem>
+#include <memory>
 #include <string>
 #include <utility>
 #include <unordered_map>
 #include <vector>
 
 #include "engine/scene/Scene.h"
+#include "engine/script/ScriptMemory.h"
 
 struct lua_State;
 
@@ -55,10 +57,13 @@ public:
 private:
     bool ensureInstance(Entity e);
     int loadClass(const std::string& file);
-    bool call(int args, int results, const std::string& what);
+    // file and method are for the message if it fails.
+    bool call(int args, int results, std::string_view file, const char* method = nullptr);
+    int depth_ = 0;  // Of calls in calls.
     void callMethod(Entity e, const char* method, int extraArgs);
 
     World& world_;
+    std::unique_ptr<ScriptMemory> memory_;
     lua_State* lua_ = nullptr;
     struct Class {
         int ref = -2;

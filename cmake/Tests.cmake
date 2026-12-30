@@ -3,7 +3,7 @@ target_link_libraries(orange_tests PRIVATE orange_engine)
 target_compile_definitions(orange_tests PRIVATE ORANGE_PROJECTS="${PROJECT_SOURCE_DIR}/projects" ORANGE_TEST_DATA="${PROJECT_SOURCE_DIR}/tests/data")
 # Imports go to the build folder, not to the cache of whoever runs the tests.
 set(ORANGE_TEST_CACHE ORANGE_CACHE=${PROJECT_BINARY_DIR}/test-cache)
-foreach(name scene prefabs serialization physics characters mesh_colliders animation animation_graph terrain scatter decals water sequence ragdoll limbs crowd body_tree body_changes zones stages particles together lobby strangers heap tape lua_order island_game navigation joints audio acoustics scripts script_kit assets textures import import_hash jobs render_graph audit determinism frame_rate)
+foreach(name scene prefabs serialization physics characters mesh_colliders animation animation_graph terrain scatter decals water sequence ragdoll limbs crowd body_tree body_changes zones stages particles together lobby strangers heap tape lua_order island_game navigation joints audio acoustics scripts script_budget script_kit assets textures import import_hash jobs render_graph audit determinism frame_rate)
     add_test(NAME ${name} COMMAND orange_tests ${name})
     set_tests_properties(${name} PROPERTIES ENVIRONMENT "${ORANGE_TEST_CACHE}")
 endforeach()

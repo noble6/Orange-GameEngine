@@ -20,7 +20,7 @@ namespace fs = std::filesystem;
 namespace orange {
 namespace {
 
-constexpr int kInstructionBudget = 20000000;
+constexpr int kStepBudget = 5000000;  // Passes of loops and calls.
 constexpr const char* kEntityMeta = "orange.entity";
 constexpr const char* kComponentMeta = "orange.component";
 
@@ -1511,9 +1511,12 @@ void budgetHook(lua_State* L, lua_Debug*) {
     luaL_error(L, "script ran for too long (endless loop?)");
 }
 
+// Without a function to call, Lua only keeps the number. The interpreter counts it down, see cmake/Engine.cmake.
+void setBudget(lua_State* L, int steps) { lua_sethook(L, nullptr, 0, steps); }
+
 int armThread(lua_State* L) {
     lua_State* co = lua_tothread(L, 1);
-    if (co != nullptr && co != L) lua_sethook(co, budgetHook, LUA_MASKCOUNT, kInstructionBudget);
+    if (co != nullptr && co != L) setBudget(co, kStepBudget);
     return 0;
 }
 
@@ -1589,17 +1592,24 @@ void setFunctions(lua_State* L, const char* table, std::initializer_list<std::pa
 }
 
 }  // namespace
+}  // namespace orange
 
-bool ScriptEngine::call(int args, int results, const std::string& what) {
+// From now on the hook runs with every instruction, so catching the error does not help either.
+void scriptBudgetOver(lua_State* L) { lua_sethook(L, orange::budgetHook, LUA_MASKCOUNT, 1); }
+
+namespace orange {
+
+bool ScriptEngine::call(int args, int results, std::string_view file, const char* method) {
     const int base = lua_gettop(lua_) - args;
     lua_pushcfunction(lua_, traceback);
     lua_insert(lua_, base);
-    lua_sethook(lua_, budgetHook, LUA_MASKCOUNT, kInstructionBudget);
+    // A script that makes another one run shares its budget with it.
+    if (depth_++ == 0) setBudget(lua_, kStepBudget);
     const int status = lua_pcall(lua_, args, results, base);
-    lua_sethook(lua_, nullptr, 0, 0);
+    if (--depth_ == 0) setBudget(lua_, 0);
     if (status != LUA_OK) {
         ++errors_;
-        ORANGE_ERROR("%s: %s", what.c_str(), lua_tostring(lua_, -1));
+        ORANGE_ERROR("%.*s%s%s: %s", static_cast<int>(file.size()), file.data(), method != nullptr ? ":" : "", method != nullptr ? method : "", lua_tostring(lua_, -1));
         lua_pop(lua_, 1);
         lua_remove(lua_, base);
         return false;
@@ -1611,7 +1621,8 @@ bool ScriptEngine::call(int args, int results, const std::string& what) {
 void ScriptEngine::start(unsigned seed) {
     stop();
     errors_ = 0;
-    lua_ = luaL_newstate();
+    memory_ = std::make_unique<ScriptMemory>();
+    lua_ = lua_newstate(ScriptMemory::allocate, memory_.get());
     lua_State* L = lua_;
     *static_cast<ScriptEngine**>(lua_getextraspace(L)) = this;
     openSafeLibraries(L);
@@ -1723,6 +1734,7 @@ void ScriptEngine::stop() {
     current_ = kNoEntity;
     lua_close(lua_);
     lua_ = nullptr;
+    memory_.reset();
     classes_.clear();
 }
 
@@ -1801,7 +1813,6 @@ void ScriptEngine::callMethod(Entity e, const char* method, int extraArgs) {
         lua_pop(lua_, extraArgs);
         return;
     }
-    const std::string file = s->file;
     lua_rawgeti(lua_, LUA_REGISTRYINDEX, s->instanceRef);
     lua_getfield(lua_, -1, method);
     if (!lua_isfunction(lua_, -1)) {
@@ -1810,8 +1821,12 @@ void ScriptEngine::callMethod(Entity e, const char* method, int extraArgs) {
     }
     lua_insert(lua_, -2 - extraArgs);
     lua_insert(lua_, -1 - extraArgs);
+    // A copy, as the script may remove itself. Without memory from the heap, as this happens very often.
+    std::array<char, 200> file;
+    const std::size_t length = std::min(s->file.size(), file.size());
+    std::memcpy(file.data(), s->file.data(), length);
     const Entity outer = std::exchange(current_, e);
-    const bool fine = call(1 + extraArgs, 0, file + ":" + method);
+    const bool fine = call(1 + extraArgs, 0, std::string_view(file.data(), length), method);
     current_ = outer;
     if (!fine) {
         // Stop calling a broken script instead of repeating the error every tick.
@@ -1944,7 +1959,7 @@ Json ScriptEngine::pack(Entity e) {
     }
     lua_insert(lua_, -2);
     const Entity outer = std::exchange(current_, e);
-    if (call(1, 1, file + ":pack")) {
+    if (call(1, 1, file, "pack")) {
         if (const char* problem = readValue(lua_, lua_gettop(lua_), 0, out)) report(file + ":pack: " + problem);
         lua_pop(lua_, 1);
     }
@@ -2032,7 +2047,7 @@ Json ScriptEngine::readProperties(const fs::path& file) {
     lua_setfield(L, -2, "__call");
     lua_setmetatable(L, -2);
     lua_setglobal(L, "require");
-    lua_sethook(L, budgetHook, LUA_MASKCOUNT, 1000000);
+    setBudget(L, 250000);
     if (luaL_loadbufferx(L, text.data(), text.size(), "=script", "t") == LUA_OK && lua_pcall(L, 0, 1, 0) == LUA_OK && lua_istable(L, -1)) {
         lua_getfield(L, -1, "properties");
         if (lua_istable(L, -1)) {

@@ -16,6 +16,21 @@ list(REMOVE_ITEM ORANGE_LUA_SOURCES ${lua_SOURCE_DIR}/lua.c ${lua_SOURCE_DIR}/lu
 set_source_files_properties(${lua_SOURCE_DIR}/lstate.c PROPERTIES COMPILE_OPTIONS "-Dluai_makeseed(L)=1330795077u")
 # As C++, so that script errors are exceptions and run destructors on the way out.
 set_source_files_properties(${ORANGE_LUA_SOURCES} PROPERTIES LANGUAGE CXX)
+# Endless loops in scripts are stopped after a number of steps, the same number on every machine. The hook that Lua has
+# for this makes it stop after every single instruction to count. Here it only counts where a loop or a call passes, and
+# switches that hook on when the budget is used up, see scriptBudgetOver in ScriptEngine.cpp.
+file(READ ${lua_SOURCE_DIR}/lvm.c ORANGE_LVM)
+string(REPLACE "#define updatetrap(ci)  (trap = ci->u.l.trap)" "extern void scriptBudgetOver (lua_State *L);
+#define countstep(L)  ((void)(l_unlikely(--(L)->hookcount == 0) && (scriptBudgetOver(L), 0)))
+#define updatetrap(ci)  (countstep(L), trap = ci->u.l.trap)" ORANGE_LVM_COUNTING "${ORANGE_LVM}")
+string(REPLACE " startfunc:\n  trap = L->hookmask;" " startfunc:\n  countstep(L);\n  trap = L->hookmask;" ORANGE_LVM_PATCHED "${ORANGE_LVM_COUNTING}")
+if(ORANGE_LVM_COUNTING STREQUAL ORANGE_LVM OR ORANGE_LVM_PATCHED STREQUAL ORANGE_LVM_COUNTING)
+    message(FATAL_ERROR "lvm.c is not the one from Lua 5.4.7")
+endif()
+file(CONFIGURE OUTPUT ${CMAKE_BINARY_DIR}/lua/lvm.c CONTENT "${ORANGE_LVM_PATCHED}" @ONLY)
+list(REMOVE_ITEM ORANGE_LUA_SOURCES ${lua_SOURCE_DIR}/lvm.c)
+list(APPEND ORANGE_LUA_SOURCES ${CMAKE_BINARY_DIR}/lua/lvm.c)
+set_source_files_properties(${CMAKE_BINARY_DIR}/lua/lvm.c PROPERTIES LANGUAGE CXX)
 file(GLOB ORANGE_MESHOPT_SOURCES ${meshoptimizer_SOURCE_DIR}/src/*.cpp)
 
 add_library(orange_thirdparty STATIC
@@ -71,7 +86,7 @@ add_library(orange_engine STATIC
     engine/audio/Reverb.cpp
     engine/audio/Vorbis.cpp
     engine/fx/ParticleSystem.cpp
-    engine/script/ScriptEngine.cpp
+    engine/script/ScriptEngine.cpp engine/script/ScriptMemory.cpp
     engine/graphics/RenderGraph.cpp
     engine/render/VulkanContext.cpp
     engine/render/SceneRenderer.cpp
