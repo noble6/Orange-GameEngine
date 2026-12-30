@@ -7,6 +7,7 @@
 #include "engine/anim/Ragdoll.h"
 #include "engine/assets/AssetLibrary.h"
 #include "engine/core/CpuProfiler.h"
+#include "engine/core/Jobs.h"
 #include "engine/physics/PhysicsWorld.h"
 
 namespace orange {
@@ -119,15 +120,22 @@ void LimbSystem::update(Scene& scene, AssetLibrary& assets, const PhysicsWorld& 
     std::erase_if(states_, [&](const auto& item) { return !scene.valid(item.first) || scene.get<Limbs>(item.first) == nullptr; });
     if (pool.size() == 0) return;
     ORANGE_PROFILE("limbs");
-    std::vector<Mat4> nodes;
-    for (std::size_t i = 0; i < pool.size(); ++i) {
+    // Everything that is shared is looked up before. After that each character only writes its own state.
+    animation.prepareGraphs(scene, assets);
+    std::vector<std::pair<State*, bool>> states;
+    for (const Entity e : pool.entities()) {
+        const auto [it, fresh] = states_.try_emplace(e);
+        states.emplace_back(&it->second, fresh || it->second.bones.rig == nullptr);
+    }
+    Jobs::inPieces(pool.size(), 4, [&](std::size_t i) {
+        thread_local std::vector<Mat4> nodes;
         const Entity e = pool.entities()[i];
         const Limbs& l = pool.data()[i];
         const Animator* animator = scene.get<Animator>(e);
         const Rig* rig = animator != nullptr ? assets.rig(animator->rig) : nullptr;
-        if (rig == nullptr || !scene.activeInHierarchy(e)) continue;
-        const auto [it, fresh] = states_.try_emplace(e);
-        State& s = it->second;
+        if (rig == nullptr || !scene.activeInHierarchy(e)) return;
+        State& s = *states[i].first;
+        const bool fresh = states[i].second;
         findBones(*rig, l, s.bones);
         for (Value* v : {&s.offset[0], &s.offset[1], &s.planted[0], &s.planted[1], &s.hips, &s.grounded, &s.looking}) v->before = v->now;
         for (Direction* d : {&s.normal[0], &s.normal[1], &s.look}) d->before = d->now;
@@ -205,7 +213,7 @@ void LimbSystem::update(Scene& scene, AssetLibrary& assets, const PhysicsWorld& 
             if (g->second.to <= 0 && w.now <= 0 && w.before <= 0) g = s.goals.erase(g);
             else ++g;
         }
-    }
+    });
 }
 
 void LimbSystem::apply(Scene& scene, const Rig& rig, Entity e, float lag, bool shown, std::vector<Mat4>& nodes) const {

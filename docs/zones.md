@@ -21,7 +21,7 @@ end
 * Each direct child of the zone is one portion and comes in one piece. Keep things that are connected by joints below one child.
 * `Scene.find` does not find what is packed. Keep the player, the camera and the rules of the game outside of zones.
 * Whatever walks out of its zone still goes with it.
-* Navigation knows the ground in all zones, packed or not.
+* Navigation knows the ground in all zones, packed or not. `Nav.rebuild` looks at what is there, so only use it near the camera.
 * A zone in a zone does nothing by itself.
 
 It depends only on the game and never on how fast a disk is, so [recordings](replay.md) replay the same.

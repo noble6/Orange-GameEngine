@@ -811,9 +811,10 @@ bool AssetLibrary::loadGraphFile(const std::string& name, GraphFile& file) {
 
 const AnimGraph* AssetLibrary::animGraph(const std::string& name) {
     if (name.empty()) return nullptr;
-    const auto [it, fresh] = graphs_.try_emplace(name);
-    if (fresh) loadGraphFile(name, it->second);
-    return it->second.graph.get();
+    if (const auto it = graphs_.find(name); it != graphs_.end()) return it->second.graph.get();
+    GraphFile& file = graphs_[name];
+    loadGraphFile(name, file);
+    return file.graph.get();
 }
 
 AnimGraph* AssetLibrary::setAnimGraph(const std::string& name, AnimGraph graph) {

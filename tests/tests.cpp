@@ -1615,6 +1615,61 @@ void testBodyTree() {
     CHECK(hits > 250);
 }
 
+// Few characters are posed on one thread, many on all of them. Nobody may look different because of that.
+void testCrowd() {
+    std::vector<PaletteMatrix> palettes[2];
+    const auto bones = [](int people, std::vector<PaletteMatrix>& palette) {
+        World w;
+        w.assets.setRoot(fs::path(ORANGE_PROJECTS) / "templates" / "third_person");
+        Scene& s = w.scene;
+        const Entity floor = s.create("Floor");
+        s.add<Collider>(floor).size = Vec3{400, 1, 400};
+        s.transform(floor).position = Vec3{0, -0.5f, 0};
+        s.transform(floor).rotation = axisAngle(Vec3{1, 0, 0}, radians(4.0f));
+        s.markDirty(floor);
+        std::vector<Entity> heroes;
+        std::vector<Entity> bodies;
+        for (int i = 0; i < people; ++i) {
+            const Entity hero = s.create("Hero");
+            s.add<CharacterController>(hero);
+            s.transform(hero).position = Vec3{static_cast<float>(i % 12) * 3, 3, static_cast<float>(i / 12) * 3};
+            s.markDirty(hero);
+            const Entity body = s.create("Body", hero);
+            s.add<Animator>(body).rig = "models/character.glb";
+            s.get<Animator>(body)->clip = i % 2 == 0 ? "Idle" : "Walk";
+            s.add<Limbs>(body);
+            heroes.push_back(hero);
+            bodies.push_back(body);
+        }
+        w.startPlay();
+        std::vector<Mat4> all;
+        std::vector<Mat4> nodes;
+        for (int t = 0; t < 90; ++t) {
+            for (const Entity hero : heroes) {
+                Vec3& v = s.get<CharacterController>(hero)->velocity;
+                v = Vec3{0.5f, v.y - 9.81f * World::kTick, 0};
+                w.physics.moveCharacter(s, hero, World::kTick);
+            }
+            w.tick();
+            for (std::size_t i = 0; i < 6; ++i) {
+                w.animation.poseOf(s, w.assets, bodies[i], 0, nodes);
+                all.insert(all.end(), nodes.begin(), nodes.end());
+            }
+        }
+        // What the graphics card gets, of the same six.
+        w.animation.buildPalettes(s, w.assets, Vec3{}, 0.3f);
+        palette = w.animation.palettes();
+        CHECK(!palette.empty() && palette.size() % static_cast<std::size_t>(people) == 0);
+        palette.resize(palette.size() / static_cast<std::size_t>(people) * 6);
+        return all;
+    };
+    const std::vector<Mat4> few = bones(6, palettes[0]);
+    const std::vector<Mat4> many = bones(96, palettes[1]);
+    CHECK(palettes[0].size() == palettes[1].size() && std::memcmp(palettes[0].data(), palettes[1].data(), palettes[0].size() * sizeof(PaletteMatrix)) == 0);
+    CHECK(few.size() > 6 * 90 && few.size() == many.size());
+    CHECK(few.size() == many.size() && std::memcmp(few.data(), many.data(), few.size() * sizeof(Mat4)) == 0);
+}
+
 void testLimbs() {
     // One foot on a step, the other beside it, then a slope.
     World w;
@@ -2344,7 +2399,7 @@ void testNavigation() {
     }
 }
 
-const std::pair<const char*, void (*)()> kTests[] = {{"scene", testScene}, {"prefabs", testPrefabs}, {"serialization", testSerialization}, {"physics", testPhysics}, {"characters", testCharacters}, {"mesh_colliders", testMeshColliders}, {"animation", testAnimation}, {"animation_graph", testAnimationGraph}, {"terrain", testTerrain}, {"scatter", testScatter}, {"decals", testDecals}, {"water", testWater}, {"sequence", testSequence}, {"ragdoll", testRagdoll}, {"limbs", testLimbs}, {"body_tree", testBodyTree}, {"body_changes", testBodyChanges}, {"zones", testZones}, {"tape", testTape}, {"lua_order", testLuaOrder}, {"island_game", testIslandGame}, {"navigation", testNavigation}, {"joints", testJoints}, {"audio", testAudio}, {"acoustics", testAcoustics}, {"scripts", testScripts}, {"script_kit", testScriptKit}, {"assets", testAssets}, {"textures", testTextures}, {"import", testImport}, {"import_hash", testHash}, {"jobs", testJobs},
+const std::pair<const char*, void (*)()> kTests[] = {{"scene", testScene}, {"prefabs", testPrefabs}, {"serialization", testSerialization}, {"physics", testPhysics}, {"characters", testCharacters}, {"mesh_colliders", testMeshColliders}, {"animation", testAnimation}, {"animation_graph", testAnimationGraph}, {"terrain", testTerrain}, {"scatter", testScatter}, {"decals", testDecals}, {"water", testWater}, {"sequence", testSequence}, {"ragdoll", testRagdoll}, {"limbs", testLimbs}, {"crowd", testCrowd}, {"body_tree", testBodyTree}, {"body_changes", testBodyChanges}, {"zones", testZones}, {"tape", testTape}, {"lua_order", testLuaOrder}, {"island_game", testIslandGame}, {"navigation", testNavigation}, {"joints", testJoints}, {"audio", testAudio}, {"acoustics", testAcoustics}, {"scripts", testScripts}, {"script_kit", testScriptKit}, {"assets", testAssets}, {"textures", testTextures}, {"import", testImport}, {"import_hash", testHash}, {"jobs", testJobs},
                                                      {"render_graph", testRenderGraph}, {"audit", testAudit}, {"determinism", testDeterminism}, {"frame_rate", testFrameRate}};
 
 }  // namespace

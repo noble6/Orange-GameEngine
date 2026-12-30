@@ -67,6 +67,8 @@ public:
     void advance(Scene& scene, AssetLibrary& assets, float dt);
 
     // Called while rendering. lag is how far the picture is behind the last tick, in seconds.
+    // Looks up all graphs now, so that poses can then be made on several threads.
+    void prepareGraphs(Scene& scene, AssetLibrary& assets);
     void buildPalettes(Scene& scene, AssetLibrary& assets, const Vec3& eye, float lag);
     // 1 based offset of the joint matrices for a mesh under an Animator, or 0 for a rigid mesh.
     std::uint32_t paletteFor(Scene& scene, Entity mesh) const;
@@ -118,7 +120,6 @@ private:
     };
     std::vector<PaletteMatrix> palettes_;
     std::unordered_map<Entity, Slot> slots_;
-    std::vector<Mat4> scratch_;
     std::uint64_t frame_ = 0;
     std::uint64_t layout_ = 1;
     int posesBuilt_ = 0;

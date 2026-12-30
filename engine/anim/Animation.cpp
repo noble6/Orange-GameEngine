@@ -10,6 +10,7 @@
 
 #include "engine/assets/AssetLibrary.h"
 #include "engine/core/CpuProfiler.h"
+#include "engine/core/Jobs.h"
 #include "engine/core/Log.h"
 
 namespace orange {
@@ -442,6 +443,14 @@ void AnimationSystem::advance(Scene& scene, AssetLibrary& assets, float dt) {
     }
 }
 
+void AnimationSystem::prepareGraphs(Scene& scene, AssetLibrary& assets) {
+    for (const Animator& a : scene.pool<Animator>().data()) {
+        const Rig* rig = assets.rig(a.rig);
+        const AnimGraph* graph = assets.animGraph(a.graph);
+        if (rig != nullptr && graph != nullptr) bind(*graph, *rig);
+    }
+}
+
 void AnimationSystem::buildPalettes(Scene& scene, AssetLibrary& assets, const Vec3& eye, float lag) {
     Pool<Animator>& pool = scene.pool<Animator>();
     posesBuilt_ = 0;
@@ -476,6 +485,13 @@ void AnimationSystem::buildPalettes(Scene& scene, AssetLibrary& assets, const Ve
         palettes_.assign(offset, PaletteMatrix{{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0}});
         ++layout_;
     }
+    prepareGraphs(scene, assets);
+    struct Due {
+        Entity e;
+        const Rig* rig;
+        std::uint32_t offset, count;
+    };
+    std::vector<Due> due;
     for (std::size_t i = 0; i < pool.size(); ++i) {
         const Animator& a = pool.data()[i];
         const Entity e = pool.entities()[i];
@@ -490,16 +506,21 @@ void AnimationSystem::buildPalettes(Scene& scene, AssetLibrary& assets, const Ve
         if (!scene.activeInHierarchy(e)) continue;
         slot.stamp = frame_;
         ++posesBuilt_;
-        pose(scene, assets, e, *rig, lag, true, scratch_);
-        for (std::uint32_t j = 0; j < slot.count; ++j) {
-            const Rig::Joint& joint = rig->joints[j];
-            const Mat4 p = scratch_[static_cast<std::size_t>(joint.node)] * joint.inverseBind;
-            float* rows = palettes_[slot.offset + j].rows;
+        due.push_back({e, rig, slot.offset, slot.count});
+    }
+    Jobs::inPieces(due.size(), 4, [&](std::size_t n) {
+        thread_local std::vector<Mat4> nodes;
+        const Due& d = due[n];
+        pose(scene, assets, d.e, *d.rig, lag, true, nodes);
+        for (std::uint32_t j = 0; j < d.count; ++j) {
+            const Rig::Joint& joint = d.rig->joints[j];
+            const Mat4 p = nodes[static_cast<std::size_t>(joint.node)] * joint.inverseBind;
+            float* rows = palettes_[d.offset + j].rows;
             for (int r = 0; r < 3; ++r) {
                 for (int c = 0; c < 4; ++c) rows[r * 4 + c] = p.m[c][r];
             }
         }
-    }
+    });
 }
 
 std::uint32_t AnimationSystem::paletteFor(Scene& scene, Entity mesh) const {
