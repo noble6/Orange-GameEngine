@@ -309,6 +309,9 @@ bool World::activeCamera(CameraView& view) {
     decomposeTransform(scene.transform(pool.entities()[static_cast<std::size_t>(best)]).display, view.position, view.rotation, scale);
     view.fov = c.fov;
     view.nearPlane = c.nearPlane;
+    view.focus = c.focus;
+    view.focusBlur = c.focusBlur;
+    view.motionBlur = c.motionBlur;
     return true;
 }
 

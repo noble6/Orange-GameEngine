@@ -5,6 +5,7 @@ layout(location = 0) out vec4 outColor;
 layout(set = 1, binding = 0) uniform sampler2D hdr;
 layout(set = 1, binding = 1) uniform sampler2D bloomMap;
 layout(set = 1, binding = 2) uniform sampler2D selection;
+layout(set = 0, binding = 22, std430) readonly buffer Exposure { float adapted; } eye;
 
 // AgX style display transform: bright saturated light fades to white the way film does, instead of
 // clipping one channel at a time and shifting hue. The result is already display encoded.
@@ -30,7 +31,7 @@ vec3 grade(vec2 uv) {
     vec3 c = textureLod(hdr, uv, 0).rgb;
     if (pc.data.z > 0) c /= max(1 - max(c.r, max(c.g, c.b)), 1e-3);  // Undo what temporal.comp stores.
     if (g.post.y > 0) c = mix(c, textureLod(bloomMap, uv, 0).rgb, g.post.y);
-    return displayTransform(c * g.post.x * 1.25, g.post.w);
+    return displayTransform(c * (pc.data.w > 0 ? eye.adapted : 1.0) * g.post.x * 1.25, g.post.w);
 }
 
 float luma(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }

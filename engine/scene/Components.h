@@ -91,12 +91,18 @@ struct Camera {
     float fov = 60.0f;
     float nearPlane = 0.1f;
     bool primary = true;
+    float focus = 0.0f;
+    float focusBlur = 1.0f;
+    float motionBlur = 0.0f;
 
     template <class V>
     void reflect(V& v) {
         v.field("fov", fov, range(10.0f, 130.0f, 0.2f));
         v.field("nearPlane", nearPlane, range(0.01f, 10.0f, 0.01f));
         v.field("primary", primary);
+        v.field("focus", focus, range(0.0f, 1000.0f, 0.05f, "Distance that is sharp, in meters. 0 keeps everything sharp"));
+        v.field("focusBlur", focusBlur, range(0.0f, 4.0f, 0.01f, "Blur far out of focus, in percent of the picture height"));
+        v.field("motionBlur", motionBlur, range(0.0f, 1.0f, 0.005f, "Part of a frame that the shutter stays open. 0.5 looks like film"));
     }
 };
 
@@ -509,6 +515,8 @@ struct Environment {
     float windSpeed = 0.35f;
     float windDirection = 30.0f;
     float exposure = 1.0f;
+    float eyeAdaptation = 0.0f;
+    float eyeSpeed = 1.0f;
     float bloom = 0.06f;
     float aoStrength = 1.0f;
     float aoRadius = 0.6f;
@@ -533,6 +541,8 @@ struct Environment {
         v.field("windDirection", windDirection, range(-360.0f, 360.0f, 1.0f));
         v.field("fogHeight", fogHeight, range(0.0f, 2.0f, 0.002f, "Falloff with height"));
         v.field("exposure", exposure, range(0.01f, 20.0f, 0.01f));
+        v.field("eyeAdaptation", eyeAdaptation, range(0.0f, 1.0f, 0.01f, "How far the exposure follows the light in view. Needs bloom"));
+        v.field("eyeSpeed", eyeSpeed, range(0.05f, 20.0f, 0.02f));
         v.field("bloom", bloom, range(0.0f, 1.0f, 0.002f));
         v.field("aoStrength", aoStrength, range(0.0f, 4.0f, 0.01f));
         v.field("aoRadius", aoRadius, range(0.05f, 5.0f, 0.01f));

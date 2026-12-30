@@ -45,3 +45,5 @@ grass.frag             mesh.frag         -DGRASS
 grass_lamps.frag       mesh.frag         -DGRASS -DLOCAL_SHADOWS
 air.comp               air.comp
 air_sum.comp           air.comp          -DSUM
+exposure.comp          exposure.comp
+lens.comp              lens.comp

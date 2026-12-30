@@ -24,6 +24,9 @@ struct CameraView {
     Quat rotation{};
     float fov = 60.0f;
     float nearPlane = 0.1f;
+    float focus = 0.0f;
+    float focusBlur = 0.0f;
+    float motionBlur = 0.0f;
 };
 
 // A scene plus everything needed to run it. The simulation advances in fixed 60 Hz ticks; drawing

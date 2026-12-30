@@ -1,0 +1,23 @@
+#version 460
+#include "common.glsl"
+// The eye gets used to the light. Reads the smallest step of the bloom, which already is a blurred picture.
+layout(local_size_x = 1) in;
+layout(set = 0, binding = 22, std430) buffer Exposure { float adapted; } eye;
+layout(set = 1, binding = 0) uniform sampler2D small;
+
+void main() {
+    int level = textureQueryLevels(small) - 1;
+    ivec2 size = textureSize(small, level);
+    float sum = 0, total = 0;
+    for (int y = 0; y < size.y; ++y)
+        for (int x = 0; x < size.x; ++x) {
+            vec2 q = (vec2(x, y) + 0.5) / vec2(size) - 0.5;
+            float w = exp(-4 * dot(q, q));  // The middle counts more.
+            sum += w * log2(max(dot(texelFetch(small, ivec2(x, y), level).rgb, vec3(0.2126, 0.7152, 0.0722)), 1e-4));
+            total += w;
+        }
+    // Only part of the way: a night should still look darker than a day.
+    float wanted = exp2(clamp((log2(0.22) - sum / total) * pc.data.x, -5.0, 5.0));
+    float speed = wanted < eye.adapted ? 2.5 : 1.0;  // Bright light is quicker to get used to.
+    eye.adapted = pc.data.y <= 0 ? wanted : exp2(mix(log2(eye.adapted), log2(wanted), 1 - exp(-pc.data.y * pc.data.z * speed)));
+}

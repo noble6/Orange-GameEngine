@@ -1,0 +1,105 @@
+#version 460
+#include "common.glsl"
+// What a camera does to a picture: things out of focus and things in motion blur. Half as many pixels per side hold
+// color with distance, and motion. One set of samples there does both kinds of blur, spread over a disc and along
+// the way that a pixel moved. The last step puts the result over the sharp picture where it is needed.
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(set = 1, binding = 0) uniform sampler2D picture;     // Sharp, or in step 2 the half size one with distance.
+layout(set = 1, binding = 1) uniform sampler2D depthMap;
+layout(set = 1, binding = 2) uniform sampler2D halfMotion;
+layout(set = 1, binding = 3) uniform sampler2D motionMap;   // Of moving things. In step 3 the blurred picture.
+layout(set = 1, binding = 4, rgba16f) uniform writeonly image2D dst;
+
+const int TAPS = 32;
+
+vec3 expand(vec3 c) { return pc.data.x > 0 ? c / max(1 - max(c.r, max(c.g, c.b)), 1e-3) : c; }
+vec3 squeeze(vec3 c) { return pc.data.x > 0 ? c / (1 + max(c.r, max(c.g, c.b))) : c; }
+
+ivec2 pixelAt(vec2 uv) { return clamp(ivec2(uv * g.viewport.xy), ivec2(0), ivec2(g.viewport.xy) - 1); }
+float distanceAt(vec2 uv) { return min(g.lod.z / max(texelFetch(depthMap, pixelAt(uv), 0).r, 1e-6), 60000.0); }
+
+// Radius of the disc in output pixels.
+float blurOf(float z) { return pc.data.y > 0 ? min(abs(1 - pc.data.y / z), 1.0) * pc.data.z * g.target.y : 0; }
+
+// In output pixels, over the time the shutter is open.
+vec2 motionAt(vec2 uv) {
+    ivec2 p = pixelAt(uv);
+    vec2 motion = pc.data2.x > 0 ? texelFetch(motionMap, p, 0).rg : vec2(100);
+    if (motion.x > 8) {
+        vec2 f = (vec2(p) + 0.5) * g.viewport.zw;
+        vec4 before = g.previousViewProj * (g.invViewProj * vec4(f.x * 2 - 1, 1 - f.y * 2, max(texelFetch(depthMap, p, 0).r, 1e-6), 1));
+        motion = (f - g.jitter.xy) - (before.xy / before.w * vec2(0.5, -0.5) + 0.5);
+    }
+    motion *= pc.data.w * g.target.xy;
+    float l = length(motion), most = g.target.y * 0.035;
+    return l > most ? motion * (most / l) : motion;
+}
+
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy), size = imageSize(dst);
+    if (any(greaterThanEqual(p, size))) return;
+    vec2 uv = (vec2(p) + 0.5) / vec2(size);
+
+    if (pc.mode == 0) {
+        imageStore(dst, p, vec4(squeeze(expand(textureLod(picture, uv, 0).rgb)), distanceAt(uv)));
+        return;
+    }
+    if (pc.mode == 1) {
+        imageStore(dst, p, vec4(motionAt(uv), 0, 0));
+        return;
+    }
+    if (pc.mode == 3) {
+        vec3 sharp = textureLod(picture, uv, 0).rgb;
+        vec4 soft = textureLod(motionMap, uv, 0);
+        float amount = max(soft.a, blurOf(distanceAt(uv)));
+        imageStore(dst, p, vec4(mix(sharp, soft.rgb, smoothstep(0.6, 2.2, amount)), 1));
+        return;
+    }
+
+    vec4 middle = textureLod(picture, uv, 0);
+    bool moving = pc.data.w > 0;
+    float z = middle.a, own = blurOf(z);
+    vec2 motion = moving ? textureLod(halfMotion, uv, 0).rg : vec2(0);
+    // Blur from in front spreads over sharp things, so ask around as well.
+    float widest = own, fastest = length(motion);
+    vec2 strongest = motion;
+    float reach = max(pc.data.y > 0 ? pc.data.z * g.target.y : 0, moving ? g.target.y * 0.02 : 0);
+    for (int i = 0; i < 8; ++i) {
+        float a = float(i) * 0.7853982 + 0.3;
+        vec2 at = uv + vec2(cos(a), sin(a)) * reach * (i % 2 == 0 ? 0.9 : 0.45) * g.target.zw;
+        float there = textureLod(picture, at, 0).a;
+        if (there < z) widest = max(widest, blurOf(there));
+        vec2 m = moving ? textureLod(halfMotion, at, 0).rg : vec2(0);
+        if (length(m) > fastest) {
+            fastest = length(m);
+            strongest = m;
+        }
+    }
+    if (widest < 0.6 && fastest < 0.8) {
+        imageStore(dst, p, vec4(middle.rgb, 0));
+        return;
+    }
+    float dither = fract(52.9829189 * fract(dot(vec2(p), vec2(0.06711056, 0.00583715))));
+    float turn = dither * 6.2831853, own2 = length(motion) * 0.5;
+    vec3 sum = expand(middle.rgb);
+    float total = 1, spread = 0;
+    for (int i = 0; i < TAPS; ++i) {
+        float k = (float(i) + 0.5) / float(TAPS);
+        float a = float(i) * 2.3999632 + turn, r = sqrt(k) * widest;
+        vec2 slide = strongest * (fract(k * 7.0 + dither) - 0.5);
+        vec2 at = uv + (vec2(cos(a), sin(a)) * r + slide) * g.target.zw;
+        vec4 s = textureLod(picture, at, 0);
+        float blur = blurOf(s.a);
+        if (s.a > z * 1.02) blur = min(blur, own * 2);  // What lies behind does not smear over a sharp edge.
+        float w = smoothstep(r - 1, r + 1, max(blur, 1));
+        if (moving) {
+            // A sample counts if it moves this far itself, or this pixel does and it is not in front.
+            float far = length(slide);
+            if (far > 0.75) w *= max(smoothstep(far - 1, far + 1, length(textureLod(halfMotion, at, 0).rg) * 0.5), s.a >= z * 0.98 ? smoothstep(far - 1, far + 1, own2) : 0.0);
+        }
+        sum += mix(sum / total, expand(s.rgb), w);
+        total += 1;
+        spread += w;
+    }
+    imageStore(dst, p, vec4(squeeze(sum / total), max(max(own, own2 * 2), max(widest, fastest) * clamp(spread / float(TAPS) * 2, 0, 1))));
+}

@@ -317,6 +317,8 @@ void Editor::drawRenderSettings() {
     ImGui::Checkbox("Fog", &r.fog);
     ImGui::Checkbox("Light in fog", &r.airLight);
     ImGui::SetItemTooltip("Shafts of sunlight and glow around lamps, wherever the scene has fog");
+    ImGui::Checkbox("Depth of field, motion blur", &r.lens);
+    ImGui::SetItemTooltip("Only where the camera asks for them");
     ImGui::Checkbox("Grass", &r.grass);
     if (r.grass) {
         ImGui::SetNextItemWidth(150);

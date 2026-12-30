@@ -629,6 +629,46 @@ int Editor::selfTest() {
         check(shaded > open + 0.01, "shadows show in fog");
     }
 
+    // The camera of a game: focus blurs, a still camera has no motion blur, and eyes get used to the dark.
+    {
+        const Environment was = s.environment;
+        const Entity eye = s.create("Eye");
+        s.transform(eye).position = Vec3{0, 6, 12};
+        s.transform(eye).rotation = fromEuler(Vec3{-25, 0, 0});
+        s.add<Camera>(eye).motionBlur = 1;
+        s.markDirty(eye);
+        const std::uint64_t eyeId = s.info(eye).uuid;
+        const auto lens = [&]() -> Camera& { return *s.get<Camera>(s.findUuid(eyeId)); };
+        const auto played = [&] {
+            play();
+            frames(60);
+            const Picture p = shoot();
+            stop();
+            frames(2);
+            return p;
+        };
+        const Picture still = played();
+        app_.renderer.settings.lens = false;
+        const double blurred = still.difference(played(), 6);
+        app_.renderer.settings.lens = true;
+        lens().focus = 1.5f;
+        lens().focusBlur = 2;
+        const double focus = still.difference(played(), 6);
+        lens().focus = 0;
+        s.environment.skyIntensity = 0.03f;
+        s.pool<Light>().data()[0].intensity = 0.05f;
+        const Picture dark = played();
+        s.environment.eyeAdaptation = 1;
+        const Picture used = played();
+        std::printf("lens: %.3f%% changes in a still view, %.1f%% out of focus, brightness %.0f to %.0f\n", blurred * 100, focus * 100, dark.color(0.3, 0.2, 0.6, 0.5)[1], used.color(0.3, 0.2, 0.6, 0.5)[1]);
+        check(blurred < 0.001, "no motion blur without motion");
+        check(focus > 0.05, "out of focus things blur");
+        check(used.color(0.3, 0.2, 0.6, 0.5)[1] > dark.color(0.3, 0.2, 0.6, 0.5)[1] * 1.5, "eyes adapt to the dark");
+        s.environment = was;
+        s.pool<Light>().data()[0].intensity = 3;
+        s.destroy(s.findUuid(eyeId));
+    }
+
     // Grass grows where a layer that has some is painted, and nowhere else.
     {
         const Json blocks = s.save();
