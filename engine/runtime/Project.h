@@ -11,10 +11,12 @@ struct Project {
     std::string startScene;
     std::string about;
     nlohmann::json render;  // RenderSettings, null for the defaults.
+    nlohmann::json input;   // Actions and their controls, see Input::actions.
     std::filesystem::path root;
 
     bool load(const std::filesystem::path& directory);
     bool save() const;
+    std::string fileName() const;  // The name with only letters, digits and underscores.
 };
 
 }  // namespace orange

@@ -265,6 +265,130 @@ void testScripts() {
     w.stopPlay();
 }
 
+void testScriptKit() {
+    const TempFolder folder("script_kit");
+    folder.write("game.lua", R"lua(
+local G = {}
+function G:start()
+  self.log = {}
+  self.volume, self.on = 0.5, false
+  self.task = Task.run(function()
+    self.log[#self.log + 1] = "a"
+    Task.wait(0.5)
+    self.log[#self.log + 1] = "b"
+    Task.tween(0.25, function(t) self.t = t end)
+    Task.wait_until(function() return self.go end)
+    self.log[#self.log + 1] = "c"
+  end)
+  Task.run(function() Task.wait(0.1) error("on purpose") end)
+  Task.run(function() Task.wait(0.1) while true do end end)
+end
+function G:update(dt) self.ticks = (self.ticks or 0) + 1 end
+function G:gui(dt)
+  self.drawn = (self.drawn or 0) + 1
+  if UI.button(100, 100, 200, 40, "Start") then self.started = (self.started or 0) + 1 end
+  self.on = UI.toggle(100, 150, 200, 40, "Music", self.on)
+  self.volume = UI.slider(100, 200, 200, 40, "Volume", self.volume)
+end
+return G
+)lua");
+    folder.write("short.lua", "local S = {}\nfunction S:start() Task.run(function() Task.wait(0.2) Scene.find('Main').name = 'Wrong' end) end\nreturn S\n");
+    const std::string file = (folder.path / "saves" / "game.json").string();
+    World w;
+    w.assets.setRoot(folder.path);
+    w.saves.open(file);
+    w.input.setActions({{"jump", {"Space", "pad a"}}, {"fire", {"mouse 1", "pad rt", "no such key"}}, {"empty", Json::array()}});
+    CHECK(w.input.actions["fire"].size() == 2 && w.input.uses("pad a") && !w.input.uses("pad b"));
+    const Entity main = w.scene.create("Main");
+    w.scene.add<Script>(main).file = "game.lua";
+    const Entity brief = w.scene.create("Brief");
+    w.scene.add<Script>(brief).file = "short.lua";
+    w.startPlay();
+    const auto ask = [&](const char* code) { return w.scripts.evaluate(code); };
+    const auto of = [&](const std::string& field) { return w.scripts.evaluate("Scene.find('Main'):script()." + field); };
+    w.tick();
+    CHECK(ask("#Scene.find('Main'):script().log") == "1");
+    w.requestDestroy(brief);
+    for (int i = 0; i < 28; ++i) w.tick();
+    CHECK(ask("#Scene.find('Main'):script().log") == "1");
+    CHECK(w.scripts.errors() == 2 && !w.scene.get<Script>(main)->failed);  // The task stops, the script goes on.
+    for (int i = 0; i < 4; ++i) w.tick();
+    CHECK(ask("#Scene.find('Main'):script().log") == "2");
+    for (int i = 0; i < 20; ++i) w.tick();
+    CHECK(of("t") == "1.0" && ask("Task.running(Scene.find('Main'):script().task)") == "true");
+    ask("Scene.find('Main'):script().go = true");
+    w.tick();
+    CHECK(ask("#Scene.find('Main'):script().log") == "3" && ask("Task.running(Scene.find('Main'):script().task)") == "false");
+
+    // Pausing stops the game but not its menu.
+    const std::string ticks = of("ticks");
+    const std::string drawn = of("drawn");
+    ask("Game.pause(true)");
+    for (int i = 0; i < 10; ++i) w.tick();
+    CHECK(of("ticks") == ticks && of("drawn") != drawn && !w.ui.empty());
+    // The mouse clicks what is under it. Arrow keys and the gamepad move a focus.
+    const auto press = [&](const std::function<void(bool)>& set) {
+        set(true);
+        w.tick();
+        set(false);
+        w.tick();
+    };
+    w.input.cursor = {150, 120};
+    w.tick();
+    press([&](bool down) { w.input.setButton(1, down); });
+    CHECK(of("started") == "1");
+    w.input.cursor = {250, 220};
+    press([&](bool down) { w.input.setButton(1, down); });
+    CHECK(of("volume") == "0.75" && of("started") == "1" && ask("UI.hovered()") == "true");
+    w.input.cursor = {600, 600};
+    press([&](bool down) { w.input.setPad(11, down); });
+    press([&](bool down) { w.input.setPad(0, down); });
+    CHECK(of("on") == "true" && ask("Input.pad_used()") == "true" && ask("UI.hovered()") == "false");
+    press([&](bool down) { w.input.setKey(Input::scancode("Up"), down); });
+    press([&](bool down) { w.input.setKey(Input::scancode("Return"), down); });
+    CHECK(of("started") == "2");
+    ask("Game.pause(false)");
+    w.tick();
+    CHECK(of("ticks") != ticks);
+
+    // Actions.
+    CHECK(ask("Input.action('jump')") == "false");
+    w.input.setPad(0, true);
+    CHECK(ask("Input.action('jump')") == "true" && ask("Input.action_pressed('jump')") == "true" && ask("Input.last_pressed()") == "pad a");
+    w.tick();
+    CHECK(ask("Input.action('jump')") == "true" && ask("Input.action_pressed('jump')") == "false");
+    w.input.setPadAxis(5, 0.4f);
+    CHECK(ask("Input.action('fire')") == "false" && ask("select(2, Input.action('fire')) > 0.35") == "true");
+    w.input.setPadAxis(5, 0.9f);
+    CHECK(ask("Input.action_pressed('fire')") == "true");
+    CHECK(ask("#Input.bind('jump', {'J', 'nothing'})") == "1");
+    w.input.setKey(Input::scancode("J"), true);
+    CHECK(ask("Input.action('jump')") == "true");
+
+    // What is saved comes back, also from the file. A broken file does no harm.
+    ask("Save.set('level', 3)");
+    ask("Save.set('place', vec3(1, 2.5, 3))");
+    ask("Save.set('items', {{name = 'key', count = 2}, {name = 'rope'}})");
+    ask("Save.set('gone', 1)");
+    ask("Save.set('gone', nil)");
+    CHECK(ask("Save.get('level') + 1") == "4" && ask("Save.get('nothing', 'x')") == "x" && ask("Save.get('gone')") == "ok");
+    const int errors = w.scripts.errors();
+    ask("Save.set('bad', {1, a = 2})");
+    ask("Save.set('bad', print)");
+    ask("local t = {} t.t = t Save.set('bad', t)");
+    CHECK(w.scripts.errors() == errors + 3);
+    w.stopPlay();
+    World again;
+    again.saves.open(file);
+    again.startPlay();
+    CHECK(again.scripts.evaluate("Save.get('place').y == 2.5 and Save.get('items')[1].count == 2 and math.type(Save.get('level')) == 'integer'") == "true");
+    CHECK(again.scripts.evaluate("Save.get('place') + vec3(1, 0, 0)") == "(2.000, 2.500, 3.000)");
+    again.stopPlay();
+    std::ofstream(file) << "{ broken";
+    again.saves.open(file);
+    CHECK(again.saves.values.empty() && std::filesystem::exists(file + ".broken"));
+}
+
 void testAssets() {
     const TempFolder folder("assets");
     folder.write("quad.obj", "v 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nvt 0 0\nvn 0 0 1\nf 1/1/1 2/1/1 3/1/1 4/1/1\n");
@@ -998,7 +1122,7 @@ void testNavigation() {
     }
 }
 
-const std::pair<const char*, void (*)()> kTests[] = {{"scene", testScene}, {"prefabs", testPrefabs}, {"serialization", testSerialization}, {"physics", testPhysics}, {"characters", testCharacters}, {"mesh_colliders", testMeshColliders}, {"animation", testAnimation}, {"animation_graph", testAnimationGraph}, {"terrain", testTerrain}, {"navigation", testNavigation}, {"joints", testJoints}, {"scripts", testScripts}, {"assets", testAssets}, {"textures", testTextures},
+const std::pair<const char*, void (*)()> kTests[] = {{"scene", testScene}, {"prefabs", testPrefabs}, {"serialization", testSerialization}, {"physics", testPhysics}, {"characters", testCharacters}, {"mesh_colliders", testMeshColliders}, {"animation", testAnimation}, {"animation_graph", testAnimationGraph}, {"terrain", testTerrain}, {"navigation", testNavigation}, {"joints", testJoints}, {"scripts", testScripts}, {"script_kit", testScriptKit}, {"assets", testAssets}, {"textures", testTextures},
                                                      {"render_graph", testRenderGraph}, {"audit", testAudit}, {"determinism", testDeterminism}, {"frame_rate", testFrameRate}};
 
 }  // namespace

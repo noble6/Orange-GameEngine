@@ -357,6 +357,82 @@ void Editor::drawRenderSettings() {
     ImGui::End();
 }
 
+// The actions of the project and what triggers them.
+void Editor::drawInput() {
+    if (!beginPanel("Input")) {
+        listening_.clear();
+        return;
+    }
+    Input& input = playing() ? inputSetup_ : world_.input;
+    if (playing()) ImGui::TextDisabled("Changes count from the next start on.");
+    bool changed = false;
+    std::string remove;
+    std::string from;
+    std::string to;
+    for (auto& [name, controls] : input.actions) {
+        ImGui::PushID(name.c_str());
+        std::string edited = name;
+        ImGui::SetNextItemWidth(130);
+        ImGui::InputText("##name", &edited);
+        if (ImGui::IsItemDeactivatedAfterEdit() && !edited.empty() && edited != name && input.actions.count(edited) == 0) {
+            from = name;
+            to = edited;
+        }
+        for (std::size_t i = 0; i < controls.size(); ++i) {
+            ImGui::SameLine();
+            if (ImGui::GetContentRegionAvail().x < ImGui::CalcTextSize(controls[i].c_str()).x + 60) {
+                ImGui::NewLine();
+                ImGui::SetCursorPosX(ImGui::GetCursorPosX() + 138);
+            }
+            ImGui::PushID(static_cast<int>(i));
+            if (ImGui::Button((controls[i] + "  " ICON_FA_XMARK).c_str())) {
+                controls.erase(controls.begin() + static_cast<std::ptrdiff_t>(i));
+                changed = true;
+            }
+            ImGui::SetItemTooltip("Remove");
+            ImGui::PopID();
+        }
+        ImGui::SameLine();
+        const bool waiting = listening_ == name;
+        if (ImGui::Button(waiting ? "Press something" : ICON_FA_PLUS)) listening_ = waiting ? "" : name;
+        if (!waiting) ImGui::SetItemTooltip("Add a key, mouse button or gamepad control");
+        ImGui::SameLine();
+        if (ImGui::Button(ICON_FA_TRASH)) remove = name;
+        ImGui::SetItemTooltip("Remove this action");
+        ImGui::PopID();
+    }
+    if (!remove.empty()) {
+        input.actions.erase(remove);
+        changed = true;
+    }
+    if (!to.empty()) {
+        input.actions[to] = std::move(input.actions[from]);
+        input.actions.erase(from);
+        changed = true;
+    }
+    if (ImGui::Button(ICON_FA_PLUS "  New action")) {
+        std::string name = "action";
+        for (int i = 2; input.actions.count(name) != 0; ++i) name = "action" + std::to_string(i);
+        input.actions[name];
+        changed = true;
+    }
+    if (input.actions.empty()) {
+        ImGui::SameLine();
+        if (ImGui::Button("Usual set for a character")) {
+            input.setActions({{"jump", {"Space", "pad a"}}, {"sprint", {"Left Shift", "pad l3"}}, {"fire", {"mouse 1", "pad rt"}}, {"aim", {"mouse 3", "pad lt"}}, {"use", {"E", "pad x"}}, {"menu", {"Escape", "pad start"}}});
+            changed = true;
+        }
+        ImGui::TextWrapped("%s", "Give the things a player can do a name, and scripts ask for Input.action(\"jump\") instead of a key.");
+    }
+    if (changed) saveInput(input);
+    ImGui::End();
+}
+
+void Editor::saveInput(const Input& input) {
+    project_.input = input.saveActions();
+    if (!project_.save()) ORANGE_ERROR("Cannot write project.json");
+}
+
 // Recompiles shaders when their sources change. The old pipelines stay in use if anything fails.
 void Editor::pollShaders() {
     const fs::path source = ORANGE_SHADER_SOURCE;

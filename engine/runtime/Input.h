@@ -1,7 +1,10 @@
 #pragma once
 
 #include <array>
+#include <map>
+#include <nlohmann/json.hpp>
 #include <string>
+#include <vector>
 
 #include "engine/core/Math.h"
 
@@ -27,8 +30,26 @@ public:
     static int scancode(const std::string& name);
 
     // Used by tests and scripted runs.
+    // Names for controls, such as "jump": ["Space", "pad a"]. A control is a key name, "mouse 1" to "mouse 5",
+    // "wheel up", "wheel down", or "pad" and a, b, x, y, back, start, l3, r3, lb, rb, lt, rt, up, down, left, right.
+    std::map<std::string, std::vector<std::string>> actions;
+    void setActions(const nlohmann::json& j);
+    nlohmann::json saveActions() const;
+    float strength(const std::string& control) const;  // 0 to 1.
+    bool controlPressed(const std::string& control) const;
+    float action(const std::string& name) const;
+    bool actionPressed(const std::string& name) const;
+    bool uses(const std::string& control) const;  // Whether any action is bound to it.
+    static bool known(const std::string& control);
+    // The control that went down since the last tick, for screens that change bindings. Empty if none did.
+    const std::string& lastPressed() const { return last_; }
+    Vec2 cursor{-1, -1};  // In UI units. Set by whoever shows the picture.
+    bool padUsed() const { return padUsed_; }  // The last thing touched was a gamepad.
+
     void setKey(int scancode, bool down);
     void setButton(int button, bool down);
+    void setPad(int button, bool down);
+    void setPadAxis(int axis, float value);
     void addMouse(float dx, float dy) { mouseDelta_.x += dx; mouseDelta_.y += dy; }
 
     bool wantMouseLock = false;
@@ -40,6 +61,10 @@ private:
     std::array<bool, 6> buttons_{};
     std::array<bool, 6> buttonsPressed_{};
     std::array<float, 6> pad_{};
+    std::array<bool, 16> padDown_{};
+    std::array<bool, 18> padPressed_{};  // The triggers are 16 and 17.
+    std::string last_;
+    bool padUsed_ = false;
     Vec2 mouseDelta_{};
     float wheel_ = 0.0f;
 };

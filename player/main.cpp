@@ -280,6 +280,12 @@ int main(int argc, char** argv) {
         return 1;
     }
     app.renderer.settings.load(project.render);
+    app.world.input.setActions(project.input);
+    if (!o.offscreen && o.stress == 0) {  // Automated runs neither read nor change what the player saved.
+        char* home = SDL_GetPrefPath("Orange", "Games");
+        if (home != nullptr) app.world.saves.open(std::string(home) + project.fileName() + ".json");
+        SDL_free(home);
+    }
     app.renderer.settings.loadEnvironment();
     app.renderer.settings.shadowCaching = o.cacheShadows;
     if (!o.reflections) app.renderer.settings.reflections = false;
@@ -301,7 +307,8 @@ int main(int argc, char** argv) {
     std::vector<double> total;
     const auto onEvent = [&](const SDL_Event& e) {
         if (e.type == SDL_KEYDOWN && e.key.keysym.scancode == SDL_SCANCODE_ESCAPE) {
-            if (app.mouseLocked()) captured = false;
+            if (app.world.input.uses("Escape")) app.world.input.handleEvent(e);  // The game has its own menu.
+            else if (app.mouseLocked()) captured = false;
             else app.closeRequested = true;
         }
         if (e.type == SDL_KEYDOWN && e.key.keysym.scancode == SDL_SCANCODE_F3 && e.key.repeat == 0) o.stats = !o.stats;
@@ -310,7 +317,7 @@ int main(int argc, char** argv) {
             SDL_SetWindowFullscreen(app.window, full ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP);
         }
         if (e.type == SDL_MOUSEBUTTONDOWN) captured = true;
-        app.world.input.handleEvent(e);
+        if (e.type != SDL_KEYDOWN || e.key.keysym.scancode != SDL_SCANCODE_ESCAPE) app.world.input.handleEvent(e);
     };
     bool running = true;
     while (running) {
@@ -331,7 +338,7 @@ int main(int argc, char** argv) {
                 view.camera.position = view.camera.position + Vec3{2 * std::sin(t * 0.5f), 0, -6 * t};
             }
             view.lines = &app.world.debugLines;
-            App::drawHud(ImGui::GetBackgroundDrawList(), app.world.ui, ImVec2(0, 0), size);
+            app.drawHud(ImGui::GetBackgroundDrawList(), app.world.ui, ImVec2(0, 0), size);
             if (o.stats) {
                 const RenderStats& s = app.renderer.stats();
                 char text[512];

@@ -1,3 +1,4 @@
+#include <SDL2/SDL.h>
 #include <cstdio>
 #include <fstream>
 
@@ -248,6 +249,33 @@ int Editor::selfTest() {
         showPanel("Inspector");
         frames(2);
         select(s.roots().back());
+    }
+
+    // Input actions: added by pressing, kept in the project file, undone when the game changes its own.
+    {
+        const Json controls = project_.input;
+        showPanel("Input");
+        world_.input.setActions({{"jump", {"Space"}}});
+        listening_ = "jump";
+        SDL_Event press{};
+        press.type = SDL_CONTROLLERBUTTONDOWN;
+        press.cbutton.button = SDL_CONTROLLER_BUTTON_A;
+        event(press);
+        frames(3);
+        Project read;
+        check(listening_.empty() && read.load(root) && read.input["jump"] == Json({"Space", "pad a"}), "an input action takes a pressed control");
+        play();
+        frames(2);
+        world_.scripts.evaluate("Input.bind('jump', {'J'})");
+        check(!world_.input.uses("Space"), "the game changes a control");
+        stop();
+        check(world_.input.uses("Space") && !world_.input.uses("J"), "stopping brings the controls back");
+        world_.input.setActions(controls);
+        project_.input = controls;
+        project_.save();
+        panels_["Input"] = false;
+        showPanel("Inspector");
+        frames(2);
     }
 
     // Navigation: the preview follows changes, and the game finds the same ground.

@@ -28,6 +28,7 @@ public:
     bool running() const { return lua_ != nullptr; }
 
     void update(float dt);
+    void gui(float dt);
     void dispatch(const std::vector<CollisionEvent>& events);
     void dispatch(const std::vector<std::pair<Entity, std::string>>& animationEvents);
     void arrived(const std::vector<Entity>& agents);
@@ -37,6 +38,8 @@ public:
     std::string evaluate(const std::string& code);
     void reloadChanged();
     int errors() const { return errors_; }
+    void report(const std::string& message);
+    Entity current() const { return current_; }  // Whose script runs right now.
 
     // Reads the "properties" table of a script without running a game, for the inspector.
     static Json readProperties(const std::filesystem::path& file);
@@ -57,6 +60,7 @@ private:
     };
     std::unordered_map<std::string, Class> classes_;
     int errors_ = 0;
+    Entity current_ = kNoEntity;
 };
 
 }  // namespace orange

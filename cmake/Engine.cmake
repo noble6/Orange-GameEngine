@@ -59,6 +59,7 @@ add_library(orange_engine STATIC
     engine/runtime/Input.cpp
     engine/runtime/World.cpp
     engine/runtime/Project.cpp
+    engine/runtime/SaveData.cpp
     engine/runtime/SceneAudit.cpp
     engine/runtime/App.cpp)
 target_include_directories(orange_engine PUBLIC ${PROJECT_SOURCE_DIR})

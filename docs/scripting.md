@@ -29,6 +29,8 @@ return Door
 | --- | --- |
 | `start()` | Once, before the first update |
 | `update(dt)` | Every tick, `dt` is 1/60 |
+| `gui(dt)` | Every tick after `update`, and also while the game is paused. For menus |
+| `on_arrive(complete)` | A Nav agent came to its goal, see [navigation](navigation.md) |
 | `on_collision(other)` | Two solid bodies start touching |
 | `on_animation(name)` | An event in an [animation graph](animation.md) is passed |
 | `on_trigger_enter(other)`, `on_trigger_exit(other)` | A body enters or leaves a trigger collider |
@@ -60,16 +62,65 @@ Properties: `name`, `active`, `position`, `rotation` (degrees), `scale`, `veloci
 | Table | Functions |
 | --- | --- |
 | `Scene` | `find(name)`, `create(name)`, `instantiate(prefab, position, rotation)`, `load(scene)`, `with(component)` |
-| `Input` | `key(name)`, `pressed(name)`, `button(n)`, `button_pressed(n)`, `mouse()`, `wheel()`, `axis(name)`, `lock_mouse(on)` |
+| `Input` | `key(name)`, `pressed(name)`, `button(n)`, `button_pressed(n)`, `mouse()`, `wheel()`, `axis(name)`, `lock_mouse(on)`, `cursor()`, and actions, see below |
 | `Physics` | `raycast(origin, direction, distance, ignore)` returns `{entity, point, normal, distance}` or nil, `overlap_sphere(center, radius)` |
 | `Nav` | Paths and places to stand, see [navigation](navigation.md) |
 | `Terrain` | `ground(x, z)` returns height, normal and layer (1 to 4), or nil |
-| `Audio` | `play(file, {volume, pitch, position, range})` |
-| `UI` | `text(x, y, text, size, color, align)`, `rect(x, y, w, h, color, rounding)`, `size()` |
+| `Task` | Functions that wait, see below |
+| `Save` | `get(name, default)`, `set(name, value)`, `clear()` |
+| `Audio` | `play(file, {volume, pitch, position, range})`, `volume(value)` |
+| `UI` | `text(x, y, text, size, color, align)`, `rect(x, y, w, h, color, rounding)`, `image(x, y, w, h, file, color, rounding)`, `size()`, and menus, see below |
 | `Debug` | `line(from, to, color)` |
 | `Time` | `scale(value)`, `now()` |
-| `Game` | `quit()` |
+| `Game` | `quit()`, `pause(on)` |
 
 `vec3(x, y, z)` supports arithmetic, `:length()` and `:normalized()`. `math.clamp`, `math.lerp` and `math.angle_lerp` are added to the standard library.
 
 Axes: `horizontal` and `vertical` combine WASD, the arrow keys and the left stick. `look_x` and `look_y` read the right stick.
+
+## Actions
+
+Window, Input gives names to the things a player can do and says which keys, mouse buttons and gamepad controls trigger them.
+
+```lua
+if Input.action_pressed("jump") then ... end      -- in the tick it went down
+local held, strength = Input.action("fire")       -- strength is 0 to 1 for the triggers of a gamepad
+Input.bind("jump", {"J", "pad b"})                -- for a screen that changes controls
+Input.last_pressed()                              -- the control that just went down, or nil
+Input.pad_used()                                  -- true while the player holds a gamepad, for hints on screen
+```
+
+A project that binds Escape gets that key. Otherwise Escape releases the mouse and then closes the game.
+
+## Waiting
+
+```lua
+Task.run(function()
+  door:open()
+  Task.wait(2)                                    -- seconds of game time
+  Task.tween(0.5, function(t) lamp.scale = vec3(t) end, "back")
+  Task.wait_until(function() return self.key_found end)
+  door:close()
+end)
+```
+
+Curves for `tween`: linear, smooth, in, out, back, bounce. A task ends with the entity whose script started it. `Task.cancel(task)` ends it early.
+
+## Menus
+
+```lua
+function Menu:gui()
+  if Input.action_pressed("menu") then Game.pause(not Game.pause()) end
+  if not Game.pause() then return end
+  Input.lock_mouse(false)
+  if UI.button(540, 300, 200, 44, "Continue") then Game.pause(false) end
+  self.music = UI.toggle(540, 352, 200, 44, "Music", self.music)
+  Audio.volume((UI.slider(540, 404, 200, 44, "Volume", Audio.volume())))
+end
+```
+
+The screen is always 720 units high. Mouse, arrow keys with Enter, and gamepad all work without further code. `UI.style` holds the colors, `UI.hovered()` tells whether the mouse is over a control.
+
+## Saved progress
+
+`Save.set` keeps numbers, texts, booleans, vectors and tables of them between runs, one file per project in the user's data folder. `Save.get` returns a copy. The editor uses its own file, Game, Forget saved progress clears it.

@@ -49,6 +49,19 @@ void Editor::event(const SDL_Event& e) {
         SDL_free(e.drop.file);
         return;
     }
+    if (!listening_.empty()) {  // The Input panel waits for a control.
+        Input heard;
+        heard.handleEvent(e);
+        std::string control = heard.lastPressed();
+        if (e.type == SDL_MOUSEWHEEL) control = e.wheel.y > 0 ? "wheel up" : "wheel down";
+        if (control.empty()) return;
+        Input& input = playing() ? inputSetup_ : world_.input;
+        std::vector<std::string>& controls = input.actions[listening_];
+        if (std::find(controls.begin(), controls.end(), control) == controls.end()) controls.push_back(control);
+        listening_.clear();
+        saveInput(input);
+        return;
+    }
     if (flying_) {
         if (e.type == SDL_MOUSEMOTION) {
             flyDelta_.x += static_cast<float>(e.motion.xrel);
@@ -63,7 +76,9 @@ void Editor::event(const SDL_Event& e) {
     if (e.type == SDL_KEYDOWN) {
         const SDL_Scancode key = e.key.keysym.scancode;
         const bool ctrl = (e.key.keysym.mod & KMOD_CTRL) != 0;
-        if (key == SDL_SCANCODE_ESCAPE || key == SDL_SCANCODE_F8 || (ctrl && key == SDL_SCANCODE_P)) {
+        // A game with its own menu gets Escape, and Shift+Escape leaves it.
+        const bool leave = key == SDL_SCANCODE_ESCAPE && ((e.key.keysym.mod & KMOD_SHIFT) != 0 || !world_.input.uses("Escape"));
+        if (leave || key == SDL_SCANCODE_F8 || (ctrl && key == SDL_SCANCODE_P)) {
             gameFocused_ = false;
             world_.input.reset();
             if (key == SDL_SCANCODE_F8) runAction("Free camera while playing");
@@ -531,12 +546,12 @@ void Editor::drawViewport(float dt) {
 
     const bool gameView = playing() && !ejected_;
     if (gameView) {
-        App::drawHud(ImGui::GetWindowDrawList(), world_.ui, origin, size);
+        app_.drawHud(ImGui::GetWindowDrawList(), world_.ui, origin, size);
         flying_ = false;
         if (hovered && !gameFocused_ && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) gameFocused_ = true;
         hudTimer_ = gameFocused_ ? hudTimer_ + dt : 0;
         if (!gameFocused_ || hudTimer_ < 3) {
-            const char* text = gameFocused_ ? "Esc releases the mouse" : "Click to control the game";
+            const char* text = gameFocused_ ? (world_.input.uses("Escape") ? "Shift+Esc releases the mouse" : "Esc releases the mouse") : "Click to control the game";
             const ImVec2 ts = ImGui::CalcTextSize(text);
             const ImVec2 p(origin.x + (size.x - ts.x) * 0.5f, origin.y + size.y - 40);
             ImGui::GetWindowDrawList()->AddRectFilled(ImVec2(p.x - 12, p.y - 6), ImVec2(p.x + ts.x + 12, p.y + ts.y + 6), IM_COL32(16, 17, 20, 200), 14);

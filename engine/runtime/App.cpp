@@ -222,11 +222,20 @@ bool App::screenshot(const std::string& path) {
 
 void App::drawHud(ImDrawList* list, const std::vector<UiItem>& items, const ImVec2& origin, const ImVec2& size) {
     const float k = size.y / 720.0f;
+    if (size.y > 0) {
+        const ImVec2 mouse = ImGui::GetIO().MousePos;
+        world.input.cursor = Vec2{(mouse.x - origin.x) / k, (mouse.y - origin.y) / k};
+    }
     list->PushClipRect(origin, ImVec2(origin.x + size.x, origin.y + size.y), true);
     for (const UiItem& i : items) {
         ImVec2 p(origin.x + i.position.x * k, origin.y + i.position.y * k);
         if (i.type == UiItem::Rect) {
             list->AddRectFilled(p, ImVec2(p.x + i.size.x * k, p.y + i.size.y * k), i.color, i.rounding * k);
+            continue;
+        }
+        if (i.type == UiItem::Image) {
+            const std::uint64_t texture = assetTexture(world.assets.texture(i.text, true));
+            if (texture != 0) list->AddImageRounded(ImTextureRef(static_cast<ImTextureID>(texture)), p, ImVec2(p.x + i.size.x * k, p.y + i.size.y * k), ImVec2(0, 0), ImVec2(1, 1), i.color, i.rounding * k);
             continue;
         }
         ImFont* font = ImGui::GetFont();

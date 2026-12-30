@@ -24,6 +24,7 @@ A game engine and editor for Linux, written in C++20 and Vulkan, that treats per
 * **Prefabs:** instances follow their file and keep their own changes, with apply, revert and nesting
 * **Animation:** skinned glTF models, a graph editor with states, mixes, layers and events, cross fades, objects attached to bones, reduced update rate in the distance
 * **Terrain:** landscapes generated with erosion, sculpting and painting brushes, four blended materials, detail levels
+* **For whole games:** input actions with gamepads, menus, pausing, waiting tasks, saved progress, export to a folder
 * **Navigation:** walkable ground found from the colliders in milliseconds, paths, and agents that make way for each other
 * **Physics:** terrain, boxes, spheres, capsules and triangle meshes, joints with motors, limits, springs and breaking force, triggers, character controller, ray casts
 * **Scripting:** Lua 5.4 with properties in the Inspector

@@ -2,22 +2,131 @@
 
 #include <SDL2/SDL.h>
 
+#include <algorithm>
 #include <cctype>
+#include <cmath>
+
+#include "engine/core/Log.h"
 
 namespace orange {
 
 void Input::setKey(int s, bool down) {
     if (!valid(s)) return;
     const std::size_t i = static_cast<std::size_t>(s);
-    if (down && !down_[i]) pressed_[i] = true;
+    if (down && !down_[i]) {
+        pressed_[i] = true;
+        last_ = SDL_GetScancodeName(static_cast<SDL_Scancode>(s));
+        padUsed_ = false;
+    }
     down_[i] = down;
 }
 
 void Input::setButton(int b, bool down) {
     if (b < 1 || b > 5) return;
     const std::size_t i = static_cast<std::size_t>(b);
-    if (down && !buttons_[i]) buttonsPressed_[i] = true;
+    if (down && !buttons_[i]) {
+        buttonsPressed_[i] = true;
+        last_ = "mouse " + std::to_string(b);
+        padUsed_ = false;
+    }
     buttons_[i] = down;
+}
+
+namespace {
+constexpr const char* kPad[] = {"a", "b", "x", "y", "back", "guide", "start", "l3", "r3", "lb", "rb", "up", "down", "left", "right", "misc", "lt", "rt"};
+
+int padButton(const std::string& control) {
+    if (control.rfind("pad ", 0) != 0) return -1;
+    for (int i = 0; i < 18; ++i) {
+        if (control.compare(4, std::string::npos, kPad[i]) == 0) return i;
+    }
+    return -1;
+}
+
+int mouseButton(const std::string& control) {
+    return control.size() == 7 && control.rfind("mouse ", 0) == 0 && control[6] >= '1' && control[6] <= '5' ? control[6] - '0' : 0;
+}
+}  // namespace
+
+void Input::setPad(int b, bool down) {
+    if (b < 0 || b >= 16) return;
+    const std::size_t i = static_cast<std::size_t>(b);
+    if (down && !padDown_[i]) {
+        padPressed_[i] = true;
+        last_ = std::string("pad ") + kPad[b];
+        padUsed_ = true;
+    }
+    padDown_[i] = down;
+}
+
+void Input::setPadAxis(int axis, float v) {
+    if (axis < 0 || axis >= 6) return;
+    float& value = pad_[static_cast<std::size_t>(axis)];
+    if (axis >= 4 && v > 0.5f && value <= 0.5f) {
+        padPressed_[static_cast<std::size_t>(axis) + 12] = true;
+        last_ = std::string("pad ") + kPad[axis + 12];
+    }
+    value = std::fabs(v) < 0.18f ? 0.0f : v;
+    if (value != 0) padUsed_ = true;
+}
+
+bool Input::known(const std::string& c) {
+    return padButton(c) >= 0 || mouseButton(c) > 0 || c == "wheel up" || c == "wheel down" || scancode(c) != 0;
+}
+
+float Input::strength(const std::string& c) const {
+    if (const int b = padButton(c); b >= 0) return b >= 16 ? std::max(0.0f, pad_[static_cast<std::size_t>(b) - 12]) : static_cast<float>(padDown_[static_cast<std::size_t>(b)]);
+    if (const int b = mouseButton(c); b > 0) return static_cast<float>(button(b));
+    if (c == "wheel up") return static_cast<float>(wheel_ > 0);
+    if (c == "wheel down") return static_cast<float>(wheel_ < 0);
+    return static_cast<float>(key(scancode(c)));
+}
+
+bool Input::controlPressed(const std::string& c) const {
+    if (const int b = padButton(c); b >= 0) return padPressed_[static_cast<std::size_t>(b)];
+    if (const int b = mouseButton(c); b > 0) return buttonPressed(b);
+    if (c == "wheel up" || c == "wheel down") return strength(c) > 0;
+    return keyPressed(scancode(c));
+}
+
+float Input::action(const std::string& name) const {
+    const auto it = actions.find(name);
+    float most = 0;
+    if (it != actions.end()) {
+        for (const std::string& c : it->second) most = std::max(most, strength(c));
+    }
+    return most;
+}
+
+bool Input::actionPressed(const std::string& name) const {
+    const auto it = actions.find(name);
+    return it != actions.end() && std::any_of(it->second.begin(), it->second.end(), [&](const std::string& c) { return controlPressed(c); });
+}
+
+bool Input::uses(const std::string& control) const {
+    for (const auto& [name, controls] : actions) {
+        if (std::find(controls.begin(), controls.end(), control) != controls.end()) return true;
+    }
+    return false;
+}
+
+void Input::setActions(const nlohmann::json& j) {
+    actions.clear();
+    if (!j.is_object()) return;
+    for (const auto& [name, controls] : j.items()) {
+        std::vector<std::string>& list = actions[name];
+        if (!controls.is_array()) continue;
+        for (const auto& c : controls) {
+            if (c.is_string() && known(c.get<std::string>())) list.push_back(c.get<std::string>());
+            else ORANGE_WARN("Input action %s: there is no control %s", name.c_str(), c.dump().c_str());
+        }
+    }
+}
+
+nlohmann::json Input::saveActions() const {
+    nlohmann::json j = nlohmann::json::object();
+    for (const auto& [name, controls] : actions) j[name] = controls;
+    return j;
 }
 
 void Input::handleEvent(const SDL_Event& e) {
@@ -42,21 +151,22 @@ void Input::handleEvent(const SDL_Event& e) {
         case SDL_CONTROLLERDEVICEREMOVED:
             if (SDL_GameController* pad = SDL_GameControllerFromInstanceID(e.cdevice.which)) SDL_GameControllerClose(pad);
             pad_.fill(0.0f);
+            padDown_.fill(false);
             break;
         case SDL_CONTROLLERAXISMOTION:
-            if (e.caxis.axis < 6) {
-                const float v = static_cast<float>(e.caxis.value) / 32767.0f;
-                pad_[e.caxis.axis] = std::fabs(v) < 0.18f ? 0.0f : v;
-            }
+            setPadAxis(e.caxis.axis, static_cast<float>(e.caxis.value) / 32767.0f);
             break;
         case SDL_CONTROLLERBUTTONDOWN:
         case SDL_CONTROLLERBUTTONUP: {
-            // Pad buttons map onto the keys sample scripts already use.
+            // Pad buttons map onto common keys in projects without actions.
             const bool down = e.type == SDL_CONTROLLERBUTTONDOWN;
-            if (e.cbutton.button == SDL_CONTROLLER_BUTTON_A) setKey(SDL_SCANCODE_SPACE, down);
-            if (e.cbutton.button == SDL_CONTROLLER_BUTTON_X) setKey(SDL_SCANCODE_R, down);
-            if (e.cbutton.button == SDL_CONTROLLER_BUTTON_RIGHTSHOULDER) setButton(1, down);
-            if (e.cbutton.button == SDL_CONTROLLER_BUTTON_LEFTSHOULDER) setButton(3, down);
+            if (actions.empty()) {
+                if (e.cbutton.button == SDL_CONTROLLER_BUTTON_A) setKey(SDL_SCANCODE_SPACE, down);
+                if (e.cbutton.button == SDL_CONTROLLER_BUTTON_X) setKey(SDL_SCANCODE_R, down);
+                if (e.cbutton.button == SDL_CONTROLLER_BUTTON_RIGHTSHOULDER) setButton(1, down);
+                if (e.cbutton.button == SDL_CONTROLLER_BUTTON_LEFTSHOULDER) setButton(3, down);
+            }
+            setPad(e.cbutton.button, down);
             break;
         }
         case SDL_WINDOWEVENT:
@@ -70,6 +180,8 @@ void Input::handleEvent(const SDL_Event& e) {
 void Input::endTick() {
     pressed_.fill(false);
     buttonsPressed_.fill(false);
+    padPressed_.fill(false);
+    last_.clear();
     mouseDelta_ = Vec2{};
     wheel_ = 0.0f;
 }
@@ -78,6 +190,7 @@ void Input::reset() {
     down_.fill(false);
     buttons_.fill(false);
     pad_.fill(0.0f);
+    padDown_.fill(false);
     endTick();
 }
 

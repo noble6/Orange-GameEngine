@@ -53,14 +53,14 @@ struct LineList {
 
 // Immediate mode HUD items in a virtual space that is always 720 units high.
 struct UiItem {
-    enum Type { Text, Rect } type = Rect;
+    enum Type { Text, Rect, Image } type = Rect;
     Vec2 position{};
     Vec2 size{};
     std::uint32_t color = 0xFFFFFFFFu;
     float fontSize = 20.0f;
     float rounding = 0.0f;
     int align = 0;  // 0 left, 1 center, 2 right
-    std::string text;
+    std::string text;  // For an image its file.
 };
 
 }  // namespace orange

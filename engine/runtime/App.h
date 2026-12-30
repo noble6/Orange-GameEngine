@@ -48,7 +48,7 @@ public:
     std::uint64_t assetTexture(int id);
 
     static std::string executableDirectory();
-    static void drawHud(ImDrawList* list, const std::vector<UiItem>& items, const ImVec2& origin, const ImVec2& size);
+    void drawHud(ImDrawList* list, const std::vector<UiItem>& items, const ImVec2& origin, const ImVec2& size);
 
     VulkanContext context;
     SceneRenderer renderer;

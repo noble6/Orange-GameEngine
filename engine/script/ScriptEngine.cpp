@@ -3,6 +3,7 @@
 #include <cstring>
 #include <fstream>
 #include <sstream>
+#include <utility>
 
 // Lua is compiled as C++, so script errors unwind the stack and run destructors.
 #include <lauxlib.h>
@@ -52,6 +53,154 @@ function math.clamp(v, lo, hi) return math.max(lo, math.min(hi, v)) end
 function math.lerp(a, b, t) return a + (b - a) * t end
 function math.angle_lerp(a, b, t) return a + ((b - a + 180) % 360 - 180) * t end
 _vec3_meta = mt
+)LUA";
+
+// Runs after the engine's own tables exist. Written in Lua, as it only combines what they offer.
+const char* kKit = R"LUA(
+local arm, report, current, debug_trace = _arm, _report, _current, debug_trace
+_arm, _report, _current = nil, nil, nil
+
+-- A coroutine gets its own allowance of instructions each time it goes on.
+local resume = coroutine.resume
+function coroutine.resume(co, ...) arm(co) return resume(co, ...) end
+function coroutine.wrap(f)
+  local co = coroutine.create(f)
+  local function check(ok, ...) if ok then return ... end error((...), 0) end
+  return function(...) return check(coroutine.resume(co, ...)) end
+end
+
+-- Tasks: functions that can wait. They end with the entity whose script started them.
+local tasks, now = {}, 0
+Task = {}
+local function go(t, ...)
+  local ok, seconds = coroutine.resume(t.co, ...)
+  if not ok then
+    report(debug_trace(t.co, seconds))
+    t.done = true
+  elseif coroutine.status(t.co) == "dead" then
+    t.done = true
+  else
+    t.at = now + (tonumber(seconds) or 0) - 1e-6
+  end
+end
+function Task.run(fn, ...)
+  local t = {co = coroutine.create(fn), at = 0, owner = current()}
+  tasks[#tasks + 1] = t
+  go(t, ...)
+  return t
+end
+function Task.cancel(t) if t then t.done = true end end
+function Task.running(t) return t ~= nil and not t.done end
+function Task.wait(seconds)
+  if not coroutine.isyieldable() then error("Task.wait() works only inside Task.run()", 2) end
+  coroutine.yield(seconds or 0)
+end
+function Task.wait_until(fn) while not fn() do Task.wait() end end
+local ease = {
+  linear = function(t) return t end,
+  smooth = function(t) return t * t * (3 - 2 * t) end,
+  ["in"] = function(t) return t * t * t end,
+  out = function(t) return 1 - (1 - t) ^ 3 end,
+  back = function(t) local u = t - 1 return 1 + 2.7 * u * u * u + 1.7 * u * u end,
+  bounce = function(t)
+    if t < 1 / 2.75 then return 7.5625 * t * t end
+    if t < 2 / 2.75 then t = t - 1.5 / 2.75 return 7.5625 * t * t + 0.75 end
+    if t < 2.5 / 2.75 then t = t - 2.25 / 2.75 return 7.5625 * t * t + 0.9375 end
+    t = t - 2.625 / 2.75
+    return 7.5625 * t * t + 0.984375
+  end,
+}
+function Task.tween(seconds, fn, shape)
+  local curve = ease[shape or "smooth"] or error("there is no curve " .. tostring(shape), 2)
+  local ticks = math.max(1, math.floor(seconds * 60 + 0.5))
+  for i = 1, ticks do
+    Task.wait()
+    fn(curve(i / ticks))
+  end
+end
+function _tasks(dt)
+  now = now + dt
+  local count = #tasks
+  for i = 1, count do
+    local t = tasks[i]
+    if not t.done then
+      if t.owner and not t.owner.valid then t.done = true
+      elseif t.owner and not t.owner.active then t.at = t.at + dt
+      elseif now >= t.at then go(t) end
+    end
+  end
+  local kept = 0
+  for i = 1, #tasks do
+    local t = tasks[i]
+    tasks[i] = nil
+    if not t.done then kept = kept + 1 tasks[kept] = t end
+  end
+end
+
+-- Menus. Mouse, arrow keys and gamepad all move the same focus.
+local focus, items, last, drag, over_any, was_over = 1, 0, 0, nil, false, false
+local mx, my, moved = -1, -1, false
+UI.style = {back = {0.10, 0.11, 0.13, 0.86}, focus = {1.0, 0.48, 0.1, 1}, text = {1, 1, 1, 1}, focus_text = {0.08, 0.05, 0.02, 1}, size = 22, rounding = 8}
+function _gui()
+  if items ~= last then focus = 1 end
+  last, items = items, 0
+  was_over, over_any = over_any, false
+  local x, y = Input.cursor()
+  moved = x ~= mx or y ~= my
+  mx, my = x, y
+  if not Input.button(1) then drag = nil end
+  if last > 0 then
+    if Input.control_pressed("Down") or Input.control_pressed("pad down") then focus = focus % last + 1 end
+    if Input.control_pressed("Up") or Input.control_pressed("pad up") then focus = (focus - 2) % last + 1 end
+  end
+end
+local function item(x, y, w, h)
+  items = items + 1
+  local over = mx >= x and my >= y and mx < x + w and my < y + h
+  if over then
+    over_any = true
+    if moved or Input.button_pressed(1) then focus = items end
+  end
+  local pressed = over and Input.button_pressed(1)
+  local confirmed = focus == items and (Input.control_pressed("Return") or Input.control_pressed("pad a"))
+  return items, focus == items, pressed, confirmed
+end
+local function panel(x, y, w, h, focused, label, align)
+  local s = UI.style
+  UI.rect(x, y, w, h, focused and s.focus or s.back, s.rounding)
+  UI.text(align == "left" and x + 16 or x + w / 2, y + h / 2 - s.size * 0.6, label, s.size, focused and s.focus_text or s.text, align or "center")
+end
+function UI.button(x, y, w, h, label)
+  local _, focused, pressed, confirmed = item(x, y, w, h)
+  panel(x, y, w, h, focused, label)
+  return pressed or confirmed, focused
+end
+function UI.toggle(x, y, w, h, label, value)
+  local _, focused, pressed, confirmed = item(x, y, w, h)
+  if pressed or confirmed then value = not value end
+  panel(x, y, w, h, focused, label, "left")
+  UI.text(x + w - 16, y + h / 2 - UI.style.size * 0.6, value and "On" or "Off", UI.style.size, focused and UI.style.focus_text or UI.style.text, "right")
+  return value, pressed or confirmed
+end
+function UI.slider(x, y, w, h, label, value, lo, hi)
+  lo, hi = lo or 0, hi or 1
+  local id, focused, pressed = item(x, y, w, h)
+  local before = value
+  if pressed then drag = id end
+  if drag == id then value = lo + (hi - lo) * math.clamp((mx - x) / w, 0, 1) end
+  if focused then
+    local step = (hi - lo) / 20
+    if Input.control_pressed("Left") or Input.control_pressed("pad left") then value = value - step end
+    if Input.control_pressed("Right") or Input.control_pressed("pad right") then value = value + step end
+  end
+  value = math.clamp(value, lo, hi)
+  UI.rect(x, y, w, h, UI.style.back, UI.style.rounding)
+  local c = UI.style.focus
+  UI.rect(x, y, w * (value - lo) / (hi - lo), h, {c[1], c[2], c[3], focused and 0.9 or 0.45}, UI.style.rounding)
+  UI.text(x + 16, y + h / 2 - UI.style.size * 0.6, label, UI.style.size, UI.style.text, "left")
+  return value, value ~= before
+end
+function UI.hovered() return was_over or over_any end
 )LUA";
 
 ScriptEngine& engineOf(lua_State* L) {
@@ -750,6 +899,14 @@ int audioPlay(lua_State* L) {
     return 0;
 }
 
+// Loudness of everything, 0 to 1.
+int audioVolume(lua_State* L) {
+    AudioEngine& audio = worldOf(L).audio;
+    if (lua_isnumber(L, 1)) audio.masterVolume = std::clamp(static_cast<float>(lua_tonumber(L, 1)), 0.0f, 1.0f);
+    lua_pushnumber(L, static_cast<double>(audio.masterVolume));
+    return 1;
+}
+
 int uiText(lua_State* L) {
     UiItem item;
     item.type = UiItem::Text;
@@ -797,6 +954,187 @@ int timeNow(lua_State* L) {
     return 1;
 }
 
+// Stops everything but the gui() functions of scripts.
+int gamePause(lua_State* L) {
+    World& w = worldOf(L);
+    if (!lua_isnone(L, 1)) w.gamePaused = lua_toboolean(L, 1) != 0;
+    lua_pushboolean(L, w.gamePaused);
+    return 1;
+}
+
+// Returns what is wrong instead of raising an error, which would skip the destructors of the values so far.
+const char* readValue(lua_State* L, int index, int depth, Json& out) {
+    index = lua_absindex(L, index);
+    if (depth > 16 || lua_checkstack(L, 4) == 0) return "a table inside itself cannot be saved";
+    switch (lua_type(L, index)) {
+        case LUA_TNIL: return nullptr;
+        case LUA_TBOOLEAN: out = lua_toboolean(L, index) != 0; return nullptr;
+        case LUA_TSTRING: out = lua_tostring(L, index); return nullptr;
+        case LUA_TNUMBER:
+            if (lua_isinteger(L, index) != 0) out = static_cast<std::int64_t>(lua_tointeger(L, index));
+            else if (std::isfinite(lua_tonumber(L, index))) out = lua_tonumber(L, index);
+            return nullptr;
+        case LUA_TTABLE: break;
+        default: return "only numbers, texts, booleans, vectors and tables can be saved";
+    }
+    const lua_Unsigned length = lua_rawlen(L, index);
+    out = length > 0 ? Json::array() : Json::object();
+    for (lua_Unsigned i = 1; i <= length; ++i) {
+        lua_rawgeti(L, index, static_cast<lua_Integer>(i));
+        out.emplace_back();
+        const char* problem = readValue(L, -1, depth + 1, out.back());
+        lua_pop(L, 1);
+        if (problem != nullptr) return problem;
+    }
+    lua_pushnil(L);
+    while (lua_next(L, index) != 0) {
+        const char* problem = nullptr;
+        if (length == 0 && lua_type(L, -2) == LUA_TSTRING) problem = readValue(L, -1, depth + 1, out[lua_tostring(L, -2)]);
+        else if (length == 0 || lua_type(L, -2) != LUA_TNUMBER) problem = "only lists and tables with names can be saved, not a mix";
+        lua_pop(L, 1);
+        if (problem != nullptr) {
+            lua_pop(L, 1);
+            return problem;
+        }
+    }
+    return nullptr;
+}
+
+void pushValue(lua_State* L, const Json& j) {
+    luaL_checkstack(L, 4, "save");
+    if (j.is_number_integer()) {
+        lua_pushinteger(L, j.get<lua_Integer>());
+    } else if (j.is_array()) {
+        lua_createtable(L, static_cast<int>(j.size()), 0);
+        for (std::size_t i = 0; i < j.size(); ++i) {
+            pushValue(L, j[i]);
+            lua_rawseti(L, -2, static_cast<lua_Integer>(i + 1));
+        }
+    } else if (j.is_object()) {
+        const auto number = [&](const char* k) { return j.contains(k) && j[k].is_number(); };
+        if (j.size() == 3 && number("x") && number("y") && number("z")) {
+            pushVec3(L, Vec3{j["x"], j["y"], j["z"]});
+            return;
+        }
+        lua_createtable(L, 0, static_cast<int>(j.size()));
+        for (const auto& [key, value] : j.items()) {
+            pushValue(L, value);
+            lua_setfield(L, -2, key.c_str());
+        }
+    } else {
+        pushJson(L, j);
+    }
+}
+
+int saveGet(lua_State* L) {
+    const Json& all = worldOf(L).saves.values;
+    const auto it = all.find(luaL_checkstring(L, 1));
+    if (it != all.end()) pushValue(L, *it);
+    else if (lua_isnone(L, 2)) lua_pushnil(L);
+    else lua_pushvalue(L, 2);
+    return 1;
+}
+
+int saveSet(lua_State* L) {
+    const char* key = luaL_checkstring(L, 1);
+    const char* problem = nullptr;
+    {
+        SaveData& saves = worldOf(L).saves;
+        Json value;
+        problem = readValue(L, 2, 0, value);
+        if (problem == nullptr) {
+            if (value.is_null()) saves.values.erase(key);
+            else saves.values[key] = std::move(value);
+            saves.touch();
+        }
+    }
+    return problem != nullptr ? luaL_error(L, "%s", problem) : 0;
+}
+
+int saveClear(lua_State* L) {
+    worldOf(L).saves.values = Json::object();
+    worldOf(L).saves.touch();
+    return 0;
+}
+
+int inputAction(lua_State* L) {
+    const Input& input = worldOf(L).input;
+    const char* name = luaL_checkstring(L, 1);
+    if (input.actions.find(name) == input.actions.end()) return luaL_error(L, "there is no action '%s'. Actions are set up in Window, Input", name);
+    const float v = input.action(name);
+    lua_pushboolean(L, v > 0.5f);
+    lua_pushnumber(L, static_cast<double>(v));
+    return 2;
+}
+
+int inputActionPressed(lua_State* L) {
+    const Input& input = worldOf(L).input;
+    const char* name = luaL_checkstring(L, 1);
+    if (input.actions.find(name) == input.actions.end()) return luaL_error(L, "there is no action '%s'. Actions are set up in Window, Input", name);
+    lua_pushboolean(L, input.actionPressed(name));
+    return 1;
+}
+
+int inputControlPressed(lua_State* L) {
+    const char* name = luaL_checkstring(L, 1);
+    if (!Input::known(name)) return luaL_error(L, "there is no control '%s'", name);
+    lua_pushboolean(L, worldOf(L).input.controlPressed(name));
+    return 1;
+}
+
+// Without a list it returns the controls of an action. With one it replaces them until the game ends.
+int inputBind(lua_State* L) {
+    Input& input = worldOf(L).input;
+    std::vector<std::string>& list = input.actions[luaL_checkstring(L, 1)];
+    if (lua_istable(L, 2)) {
+        std::vector<std::string> next;
+        for (lua_Integer i = 1; i <= static_cast<lua_Integer>(lua_rawlen(L, 2)); ++i) {
+            lua_rawgeti(L, 2, i);
+            const char* c = lua_tostring(L, -1);
+            if (c != nullptr && Input::known(c)) next.emplace_back(c);
+            lua_pop(L, 1);
+        }
+        list = std::move(next);
+    }
+    lua_createtable(L, static_cast<int>(list.size()), 0);
+    for (std::size_t i = 0; i < list.size(); ++i) {
+        lua_pushstring(L, list[i].c_str());
+        lua_rawseti(L, -2, static_cast<lua_Integer>(i + 1));
+    }
+    return 1;
+}
+
+int inputLast(lua_State* L) {
+    const std::string& last = worldOf(L).input.lastPressed();
+    if (last.empty()) lua_pushnil(L);
+    else lua_pushstring(L, last.c_str());
+    return 1;
+}
+
+int inputPadUsed(lua_State* L) {
+    lua_pushboolean(L, worldOf(L).input.padUsed());
+    return 1;
+}
+
+int inputCursor(lua_State* L) {
+    const Input& input = worldOf(L).input;
+    lua_pushnumber(L, input.wantMouseLock ? -1.0 : static_cast<double>(input.cursor.x));
+    lua_pushnumber(L, input.wantMouseLock ? -1.0 : static_cast<double>(input.cursor.y));
+    return 2;
+}
+
+int uiImage(lua_State* L) {
+    UiItem item;
+    item.type = UiItem::Image;
+    item.position = Vec2{static_cast<float>(luaL_checknumber(L, 1)), static_cast<float>(luaL_checknumber(L, 2))};
+    item.size = Vec2{static_cast<float>(luaL_checknumber(L, 3)), static_cast<float>(luaL_checknumber(L, 4))};
+    item.text = luaL_checkstring(L, 5);
+    item.color = packColor(toColor(L, 6, Vec4{1, 1, 1, 1}));
+    item.rounding = static_cast<float>(luaL_optnumber(L, 7, 0));
+    worldOf(L).ui.push_back(std::move(item));
+    return 0;
+}
+
 int gameQuit(lua_State* L) {
     worldOf(L).quitRequested = true;
     return 0;
@@ -821,6 +1159,30 @@ int traceback(lua_State* L) {
 
 void budgetHook(lua_State* L, lua_Debug*) {
     luaL_error(L, "script ran for too long (endless loop?)");
+}
+
+int armThread(lua_State* L) {
+    lua_State* co = lua_tothread(L, 1);
+    if (co != nullptr && co != L) lua_sethook(co, budgetHook, LUA_MASKCOUNT, kInstructionBudget);
+    return 0;
+}
+
+int reportError(lua_State* L) {
+    engineOf(L).report(luaL_checkstring(L, 1));
+    return 0;
+}
+
+int threadTrace(lua_State* L) {
+    lua_State* co = lua_tothread(L, 1);
+    luaL_traceback(L, co != nullptr ? co : L, luaL_tolstring(L, 2, nullptr), 0);
+    return 1;
+}
+
+int currentEntity(lua_State* L) {
+    const Entity e = engineOf(L).current();
+    if (e == kNoEntity) lua_pushnil(L);
+    else pushEntity(L, e);
+    return 1;
 }
 
 void openSafeLibraries(lua_State* L) {
@@ -957,19 +1319,37 @@ void ScriptEngine::start(unsigned seed) {
 
     setFunctions(L, "Scene", {{"find", sceneFind}, {"create", sceneCreate}, {"instantiate", sceneInstantiate}, {"load", sceneLoad}, {"with", sceneWith}});
     setFunctions(L, "Input", {{"key", inputKey}, {"pressed", inputPressed}, {"button", inputButton}, {"button_pressed", inputButtonPressed},
-                              {"mouse", inputMouse}, {"wheel", inputWheel}, {"axis", inputAxis}, {"lock_mouse", inputLock}});
+                              {"mouse", inputMouse}, {"wheel", inputWheel}, {"axis", inputAxis}, {"lock_mouse", inputLock}, {"action", inputAction}, {"action_pressed", inputActionPressed}, {"control_pressed", inputControlPressed},
+                              {"bind", inputBind}, {"last_pressed", inputLast}, {"pad_used", inputPadUsed}, {"cursor", inputCursor}});
+    setFunctions(L, "Save", {{"get", saveGet}, {"set", saveSet}, {"clear", saveClear}});
     setFunctions(L, "Physics", {{"raycast", physicsRaycast}, {"overlap_sphere", physicsOverlap}});
     setFunctions(L, "Nav", {{"path", navPath}, {"nearest", navNearest}, {"random", navRandom}, {"clear", navClear}, {"rebuild", navRebuild}});
     setFunctions(L, "Terrain", {{"ground", terrainGround}});
-    setFunctions(L, "Audio", {{"play", audioPlay}});
-    setFunctions(L, "UI", {{"text", uiText}, {"rect", uiRect}, {"size", uiSize}});
+    setFunctions(L, "Audio", {{"play", audioPlay}, {"volume", audioVolume}});
+    setFunctions(L, "UI", {{"text", uiText}, {"rect", uiRect}, {"image", uiImage}, {"size", uiSize}});
     setFunctions(L, "Debug", {{"line", debugLine}});
     setFunctions(L, "Time", {{"scale", timeScale}, {"now", timeNow}});
-    setFunctions(L, "Game", {{"quit", gameQuit}});
+    setFunctions(L, "Game", {{"quit", gameQuit}, {"pause", gamePause}});
     lua_pushcfunction(L, luaPrint);
     lua_setglobal(L, "print");
     lua_pushcfunction(L, luaRequire);
     lua_setglobal(L, "require");
+    for (const auto& [name, fn] : {std::pair{"_arm", armThread}, std::pair{"_report", reportError}, std::pair{"_current", currentEntity}, std::pair{"debug_trace", threadTrace}}) {
+        lua_pushcfunction(L, fn);
+        lua_setglobal(L, name);
+    }
+    if (luaL_dostring(L, kKit) != LUA_OK) {
+        ORANGE_ERROR("Script kit: %s", lua_tostring(L, -1));
+        lua_pop(L, 1);
+    }
+    for (const char* name : {"_tasks", "_gui"}) {
+        lua_getglobal(L, name);
+        lua_setfield(L, LUA_REGISTRYINDEX, name);
+    }
+    for (const char* name : {"_tasks", "_gui", "debug_trace"}) {
+        lua_pushnil(L);
+        lua_setglobal(L, name);
+    }
 
     lua_getglobal(L, "math");
     lua_getfield(L, -1, "randomseed");
@@ -986,6 +1366,7 @@ void ScriptEngine::stop() {
         s.instanceRef = LUA_NOREF;
         s.started = s.failed = false;
     }
+    current_ = kNoEntity;
     lua_close(lua_);
     lua_ = nullptr;
     classes_.clear();
@@ -1075,14 +1456,39 @@ void ScriptEngine::callMethod(Entity e, const char* method, int extraArgs) {
     }
     lua_insert(lua_, -2 - extraArgs);
     lua_insert(lua_, -1 - extraArgs);
-    if (!call(1 + extraArgs, 0, file + ":" + method)) {
+    const Entity outer = std::exchange(current_, e);
+    const bool fine = call(1 + extraArgs, 0, file + ":" + method);
+    current_ = outer;
+    if (!fine) {
         // Stop calling a broken script instead of repeating the error every tick.
         if (Script* again = world_.scene.get<Script>(e)) again->failed = true;
     }
 }
 
+void ScriptEngine::report(const std::string& message) {
+    ++errors_;
+    ORANGE_ERROR("%s", message.c_str());
+}
+
+// Runs in every tick, also while the game is paused.
+void ScriptEngine::gui(float dt) {
+    if (lua_ == nullptr) return;
+    lua_getfield(lua_, LUA_REGISTRYINDEX, "_gui");
+    call(0, 0, "gui");
+    const std::vector<Entity> list = world_.scene.pool<Script>().entities();
+    for (const Entity e : list) {
+        const Script* s = world_.scene.get<Script>(e);
+        if (s == nullptr || !s->started || !world_.scene.activeInHierarchy(e)) continue;
+        lua_pushnumber(lua_, static_cast<double>(dt));
+        callMethod(e, "gui", 1);
+    }
+}
+
 void ScriptEngine::update(float dt) {
     if (lua_ == nullptr) return;
+    lua_getfield(lua_, LUA_REGISTRYINDEX, "_tasks");
+    lua_pushnumber(lua_, static_cast<double>(dt));
+    call(1, 0, "tasks");
     // Copy: scripts may create or destroy scripted entities while we iterate.
     const std::vector<Entity> list = world_.scene.pool<Script>().entities();
     for (const Entity e : list) {

@@ -76,7 +76,7 @@ Editor::Editor(App& app, std::string settingsDirectory) : app_(app), world_(app.
 // ---- Settings and projects ----------------------------------------------------------------------------
 
 void Editor::defaultPanels() {
-    for (const char* name : {"Viewport", "Hierarchy", "Inspector", "Assets", "Console", "Profiler", "Optimizer", "Environment", "Render Settings", "Material", "Terrain"}) panels_[name] = true;
+    for (const char* name : {"Viewport", "Hierarchy", "Inspector", "Assets", "Console", "Profiler", "Optimizer", "Environment", "Render Settings", "Material", "Terrain", "Input"}) panels_[name] = name != std::string("Input");
     panels_["Render Graph"] = false;
     panels_["Script"] = false;
     panels_["Animation"] = false;
@@ -133,6 +133,8 @@ bool Editor::openProject(const fs::path& directory) {
     app_.renderer.settings.loadEnvironment();
     measuredBase_ = 0;
     fitMessage_.clear();
+    world_.input.setActions(project_.input);
+    world_.saves.open(settingsDirectory_.empty() ? std::string() : settingsDirectory_ + "saves/" + project_.fileName() + ".json");
     world_.assets.setRoot(project_.root);
     world_.audio.setRoot(project_.root);
     world_.clearPrefabCache();
@@ -306,6 +308,7 @@ void Editor::play() {
     }
     world_.paused = false;
     world_.quitRequested = false;
+    inputSetup_.actions = world_.input.actions;
     world_.startPlay();
     gameFocused_ = true;
     ejected_ = false;
@@ -315,6 +318,7 @@ void Editor::stop() {
     if (!playing()) return;
     world_.stopPlay();
     world_.paused = false;
+    world_.input.setActions(project_.input);
     world_.scene.load(playSnapshot_);
     selection_.clear();
     for (const std::uint64_t id : playSelection_) {
@@ -836,6 +840,12 @@ void Editor::buildActions() {
             camera.yaw = toEuler(v.rotation).y;
         }
     }, [this] { return playing(); }).checked = [this] { return ejected_; };
+    add("Game", "Forget saved progress", ICON_FA_ERASER, 0, [this] {
+        world_.saves.values = Json::object();
+        world_.saves.touch();
+        world_.saves.flush();
+        ORANGE_INFO("The game starts from the beginning again");
+    }, [this] { return !playing() && !world_.saves.values.empty(); });
 
     toggle("View", "Grid", ImGuiKey_G, gridVisible);
     toggle("View", "Statistics", 0, showStats_);
@@ -1011,7 +1021,7 @@ void Editor::defaultLayout(ImGuiID dockspace) {
     const ImGuiID left = ImGui::DockBuilderSplitNode(center, ImGuiDir_Left, 0.19f, nullptr, &center);
     for (const char* name : {"Viewport", "Script", "Render Graph"}) ImGui::DockBuilderDockWindow(name, center);
     ImGui::DockBuilderDockWindow("Hierarchy", left);
-    for (const char* name : {"Inspector", "Material", "Terrain", "Environment", "Render Settings"}) ImGui::DockBuilderDockWindow(name, right);
+    for (const char* name : {"Inspector", "Material", "Terrain", "Environment", "Render Settings", "Input"}) ImGui::DockBuilderDockWindow(name, right);
     for (const char* name : {"Assets", "Console", "Animation", "Profiler", "Optimizer"}) ImGui::DockBuilderDockWindow(name, bottom);
     ImGui::DockBuilderFinish(dockspace);
 }
@@ -1020,6 +1030,9 @@ bool Editor::beginPanel(const char* name, ImGuiWindowFlags flags) {
     bool& open = panels_[name];
     if (!open) return false;
     if (focusPanel_ == name) ImGui::SetNextWindowFocus();
+    // A panel that a saved layout does not know yet joins the one it belongs with.
+    const bool low = std::string(name) == "Animation" || std::string(name) == "Profiler" || std::string(name) == "Optimizer";
+    if (const ImGuiWindow* beside = ImGui::FindWindowByName(low ? "Assets" : "Inspector"); beside != nullptr && beside->DockId != 0) ImGui::SetNextWindowDockID(beside->DockId, ImGuiCond_FirstUseEver);
     const bool visible = ImGui::Begin(name, &open, flags | ImGuiWindowFlags_NoCollapse);
     if (visible) return true;
     ImGui::End();
@@ -1466,6 +1479,7 @@ RenderView Editor::frame(float dt) {
     drawRenderGraph();
     drawOptimizer();
     drawRenderSettings();
+    drawInput();
     drawViewport(dt);
     drawDialogs();
     drawPalette();

@@ -209,6 +209,10 @@ private:
     void drawProfiler();
     void drawRenderGraph();
     void drawRenderSettings();
+    void drawInput();
+    void saveInput(const Input& input);
+    std::string listening_;  // The action that takes the next control.
+    Input inputSetup_;       // The actions while a game runs, which may change its own.
     void recordHistory();
     void pollShaders();
 

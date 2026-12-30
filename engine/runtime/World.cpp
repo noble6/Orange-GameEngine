@@ -19,6 +19,7 @@ void World::startPlay(unsigned seed) {
     accumulator_ = 0;
     quitRequested = false;
     nextScene_.clear();
+    gamePaused = false;
     input.reset();
     input.wantMouseLock = false;
     scene.seedUuids(seed);
@@ -34,6 +35,7 @@ void World::stopPlay() {
     if (!playing_) return;
     playing_ = false;
     scripts.stop();
+    saves.flush();
     physics.stop();
     navigation.stop();
     particles.clear();
@@ -199,11 +201,23 @@ void World::tick() {
     terrains.sync(scene, assets);
     const std::size_t firstMoved = scene.moved().size();
 
-    debugLines.vertices.clear();
     ui.clear();
+    if (saves.dirty() && ++sinceSave_ > 60) {
+        sinceSave_ = 0;
+        saves.flush();
+    }
+    if (gamePaused) {
+        scripts.gui(kTick);
+        flushDestroyed();
+        input.endTick();
+        changeScene();
+        return;
+    }
+    debugLines.vertices.clear();
     {
         ORANGE_PROFILE("scripts");
         scripts.update(kTick);
+        scripts.gui(kTick);
     }
     flushDestroyed();
     navigation.update(scene, physics, kTick);
@@ -233,16 +247,16 @@ void World::tick() {
     const std::vector<Entity>& moved = scene.moved();
     interpolated_.assign(moved.begin() + static_cast<std::ptrdiff_t>(firstMoved), moved.end());
 
-    if (!nextScene_.empty()) {
-        const std::string path = std::move(nextScene_);
-        nextScene_.clear();
-        stopPlay();
-        if (scene.loadFile(assets.resolve(path).string())) {
-            startPlay(seed_);
-        } else {
-            quitRequested = true;
-        }
-    }
+    changeScene();
+}
+
+void World::changeScene() {
+    if (nextScene_.empty()) return;
+    const std::string path = std::move(nextScene_);
+    nextScene_.clear();
+    stopPlay();
+    if (scene.loadFile(assets.resolve(path).string())) startPlay(seed_);
+    else quitRequested = true;
 }
 
 void World::frame(float dt) {

@@ -10,6 +10,7 @@
 #include "engine/physics/PhysicsWorld.h"
 #include "engine/runtime/DrawLists.h"
 #include "engine/runtime/Input.h"
+#include "engine/runtime/SaveData.h"
 #include "engine/nav/Navigation.h"
 #include "engine/terrain/TerrainSystem.h"
 #include "engine/scene/Scene.h"
@@ -72,6 +73,8 @@ public:
     Input input;
     ScriptEngine scripts;
 
+    SaveData saves;
+    bool gamePaused = false;  // By the game itself: only gui() functions of scripts run.
     LineList debugLines;
     std::vector<UiItem> ui;
     float aspect = 16.0f / 9.0f;
@@ -90,6 +93,8 @@ private:
     float accumulator_ = 0.0f;
     std::vector<Entity> interpolated_;
     std::vector<Entity> destroyQueue_;
+    void changeScene();
+    int sinceSave_ = 0;
     std::string nextScene_;
     std::unordered_map<std::string, Json> prefabs_;  // To spawn from.
     std::unordered_map<std::string, Json> sources_;  // To compare instances with. Null when missing.

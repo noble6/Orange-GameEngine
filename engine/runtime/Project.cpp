@@ -18,6 +18,7 @@ bool Project::load(const std::filesystem::path& directory) {
         startScene = j.value("startScene", std::string());
         about = j.value("about", std::string());
         render = j.value("render", nlohmann::json());
+        input = j.value("input", nlohmann::json());
         root = std::filesystem::absolute(directory).lexically_normal();
         return true;
     } catch (const std::exception& e) {
@@ -31,8 +32,15 @@ bool Project::save() const {
     nlohmann::json j{{"name", name}, {"startScene", startScene}};
     if (!about.empty()) j["about"] = about;
     if (render.is_object()) j["render"] = render;
+    if (input.is_object() && !input.empty()) j["input"] = input;
     out << j.dump(2) << '\n';
     return static_cast<bool>(out.flush());
+}
+
+std::string Project::fileName() const {
+    std::string out;
+    for (const char c : name) out += (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ? c : '_';
+    return out.empty() ? "Game" : out;
 }
 
 }  // namespace orange
