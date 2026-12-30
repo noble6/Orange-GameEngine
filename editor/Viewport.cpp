@@ -284,6 +284,65 @@ void Editor::drawIcons(const ImVec2& origin, const ImVec2& size) {
     for (const Entity e : s.pool<ParticleEmitter>().entities()) icon(e, ICON_FA_FIRE, IM_COL32(255, 175, 110, 255));
 }
 
+// Outlines where agents can walk, as the game would find it, and the paths they are on.
+void Editor::drawNavigation() {
+    Scene& s = world_.scene;
+    Pool<NavArea>& areas = s.pool<NavArea>();
+    if (areas.size() == 0) return;
+    const Entity at = areas.entities()[0];
+    if (!showNavigation_ && (selection_.empty() || std::none_of(selection_.begin(), selection_.end(), [&](Entity e) { return e == at || s.get<NavAgent>(e) != nullptr; }))) return;
+    const NavMap* map = &world_.navigation.map;
+    std::uint64_t seen = world_.ticks;
+    if (!playing()) {
+        // Looks again half a second after the last change, not during it.
+        const std::uint64_t now = edits_ + s.structureVersion * 1000003u + s.pool<NavArea>().version() * 7919u + 1;
+        if (now != navChange_) {
+            navChange_ = now;
+            navWait_ = navPreview_.empty() ? 0 : 0.4f;
+        }
+        navWait_ -= ImGui::GetIO().DeltaTime;
+        if (navWait_ <= 0 && navBuilt_ != now) {
+            navBuilt_ = now;
+            navPreview_.build(s, world_.assets, areas.data()[0], translation(s.transform(at).world));
+        }
+        map = &navPreview_;
+        seen = navBuilt_;
+    } else {
+        navBuilt_ = 0;
+        seen = seen / 30 * 2 + 1;
+    }
+    if (seen != navSeen_) {
+        navSeen_ = seen;
+        navLines_.vertices.clear();
+        const float half = map->cell() * 0.5f;
+        const int spacing = std::max(1, static_cast<int>(std::lround(1 / map->cell())));
+        const ImU32 edge = IM_COL32(90, 200, 255, 255);
+        const ImU32 fill = IM_COL32(90, 200, 255, 70);
+        map->each([&](const Vec3& c, int x, int z, int edges) {
+            if (navLines_.vertices.size() > 1500000) return;
+            const Vec3 p = c + Vec3{0, 0.04f, 0};
+            if ((edges & 1) != 0) navLines_.line(p + Vec3{half, 0, -half}, p + Vec3{half, 0, half}, edge);
+            if ((edges & 2) != 0) navLines_.line(p + Vec3{-half, 0, -half}, p + Vec3{-half, 0, half}, edge);
+            if ((edges & 4) != 0) navLines_.line(p + Vec3{-half, 0, half}, p + Vec3{half, 0, half}, edge);
+            if ((edges & 8) != 0) navLines_.line(p + Vec3{-half, 0, -half}, p + Vec3{half, 0, -half}, edge);
+            if ((x + z) % spacing == 0) navLines_.line(p + Vec3{-half, 0, half}, p + Vec3{half, 0, -half}, fill);
+        });
+    }
+    lines_.vertices.insert(lines_.vertices.end(), navLines_.vertices.begin(), navLines_.vertices.end());
+    if (!playing()) return;
+    Pool<NavAgent>& agents = s.pool<NavAgent>();
+    for (std::size_t i = 0; i < agents.size(); ++i) {
+        const NavAgent& a = agents.data()[i];
+        if (a.state != NavAgent::Walking) continue;
+        Vec3 from = translation(s.transform(agents.entities()[i]).display) + Vec3{0, 0.1f - a.lift, 0};
+        for (std::size_t k = a.corner; k < a.path.size(); ++k) {
+            const Vec3 to = a.path[k] + Vec3{0, 0.1f, 0};
+            lines_.line(from, to, IM_COL32(255, 150, 50, 255));
+            from = to;
+        }
+    }
+}
+
 void Editor::buildLines() {
     lines_.vertices.clear();
     Scene& s = world_.scene;
@@ -394,6 +453,11 @@ void Editor::buildLines() {
                 lines_.line(p, corner[i], blue);
                 lines_.line(corner[i], corner[(i + 1) % 4], blue);
             }
+        }
+        if (const NavArea* n = s.get<NavArea>(e)) {
+            Mat4 box;
+            for (int i = 0; i < 3; ++i) box.m[3][i] = (&p.x)[i];
+            lines_.box(box, n->size * -0.5f, n->size * 0.5f, IM_COL32(90, 200, 255, 200));
         }
         if (const ParticleEmitter* pe = s.get<ParticleEmitter>(e)) {
             lines_.circle(p, right, forward, std::max(pe->radius, 0.05f), IM_COL32(255, 170, 90, 220));

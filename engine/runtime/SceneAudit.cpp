@@ -152,6 +152,8 @@ SceneAudit auditScene(Scene& scene, AssetLibrary& assets) {
             needed += std::pow(static_cast<double>(useful), 3);
         }
     }
+    if (scene.pool<NavAgent>().size() > 0 && scene.pool<NavArea>().size() == 0) add(Finding::Warning, "no-navigation", "Agents without a navigation area", "They walk straight ahead, through walls. Add one with Create, Navigation area.").entities = scene.pool<NavAgent>().entities();
+    if (scene.pool<NavArea>().size() > 1) add(Finding::Warning, "many-areas", number(static_cast<double>(scene.pool<NavArea>().size())) + " navigation areas", "Only the first one is used.").entities = scene.pool<NavArea>().entities();
     if (suns > 1) add(Finding::Warning, "many-suns", number(suns) + " directional lights", "Only the first one lights the scene.");
     if (!wide.empty()) {
         Finding& f = add(Finding::Hint, "light-range", number(static_cast<double>(wide.size())) + (wide.size() == 1 ? " light reaches" : " lights reach") + " farther than they shine", "Past a certain distance their light is too faint to see, but every pixel in range still pays for it. Fitting the range removes " + number(100 * (1 - needed / volume)) + "% of the lit volume.");

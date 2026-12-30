@@ -41,6 +41,8 @@ add_library(orange_engine STATIC
     engine/assets/Primitives.cpp
     engine/anim/Animation.cpp
     engine/anim/AnimGraph.cpp
+    engine/nav/NavMap.cpp
+    engine/nav/NavSystem.cpp
     engine/terrain/Terrain.cpp
     engine/terrain/TerrainSystem.cpp
     engine/physics/HeightField.cpp

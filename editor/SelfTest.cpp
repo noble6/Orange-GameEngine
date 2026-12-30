@@ -250,6 +250,51 @@ int Editor::selfTest() {
         select(s.roots().back());
     }
 
+    // Navigation: the preview follows changes, and the game finds the same ground.
+    {
+        const Json start = s.save();
+        const std::size_t steps = undo_.size();
+        s.clear();
+        const Entity floor = s.create("Floor");
+        s.transform(floor).scale = Vec3{20, 1, 20};
+        s.add<Collider>(floor);
+        ++s.structureVersion;
+        select(kNoEntity);
+        runAction("Navigation area");
+        check(s.pool<NavArea>().size() == 1, "create a navigation area");
+        frames(3);
+        const std::size_t cells = navPreview_.spanCount();
+        check(cells > 1000 && navLines_.vertices.size() > 100, "the walkable ground is shown");
+        createEntity("Block", [&](Entity e) {
+            s.transform(e).position = Vec3{0, 2, 0};
+            s.transform(e).scale = Vec3{6, 4, 6};
+            s.add<Collider>(e);
+        });
+        select(s.pool<NavArea>().entities()[0]);
+        frames(60);
+        check(navPreview_.spanCount() != cells && !navPreview_.clear(Vec3{-8, 0.5f, 0}, Vec3{8, 0.5f, 0}), "the preview follows a change");
+        const Entity agent = createEntity("Agent", [&](Entity e) {
+            s.transform(e).position = Vec3{-8, 0.5f, 0};
+            s.add<NavAgent>(e);
+        });
+        const std::uint64_t id = s.info(agent).uuid;
+        saveScene("scenes/nav.scene");
+        play();
+        frames(2);
+        check(world_.navigation.map.spanCount() == navPreview_.spanCount(), "the game finds the same ground");
+        world_.navigation.send(s, s.findUuid(id), Vec3{8, 0.5f, 0});
+        for (int i = 0; i < 400 && s.get<NavAgent>(s.findUuid(id))->state != NavAgent::Arrived; ++i) frames(1);
+        check(length(transformPoint(s.transform(s.findUuid(id)).world, Vec3{}) - Vec3{8, 0.5f, 0}) < 0.5f, "an agent walks around the block");
+        stop();
+        frames(2);
+        s.load(start);
+        undo_.resize(std::min(steps, undo_.size()));
+        redo_.clear();
+        scenePath_ = "scenes/main.scene";
+        frames(2);
+        select(s.roots().back());
+    }
+
     // Linked prefabs: a lamp post with a lamp, placed twice.
     {
         const Json start = s.save();

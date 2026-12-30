@@ -60,6 +60,7 @@ public:
     const PhysicsStats& stats() const { return stats_; }
 
 private:
+    friend class NavMap;  // Looks at the static bodies.
     struct Body {
         Entity entity = kNoEntity;
         int type = RigidBody::Static;

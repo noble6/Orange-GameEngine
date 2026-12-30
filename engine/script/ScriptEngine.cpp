@@ -483,6 +483,71 @@ int terrainGround(lua_State* L) {
     return 3;
 }
 
+// Sends an agent somewhere. on_arrive(complete) follows, where complete is false if it could only come near.
+int entityGoTo(lua_State* L) {
+    World& world = worldOf(L);
+    if (!world.navigation.send(world.scene, toEntity(L, 1), toVec3(L, 2))) return luaL_error(L, "go_to() needs a NavAgent");
+    return 0;
+}
+
+int entityHalt(lua_State* L) {
+    World& world = worldOf(L);
+    world.navigation.halt(world.scene, toEntity(L, 1));
+    return 0;
+}
+
+int entityWalking(lua_State* L) {
+    const NavAgent* a = worldOf(L).scene.get<NavAgent>(toEntity(L, 1));
+    lua_pushboolean(L, a != nullptr && (a->state == NavAgent::Waiting || a->state == NavAgent::Walking));
+    return 1;
+}
+
+// A list of corners and whether it leads all the way, or nil.
+int navPath(lua_State* L) {
+    World& world = worldOf(L);
+    std::vector<Vec3> path;
+    bool complete = false;
+    if (!world.navigation.map.path(toVec3(L, 1), toVec3(L, 2), path, &complete)) {
+        lua_pushnil(L);
+        return 1;
+    }
+    lua_createtable(L, static_cast<int>(path.size()), 0);
+    for (std::size_t i = 0; i < path.size(); ++i) {
+        pushVec3(L, path[i]);
+        lua_rawseti(L, -2, static_cast<lua_Integer>(i + 1));
+    }
+    lua_pushboolean(L, complete);
+    return 2;
+}
+
+int navNearest(lua_State* L) {
+    Vec3 out;
+    if (worldOf(L).navigation.map.nearest(toVec3(L, 1), std::clamp(static_cast<float>(luaL_optnumber(L, 2, 3)), 0.0f, 100.0f), out)) pushVec3(L, out);
+    else lua_pushnil(L);
+    return 1;
+}
+
+int navRandom(lua_State* L) {
+    World& world = worldOf(L);
+    Vec3 out;
+    if (world.navigation.map.randomPoint(toVec3(L, 1), static_cast<float>(luaL_checknumber(L, 2)), world.navigation.nextPick(), out)) pushVec3(L, out);
+    else lua_pushnil(L);
+    return 1;
+}
+
+int navClear(lua_State* L) {
+    lua_pushboolean(L, worldOf(L).navigation.map.clear(toVec3(L, 1), toVec3(L, 2)));
+    return 1;
+}
+
+int navRebuild(lua_State* L) {
+    World& world = worldOf(L);
+    const Vec3 middle = toVec3(L, 1);
+    const Vec3 half = toVec3(L, 2) * 0.5f;
+    world.navigation.rebuild(world.scene, world.assets, middle - half, middle + half);
+    return 0;
+}
+
 int entityAnimate(lua_State* L) {
     World& world = worldOf(L);
     Animator* a = world.scene.get<Animator>(toEntity(L, 1));
@@ -872,6 +937,9 @@ void ScriptEngine::start(unsigned seed) {
                                {"restart_particles", entityRestartParticles},
                                {"play", entityPlay},
                                {"animate", entityAnimate},
+                               {"go_to", entityGoTo},
+                               {"halt", entityHalt},
+                               {"walking", entityWalking},
                                {"animation_state", entityAnimationState},
                                {"animation_done", entityAnimationDone},
                                {"bone", entityBone},
@@ -891,6 +959,7 @@ void ScriptEngine::start(unsigned seed) {
     setFunctions(L, "Input", {{"key", inputKey}, {"pressed", inputPressed}, {"button", inputButton}, {"button_pressed", inputButtonPressed},
                               {"mouse", inputMouse}, {"wheel", inputWheel}, {"axis", inputAxis}, {"lock_mouse", inputLock}});
     setFunctions(L, "Physics", {{"raycast", physicsRaycast}, {"overlap_sphere", physicsOverlap}});
+    setFunctions(L, "Nav", {{"path", navPath}, {"nearest", navNearest}, {"random", navRandom}, {"clear", navClear}, {"rebuild", navRebuild}});
     setFunctions(L, "Terrain", {{"ground", terrainGround}});
     setFunctions(L, "Audio", {{"play", audioPlay}});
     setFunctions(L, "UI", {{"text", uiText}, {"rect", uiRect}, {"size", uiSize}});
@@ -1048,6 +1117,17 @@ void ScriptEngine::dispatch(const std::vector<CollisionEvent>& events) {
                 callMethod(self, method, 3);
             }
         }
+    }
+}
+
+void ScriptEngine::arrived(const std::vector<Entity>& agents) {
+    if (lua_ == nullptr) return;
+    for (const Entity e : agents) {
+        const NavAgent* a = world_.scene.valid(e) ? world_.scene.get<NavAgent>(e) : nullptr;
+        const Script* s = a != nullptr ? world_.scene.get<Script>(e) : nullptr;
+        if (s == nullptr || !s->started) continue;
+        lua_pushboolean(lua_, a->complete);
+        callMethod(e, "on_arrive", 1);
     }
 }
 

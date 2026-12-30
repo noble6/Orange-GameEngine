@@ -290,6 +290,15 @@ private:
     bool showStats_ = true;
     bool showIcons_ = true;
     bool showColliders_ = false;
+    bool showNavigation_ = false;
+    NavMap navPreview_;
+    LineList navLines_;
+    std::uint64_t navSeen_ = 0;    // What navLines_ shows.
+    std::uint64_t navChange_ = 0;
+    std::uint64_t navBuilt_ = 0;
+    float navWait_ = 0;
+    std::uint64_t edits_ = 0;  // Counts every change of the scene.
+    void drawNavigation();
     bool flying_ = false;
     Vec2 flyDelta_{};
     float flyWheel_ = 0;

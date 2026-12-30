@@ -25,6 +25,7 @@ public:
     explicit CollisionMesh(const HeightField* field) : field_(field) {}  // Reads the field as it is at the time.
 
     const std::vector<Triangle>& triangles() const { return triangles_; }
+    bool terrain() const { return field_ != nullptr; }
     bool empty() const { return field_ == nullptr && triangles_.empty(); }
     Vec3 boundsMin() const;
     Vec3 boundsMax() const;

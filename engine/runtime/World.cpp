@@ -25,6 +25,7 @@ void World::startPlay(unsigned seed) {
     scene.updateTransforms();
     particles.clear();
     physics.start(scene, &assets);
+    navigation.start(scene, assets);
     scripts.start(seed);
     audio.setPaused(false);
 }
@@ -34,6 +35,7 @@ void World::stopPlay() {
     playing_ = false;
     scripts.stop();
     physics.stop();
+    navigation.stop();
     particles.clear();
     audio.stopAll();
     voices_.clear();
@@ -203,6 +205,9 @@ void World::tick() {
         ORANGE_PROFILE("scripts");
         scripts.update(kTick);
     }
+    flushDestroyed();
+    navigation.update(scene, physics, kTick);
+    scripts.arrived(navigation.arrived());
     flushDestroyed();
     {
         ORANGE_PROFILE("physics");

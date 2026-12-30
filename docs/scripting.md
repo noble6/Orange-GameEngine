@@ -62,6 +62,7 @@ Properties: `name`, `active`, `position`, `rotation` (degrees), `scale`, `veloci
 | `Scene` | `find(name)`, `create(name)`, `instantiate(prefab, position, rotation)`, `load(scene)`, `with(component)` |
 | `Input` | `key(name)`, `pressed(name)`, `button(n)`, `button_pressed(n)`, `mouse()`, `wheel()`, `axis(name)`, `lock_mouse(on)` |
 | `Physics` | `raycast(origin, direction, distance, ignore)` returns `{entity, point, normal, distance}` or nil, `overlap_sphere(center, radius)` |
+| `Nav` | Paths and places to stand, see [navigation](navigation.md) |
 | `Terrain` | `ground(x, z)` returns height, normal and layer (1 to 4), or nil |
 | `Audio` | `play(file, {volume, pitch, position, range})` |
 | `UI` | `text(x, y, text, size, color, align)`, `rect(x, y, w, h, color, rounding)`, `size()` |

@@ -10,6 +10,7 @@
 #include "engine/physics/PhysicsWorld.h"
 #include "engine/runtime/DrawLists.h"
 #include "engine/runtime/Input.h"
+#include "engine/nav/Navigation.h"
 #include "engine/terrain/TerrainSystem.h"
 #include "engine/scene/Scene.h"
 #include "engine/script/ScriptEngine.h"
@@ -67,6 +68,7 @@ public:
     ParticleSystem particles;
     AnimationSystem animation;
     TerrainSystem terrains;
+    NavSystem navigation;
     Input input;
     ScriptEngine scripts;
 

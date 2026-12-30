@@ -855,7 +855,150 @@ void testFrameRate() {
     CHECK(a.first == b.first && std::memcmp(&a.second, &b.second, sizeof(Vec3)) == 0);
 }
 
-const std::pair<const char*, void (*)()> kTests[] = {{"scene", testScene}, {"prefabs", testPrefabs}, {"serialization", testSerialization}, {"physics", testPhysics}, {"characters", testCharacters}, {"mesh_colliders", testMeshColliders}, {"animation", testAnimation}, {"animation_graph", testAnimationGraph}, {"terrain", testTerrain}, {"joints", testJoints}, {"scripts", testScripts}, {"assets", testAssets}, {"textures", testTextures},
+void testNavigation() {
+    const TempFolder folder("navigation");
+    World w;
+    w.assets.setRoot(folder.path);
+    Scene& s = w.scene;
+    const auto wall = [&](const Vec3& at, const Vec3& size, const Vec3& turn = {}) {
+        const Entity e = box(s, at, size, false);
+        s.transform(e).rotation = fromEuler(turn);
+        return e;
+    };
+    // Two rooms with a door, a table to go around, a ramp to an upper floor above the first room, and an island.
+    wall({0, -0.5f, 0}, {40, 1, 40});
+    wall({0, 1.5f, -11}, {0.1f, 3, 18});  // Thinner than a cell. The door is from z -2 to 2.
+    wall({0, 1.5f, 11}, {0.1f, 3, 18});
+    const Entity table = wall({-6, 0.5f, 0}, {4, 1, 4});
+    wall({12, 2.9f, -10}, {10, 0.2f, 10});                 // Floor at 3, with room below.
+    wall({12, 1.4f, 0.55f}, {3, 0.2f, 11.61f}, {15, 0, 0});  // From 0 at z 6 to 3 at z -5.
+    wall({40, -0.5f, 0}, {6, 1, 6});
+    const Entity area = s.create("Navigation");
+    s.add<NavArea>(area).size = Vec3{90, 20, 50};
+    const Json saved = s.save();
+    w.startPlay();
+    NavMap& map = w.navigation.map;
+    CHECK(map.spanCount() > 20000 && map.buildMs() < 2000);
+    const auto valid = [&](const std::vector<Vec3>& path) {
+        Vec3 on = path[0];
+        for (std::size_t i = 1; i < path.size(); ++i) {
+            for (float t = 0; t <= 1; t += 0.02f) {
+                Vec3 p = path[i - 1] + (path[i] - path[i - 1]) * t;
+                p.y = on.y;  // The path is straight from above only.
+                if (!map.nearest(p, 0.8f, on)) return false;
+                // Nothing solid at the height of the chest.
+                std::vector<Entity> near;
+                w.physics.overlapSphere(on + Vec3{0, 1, 0}, 0.25f, near);
+                if (!near.empty()) return false;
+            }
+        }
+        return true;
+    };
+    const auto lengthOf = [](const std::vector<Vec3>& path) {
+        float sum = 0;
+        for (std::size_t i = 1; i < path.size(); ++i) sum += length(path[i] - path[i - 1]);
+        return sum;
+    };
+    std::vector<Vec3> path;
+    bool complete = false;
+    CHECK(map.path({-12, 0, -12}, {-3, 0, -14}, path, &complete) && complete && path.size() == 2);
+    CHECK(map.path({-3, 0, -12}, {3, 0, -12}, path, &complete) && complete && valid(path));
+    CHECK(path.size() >= 3 && lengthOf(path) > 20 && lengthOf(path) < 24);  // Through the door.
+    CHECK(map.path({-12, 0, 0}, {-1, 0, 0}, path, &complete) && complete && valid(path) && lengthOf(path) < 13.6f);
+    CHECK(map.path({12, 0, -12}, {12, 3, -12}, path, &complete) && complete && valid(path) && path.size() > 3);  // Up, from right below.
+    CHECK(near(path.back().y, 3, 0.05f) && lengthOf(path) > 25);
+    CHECK(map.path({10, 0, 10}, {40, 0, 0}, path, &complete) && !complete && path.back().x > 19 && path.back().x < 20);
+    CHECK(!map.path({0, 0, 200}, {0, 0, 0}, path));
+    CHECK(!map.clear({-3, 0, -12}, {3, 0, -12}) && map.clear({-3, 0, 0}, {3, 0, 0}));
+    for (std::uint64_t i = 0; i < 50; ++i) {
+        Vec3 p;
+        CHECK(map.randomPoint({-10, 0, 10}, 8, i, p) && length(p - Vec3{-10, 0, 10}) < 11);
+    }
+    // Far targets are reached leg by leg.
+    {
+        World far;
+        box(far.scene, Vec3{0, -0.5f, 0}, Vec3{300, 1, 300}, false);
+        for (int i = 0; i < 12; ++i) box(far.scene, Vec3{i % 2 == 0 ? 20.0f : -20.0f, 1.5f, static_cast<float>(i) * 20 - 110}, Vec3{260, 3, 1}, false);
+        far.scene.add<NavArea>(far.scene.create("Navigation")).size = Vec3{300, 10, 300};
+        const Entity e = far.scene.create("Agent");
+        far.scene.transform(e).position = Vec3{0, 0, -140};
+        far.scene.add<NavAgent>(e).speed = 40;
+        far.scene.get<NavAgent>(e)->acceleration = 400;
+        far.startPlay();
+        std::vector<Vec3> all;
+        bool partial = false;
+        bool reach = false;
+        CHECK(far.navigation.map.path({0, 0, -140}, {0, 0, 140}, all, &reach) && reach && length(all.back() - Vec3{0, 0, 140}) < 0.3f);
+        const float whole = lengthOf(all);
+        CHECK(far.navigation.map.path({0, 0, -140}, {0, 0, 140}, all, &reach, &partial) && reach && partial);
+        CHECK(far.navigation.send(far.scene, e, Vec3{0, 0, 140}));
+        int ticks = 0;
+        while (ticks < 6000 && far.scene.get<NavAgent>(e)->state != NavAgent::Arrived) {
+            far.navigation.update(far.scene, far.physics, World::kTick);
+            ++ticks;
+        }
+        printf("far: %.0f m, walked %.0f m\n", static_cast<double>(whole), ticks / 60.0 * 40);
+        CHECK(static_cast<float>(ticks) / 60.0f * 40 < whole * 1.15f && length(translationOf(far.scene.transform(e).world) - Vec3{0, 0, 140}) < 1.5f);
+    }
+    // A closed door closes the way, for a while.
+    const Entity door = wall({0, 1.5f, 0}, {0.3f, 3, 5});
+    w.navigation.rebuild(s, w.assets, {-1, 0, -3}, {1, 3, 3});
+    CHECK(map.path({-3, 0, -12}, {3, 0, -12}, path, &complete) && !complete);
+    s.destroy(door);
+    w.navigation.rebuild(s, w.assets, {-1, 0, -3}, {1, 3, 3});
+    CHECK(map.path({-3, 0, -12}, {3, 0, -12}, path, &complete) && complete);
+    s.destroy(table);
+    w.navigation.rebuild(s, w.assets, {-9, 0, -3}, {-3, 3, 3});
+    CHECK(map.clear({-12, 0, 0}, {-1, 0, 0}));
+    w.stopPlay();
+    CHECK(map.empty());
+
+    // A crowd changes rooms through the door. Everyone arrives, nobody walks through a wall or another one,
+    // and it happens the same way every time.
+    folder.write("walker.lua", "local W = {}\nfunction W:start() self.entity:go_to(self.goal) end\nfunction W:on_arrive(complete) self.arrived = complete end\nreturn W\n");
+    std::vector<Vec3> ends;
+    for (int run = 0; run < 2; ++run) {
+        s.load(saved);
+        std::vector<Entity> crowd;
+        for (int i = 0; i < 40; ++i) {
+            const bool left = i % 2 == 0;
+            const Entity e = s.create("Agent");
+            s.transform(e).position = Vec3{(left ? -5.0f : 5.0f) + static_cast<float>(i / 2 % 4) * (left ? -1.2f : 1.2f), 0.91f, 8.0f + static_cast<float>(i / 8) * 1.5f};
+            s.add<NavAgent>(e);
+            if (i % 4 < 2) s.add<CharacterController>(e);
+            crowd.push_back(e);
+        }
+        w.startPlay();
+        for (std::size_t i = 0; i < crowd.size(); ++i) {
+            const Vec3 at = s.transform(crowd[i]).position;
+            CHECK(w.navigation.send(s, crowd[i], Vec3{-at.x, 0, -at.z}));
+        }
+        float closest = 100;
+        double worst = 0;
+        for (int t = 0; t < 1500; ++t) {
+            const auto begin = std::chrono::steady_clock::now();
+            w.navigation.update(s, w.physics, World::kTick);
+            worst = std::max(worst, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count());
+            for (std::size_t a = 0; a < crowd.size(); ++a) {
+                const Vec3 p = translationOf(s.transform(crowd[a]).world);
+                CHECK(std::fabs(p.x) > 0.15f || std::fabs(p.z) < 2.0f);
+                for (std::size_t b = 0; b < a; ++b) closest = std::min(closest, length(p - translationOf(s.transform(crowd[b]).world)));
+            }
+        }
+        int arrived = 0;
+        for (const Entity e : crowd) arrived += s.get<NavAgent>(e)->state == NavAgent::Arrived ? 1 : 0;
+        printf("crowd: %d arrived, closest %.2f m, slowest tick %.2f ms, map %.1f ms\n", arrived, static_cast<double>(closest), worst, map.buildMs());
+        CHECK(arrived == 40 && closest > 0.35f);
+        for (std::size_t i = 0; i < crowd.size(); ++i) {
+            const Vec3 p = translationOf(s.transform(crowd[i]).world);
+            if (run == 0) ends.push_back(p);
+            else CHECK(p.x == ends[i].x && p.y == ends[i].y && p.z == ends[i].z);
+        }
+        w.stopPlay();
+    }
+}
+
+const std::pair<const char*, void (*)()> kTests[] = {{"scene", testScene}, {"prefabs", testPrefabs}, {"serialization", testSerialization}, {"physics", testPhysics}, {"characters", testCharacters}, {"mesh_colliders", testMeshColliders}, {"animation", testAnimation}, {"animation_graph", testAnimationGraph}, {"terrain", testTerrain}, {"navigation", testNavigation}, {"joints", testJoints}, {"scripts", testScripts}, {"assets", testAssets}, {"textures", testTextures},
                                                      {"render_graph", testRenderGraph}, {"audit", testAudit}, {"determinism", testDeterminism}, {"frame_rate", testFrameRate}};
 
 }  // namespace

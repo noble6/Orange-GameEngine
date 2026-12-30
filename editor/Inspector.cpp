@@ -225,7 +225,7 @@ struct FieldEditor {
 
 const char* componentIcon(const char* name) {
     const std::pair<const char*, const char*> icons[] = {{"MeshRenderer", ICON_FA_CUBE}, {"Light", ICON_FA_LIGHTBULB}, {"Camera", ICON_FA_VIDEO}, {"RigidBody", ICON_FA_WEIGHT_HANGING}, {"Collider", ICON_FA_VECTOR_SQUARE},
-                                                         {"CharacterController", ICON_FA_PERSON_RUNNING}, {"Script", ICON_FA_CODE}, {"AudioSource", ICON_FA_VOLUME_HIGH}, {"ParticleEmitter", ICON_FA_FIRE}, {"Animator", ICON_FA_PERSON_WALKING}, {"BoneAttachment", ICON_FA_BONE}, {"Joint", ICON_FA_LINK}, {"Terrain", ICON_FA_MOUNTAIN}};
+                                                         {"CharacterController", ICON_FA_PERSON_RUNNING}, {"Script", ICON_FA_CODE}, {"AudioSource", ICON_FA_VOLUME_HIGH}, {"ParticleEmitter", ICON_FA_FIRE}, {"Animator", ICON_FA_PERSON_WALKING}, {"BoneAttachment", ICON_FA_BONE}, {"Joint", ICON_FA_LINK}, {"Terrain", ICON_FA_MOUNTAIN}, {"NavArea", ICON_FA_ROUTE}, {"NavAgent", ICON_FA_PERSON_WALKING_ARROW_RIGHT}};
     for (const auto& [n, icon] : icons) {
         if (std::strcmp(n, name) == 0) return icon;
     }

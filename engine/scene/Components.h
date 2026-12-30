@@ -386,11 +386,64 @@ struct Terrain {
     }
 };
 
+// Finds the places in a box where agents can walk, when the game starts. One per scene.
+struct NavArea {
+    static constexpr const char* kName = "NavArea";
+    Vec3 size{60, 20, 60};
+    float cell = 0.25f;
+    float agentRadius = 0.35f;
+    float agentHeight = 1.8f;
+    float stepHeight = 0.35f;
+    float maxSlope = 45.0f;
+
+    template <class V>
+    void reflect(V& v) {
+        v.field("size", size, range(1.0f, 1000.0f, 0.5f));
+        v.field("cell", cell, range(0.05f, 5.0f, 0.01f, "Smaller finds narrower ways and takes longer"));
+        v.field("agentRadius", agentRadius, range(0.05f, 5.0f, 0.01f));
+        v.field("agentHeight", agentHeight, range(0.1f, 20.0f, 0.02f));
+        v.field("stepHeight", stepHeight, range(0.0f, 5.0f, 0.01f));
+        v.field("maxSlope", maxSlope, range(0.0f, 80.0f, 0.5f));
+    }
+};
+
+// Walks to where a script sends it, around obstacles and other agents.
+struct NavAgent {
+    static constexpr const char* kName = "NavAgent";
+    enum State { Idle, Waiting, Walking, Arrived };
+    float speed = 3.5f;
+    float acceleration = 14.0f;
+    float turnSpeed = 540.0f;
+    float radius = 0.35f;
+    float stopDistance = 0.2f;
+    bool avoid = true;
+
+    int state = Idle;
+    Vec3 target{};
+    std::vector<Vec3> path;
+    std::size_t corner = 0;
+    bool complete = false;  // Whether the target can be reached.
+    bool partial = false;   // The path is only the first part of the way.
+    Vec3 velocity{};
+    float stuck = 0;
+    float lift = 0;  // Height of the origin above the ground.
+
+    template <class V>
+    void reflect(V& v) {
+        v.field("speed", speed, range(0.0f, 100.0f, 0.02f));
+        v.field("acceleration", acceleration, range(0.1f, 500.0f, 0.1f));
+        v.field("turnSpeed", turnSpeed, range(0.0f, 5000.0f, 1.0f, "Degrees per second. 0 leaves the rotation alone"));
+        v.field("radius", radius, range(0.05f, 5.0f, 0.01f, "Distance kept from other agents"));
+        v.field("stopDistance", stopDistance, range(0.0f, 50.0f, 0.01f));
+        v.field("avoid", avoid);
+    }
+};
+
 // Every component except the always present Info and Transform.
 template <class... Ts>
 struct TypeList {};
 using OptionalComponents = TypeList<MeshRenderer, Light, Camera, RigidBody, Collider, CharacterController, Script,
-                                    AudioSource, ParticleEmitter, Animator, BoneAttachment, Joint, Terrain>;
+                                    AudioSource, ParticleEmitter, Animator, BoneAttachment, Joint, Terrain, NavArea, NavAgent>;
 
 template <class Fn, class... Ts>
 void forEachType(TypeList<Ts...>, Fn&& fn) {

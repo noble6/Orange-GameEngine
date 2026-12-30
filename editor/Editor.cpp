@@ -388,6 +388,7 @@ void Editor::record(const std::string& label, const Snapshot& before, const std:
 
 void Editor::push(Change change) {
     if (playing()) return;  // Play mode edits are thrown away on stop.
+    ++edits_;
     if (savedAt_ > undo_.size()) savedAt_ = static_cast<std::size_t>(-1);  // The saved state was in the redo branch.
     undo_.push_back(std::move(change));
     redo_.clear();
@@ -790,6 +791,9 @@ void Editor::buildActions() {
         });
     }, {}, true);
     add("Create", "Terrain", ICON_FA_MOUNTAIN, 0, [this] { showPanel("Terrain"); });
+    add("Create", "Navigation area", ICON_FA_ROUTE, 0, [this] {
+        createEntity("Navigation", [&](Entity e) { world_.scene.add<NavArea>(e); });
+    }, [this] { return world_.scene.pool<NavArea>().size() == 0; });
     add("Create", "Particle emitter", ICON_FA_FIRE, 0, [this] { createEntity("Particles", [&](Entity e) { world_.scene.add<ParticleEmitter>(e); }); });
     add("Create", "Sound", ICON_FA_VOLUME_HIGH, 0, [this] { createEntity("Sound", [&](Entity e) { world_.scene.add<AudioSource>(e); }); });
     add("Create", "Character", ICON_FA_PERSON, 0, [this] {
@@ -837,6 +841,7 @@ void Editor::buildActions() {
     toggle("View", "Statistics", 0, showStats_);
     toggle("View", "Light and camera icons", 0, showIcons_);
     toggle("View", "Colliders", 0, showColliders_);
+    toggle("View", "Navigation", 0, showNavigation_);
     add("Window", "Measure this view", ICON_FA_STOPWATCH, 0, [this] {
         showPanel("Optimizer");
         startMeasuring();
@@ -1475,6 +1480,7 @@ RenderView Editor::frame(float dt) {
     app_.setMouseLocked(flying_ || (playing() && gameFocused_ && !world_.paused && world_.input.wantMouseLock));
     std::erase_if(selection_, [&](Entity e) { return !world_.scene.valid(e); });
     buildLines();
+    drawNavigation();
 
     RenderView view;
     const bool gameView = playing() && !ejected_;
