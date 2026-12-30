@@ -38,6 +38,7 @@ void begin(World& world, const Json& start) {
     world.input.setActions(start.value("actions", Json::object()));
     world.saves.values = start.value("saves", Json::object());
     world.audio.masterVolume = start.value("volume", world.audio.masterVolume);
+    world.audio.groupVolume = start.value("volumes", world.audio.groupVolume);
     world.startPlay(start.value("seed", 1234u));
 }
 
@@ -45,7 +46,7 @@ void begin(World& world, const Json& start) {
 
 void Tape::record(World& world, unsigned seed) {
     closeFile();
-    start_ = Json{{"scene", world.scene.save()}, {"seed", seed}, {"saves", world.saves.values}, {"actions", world.input.saveActions()}, {"volume", world.audio.masterVolume}};
+    start_ = Json{{"scene", world.scene.save()}, {"seed", seed}, {"saves", world.saves.values}, {"actions", world.input.saveActions()}, {"volume", world.audio.masterVolume}, {"volumes", world.audio.groupVolume}};
     data_.clear();
     cursor_ = position_ = length_ = 0;
     state_.clear();

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <imgui.h>
 
 #include <deque>
@@ -264,6 +265,8 @@ private:
     // Diagnostics.cpp
     void drawConsole();
     void drawProfiler();
+    void drawSound();
+    std::array<float, SoundGroup::Count + 1> meters_{};
     void drawRenderGraph();
     void drawRenderSettings();
     void drawInput();

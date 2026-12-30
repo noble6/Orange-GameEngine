@@ -49,6 +49,10 @@ public:
     void refresh(Scene& scene) { sync(scene); }
 
     bool raycast(const Vec3& origin, const Vec3& direction, float maxDistance, RayHit& hit, Entity ignore = kNoEntity) const;
+    // For sound: only what stands still or is moved on purpose counts, not characters and loose things.
+    float wallDistance(const Vec3& origin, const Vec3& direction, float maxDistance) const;
+    // Nothing solid between two points, except right at the second one, where a sound may sit in its own box.
+    bool openBetween(const Vec3& a, const Vec3& b) const;
     void overlapSphere(const Vec3& center, float radius, std::vector<Entity>& out) const;
 
     void setVelocity(Entity e, const Vec3& velocity);

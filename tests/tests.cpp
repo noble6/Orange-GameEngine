@@ -1,4 +1,5 @@
 // Engine tests that need no GPU. Run one with "orange_tests <name>", all of them without arguments.
+#include <SDL2/SDL.h>
 #include <stb_image_write.h>
 
 #include <cmath>
@@ -40,7 +41,6 @@ int failures = 0;
         }                                                                         \
     } while (false)
 
-Vec3 translationOf(const Mat4& m) { return Vec3{m.m[3][0], m.m[3][1], m.m[3][2]}; }
 
 struct TempFolder {
     fs::path path;
@@ -1169,6 +1169,210 @@ void testTape() {
 }
 
 // Going limp in the middle of a run, coming to rest, and getting up again.
+struct Sound {
+    std::vector<float> data;  // Stereo.
+    static Sound of(AudioEngine& a, float seconds) {
+        Sound s;
+        for (int i = 0; i < static_cast<int>(seconds * 100); ++i) {
+            s.data.resize(s.data.size() + 960);
+            a.mix(s.data.data() + s.data.size() - 960, 480);
+        }
+        return s;
+    }
+    float loud(int channel, float from = 0, float to = 1e9f) const {
+        double sum = 0;
+        std::size_t n = 0;
+        for (std::size_t i = static_cast<std::size_t>(from * 48000); i < std::min(data.size() / 2, static_cast<std::size_t>(std::min(to, 1e4f) * 48000)); ++i, ++n) sum += static_cast<double>(data[i * 2 + static_cast<std::size_t>(channel)] * data[i * 2 + static_cast<std::size_t>(channel)]);
+        return n > 0 ? static_cast<float>(std::sqrt(sum / static_cast<double>(n))) : 0;
+    }
+    float pitch() const {
+        int rises = 0;
+        for (std::size_t i = 2; i < data.size(); i += 2) rises += data[i - 2] < 0 && data[i] >= 0;
+        return static_cast<float>(rises) * 48000 / static_cast<float>(data.size() / 2);
+    }
+    float jump() const {  // The largest step from one sample to the next. A click is a large one.
+        float most = 0;
+        for (std::size_t i = 2; i < data.size(); ++i) most = std::max(most, std::fabs(data[i] - data[i - 2]));
+        return most;
+    }
+};
+
+void testAudio() {
+    const TempFolder folder("audio");
+    fs::copy_file(fs::path(ORANGE_TEST_DATA) / "short.ogg", folder.path / "short.ogg");
+    fs::copy_file(fs::path(ORANGE_TEST_DATA) / "long.ogg", folder.path / "long.ogg");
+    folder.write("broken.ogg", "OggS but not really");
+    folder.write("tone.sfx", R"({"wave": "sine", "frequency": 440, "seconds": 5, "decay": 0, "gain": 0.5})");
+    AudioEngine a;
+    a.setRoot(folder.path);
+    a.masterVolume = 1;
+    const auto play = [&](const char* file, const PlaySound& how) {
+        const std::uint32_t id = a.play(file, how);
+        a.finishLoading();
+        return id;
+    };
+
+    // 44.1 kHz stereo at the right pitch and length, and twice as high at twice the speed.
+    play("short.ogg", {});
+    Sound s = Sound::of(a, 0.4f);
+    CHECK(near(s.pitch(), 440, 6) && s.loud(0) > 0.05f && near(s.loud(0), s.loud(1), 1e-3f));
+    s = Sound::of(a, 0.3f);
+    CHECK(s.loud(0, 0.2f) < 1e-4f && a.activeVoices() == 0);
+    play("short.ogg", {.pitch = 2});
+    CHECK(near(Sound::of(a, 0.2f).pitch(), 880, 12));
+    a.stopAll();
+    CHECK(a.play("nothing.ogg", {}) == 0);
+    play("broken.ogg", {});
+    CHECK(Sound::of(a, 0.1f).loud(0) == 0 && a.activeVoices() == 0);
+
+    // Long files stay compressed, and go round without a gap.
+    AudioClip clip;
+    CHECK(AudioEngine::read(folder.path / "long.ogg", clip) && !clip.vorbis.empty() && clip.samples.empty() && near(clip.seconds(), 14, 0.05f));
+    a.music("long.ogg", 1, 0);
+    a.finishLoading();
+    s = Sound::of(a, 30);
+    CHECK(near(s.pitch(), 300, 2));
+    float quietest = 1;
+    for (int i = 5; i < 295; ++i) quietest = std::min(quietest, s.loud(0, static_cast<float>(i) * 0.1f, static_cast<float>(i + 1) * 0.1f));
+    CHECK(quietest > 0.8f * s.loud(0));
+    // Speech pushes music down. Then a new piece takes over, and the one that plays already is left alone.
+    a.play("tone.sfx", {.volume = 0.0001f, .group = SoundGroup::Voice});
+    a.finishLoading();
+    const float normal = s.loud(0);
+    CHECK(near(Sound::of(a, 1).loud(0, 0.7f) / normal, a.duck, 0.05f));
+    a.stopAll(true);
+    CHECK(a.activeVoices() == 1);
+    Sound::of(a, 3);
+    a.music("long.ogg", 1, 0.5f);
+    CHECK(a.activeVoices() == 1);
+    a.groupVolume[SoundGroup::Music] = 0.5f;
+    Sound::of(a, 0.1f);
+    CHECK(near(Sound::of(a, 0.5f).loud(0) / normal, 0.5f, 0.05f));
+    a.groupVolume[SoundGroup::Music] = 1;
+    a.music("tone.sfx", 1, 0.5f);
+    a.finishLoading();
+    CHECK(a.activeVoices() == 2);
+    Sound::of(a, 0.6f);
+    CHECK(a.activeVoices() == 1 && near(Sound::of(a, 0.5f).pitch(), 440, 4));
+    a.music("", 1, 0.2f);
+    s = Sound::of(a, 0.4f);
+    CHECK(s.loud(0, 0.3f) == 0 && s.jump() < 0.06f && a.activeVoices() == 0);
+
+    // Direction, distance and walls.
+    const std::uint32_t id = play("tone.sfx", {.loop = true, .position = {5, 0, 0}, .range = 30});
+    s = Sound::of(a, 0.2f);
+    CHECK(s.loud(1) > 1.8f * s.loud(0));
+    const float open = s.loud(1);
+    a.setBlocked(id, 1);
+    Sound::of(a, 1);
+    CHECK(Sound::of(a, 0.2f).loud(1) < 0.4f * open);
+    a.setBlocked(id, 0);
+    a.setListener(Vec3{10, 0, 0}, Vec3{1, 0, 0});
+    Sound::of(a, 1);
+    s = Sound::of(a, 0.2f);
+    CHECK(s.loud(0) > 1.8f * s.loud(1));
+    // Coming closer at 34 m/s it is a tenth higher.
+    a.setListener(Vec3{}, Vec3{1, 0, 0});
+    Sound passing;
+    for (int i = 0; i < 60; ++i) {
+        a.setVoicePosition(id, Vec3{0, 0, -30.0f + static_cast<float>(i) * 0.343f});
+        const Sound part = Sound::of(a, 0.01f);
+        if (i >= 30) passing.data.insert(passing.data.end(), part.data.begin(), part.data.end());
+    }
+    CHECK(near(passing.pitch(), 484, 9));
+    a.stop(id, 0.05f);
+    Sound::of(a, 0.1f);
+    CHECK(a.activeVoices() == 0);
+
+    // Too many and too loud at once.
+    for (int i = 0; i < 300; ++i) a.play("tone.sfx", {.loop = i < 10});
+    Sound::of(a, 0.1f);
+    s = Sound::of(a, 0.5f);
+    CHECK(a.stats().voices == 256 && a.stats().mixed == 64 && a.stats().limiter < 0.1f);
+    float peak = 0;
+    for (const float f : s.data) peak = std::max(peak, std::fabs(f));
+    CHECK(peak <= 1 && peak > 0.7f);
+    Sound::of(a, 6);
+    CHECK(a.activeVoices() == 10);
+    a.stopAll();
+
+    // An echo that is 60 dB down after the time it was given.
+    Reverb reverb;
+    RoomSound room;
+    room.level = 1;
+    room.decay = 1.5f;
+    room.damping = 0;
+    reverb.set(room);
+    Sound echo;
+    echo.data.assign(48000 * 4, 0);
+    std::vector<float> in(48000 * 2, 0.0f);
+    for (int i = 0; i < 24000; ++i) in[static_cast<std::size_t>(i)] = std::sin(static_cast<float>(i) * 0.05f) * 0.1f;
+    for (int i = 0; i < 200; ++i) reverb.process(in.data() + i * 480, echo.data.data() + i * 960, 480);
+    const float drop = 20 * std::log10(echo.loud(0, 0.5f, 0.6f) / echo.loud(0, 1.25f, 1.35f));
+    CHECK(near(drop, 30, 5));
+}
+
+void testAcoustics() {
+    World w;
+    Scene& s = w.scene;
+    const auto wall = [&](const Vec3& at, const Vec3& size) {
+        const Entity e = s.create("Wall");
+        s.add<Collider>(e).size = size;
+        s.transform(e).position = at;
+        s.markDirty(e);
+        return e;
+    };
+    wall({0, -0.5f, 0}, {400, 1, 400});
+    const auto room = [&](const Vec3& c, float size, float height) {
+        wall(c + Vec3{0, height + 0.5f, 0}, {size, 1, size});
+        for (const float side : {-1.0f, 1.0f}) {
+            wall(c + Vec3{side * (size / 2 + 0.5f), height / 2, 0}, {1, height, size});
+            wall(c + Vec3{0, height / 2, side * (size / 2 + 0.5f)}, {size, height, 1});
+        }
+    };
+    room({0, 0, 0}, 5, 3);
+    room({100, 0, 0}, 40, 16);
+    s.add<CharacterController>(s.create("Somebody"));
+    w.startPlay();
+    w.tick();
+    const auto at = [&](const Vec3& ear) {
+        Acoustics a;
+        a.survey(w.physics, ear);
+        return a;
+    };
+    const Acoustics small = at({0, 1.6f, 0});
+    const Acoustics hall = at({100, 1.6f, 0});
+    const Acoustics field = at({50, 1.6f, 100});
+    std::printf("  echo: room of 5 m %.2f s, hall of 40 m %.2f s, in the open %.0f%% sky\n", static_cast<double>(small.seconds), static_cast<double>(hall.seconds), static_cast<double>(field.open * 100));
+    CHECK(small.open == 0 && hall.open == 0 && field.open > 0.45f);
+    CHECK(small.seconds > 0.2f && small.seconds < 0.8f && hall.seconds > 1.5f && hall.seconds < 5);
+    CHECK(field.sound(Vec3{1, 0, 0}).level < 0.06f && small.sound(Vec3{1, 0, 0}).level > 0.3f);
+    CHECK(w.physics.openBetween({0, 1.6f, 0}, {2, 1.6f, 1}) && !w.physics.openBetween({0, 1.6f, 0}, {8, 1.6f, 0}));
+    CHECK(w.physics.openBetween({10, 1.6f, 0}, {2.9f, 1.6f, 0}));  // A sound in a wall is heard on this side of it.
+    CHECK(near(w.physics.wallDistance({0, 1.5f, 0}, {1, 0, 0}, 50), 2.5f, 1e-3f));
+    // With a device, though one that plays into nothing, the mixer runs on its own thread beside the game.
+    SDL_setenv("SDL_AUDIODRIVER", "dummy", 1);
+    if (w.audio.initialize()) {
+        w.audio.setRoot(fs::path(ORANGE_TEST_DATA));
+        const Entity source = s.create("Radio");
+        AudioSource& radio = s.add<AudioSource>(source);
+        radio.clip = "long.ogg";
+        radio.loop = true;
+        const Entity eye = s.create("Eye");
+        s.add<Camera>(eye);
+        for (int i = 0; i < 90; ++i) {
+            s.transform(eye).position = Vec3{static_cast<float>(i) * 0.1f, 1.6f, 0};
+            s.markDirty(eye);
+            if (i % 5 == 0) w.audio.play("short.ogg", {.position = {0, 1, 0}, .range = 20});
+            w.tick();
+            std::this_thread::sleep_for(std::chrono::milliseconds(8));
+        }
+        CHECK(w.audio.stats().voices > 0 && w.acoustics.size > 0);
+        w.audio.shutdown();
+    }
+    w.stopPlay();
+}
+
 // The tree has to find what a look at every single box finds, after any amount of coming, going and moving.
 void testBodyTree() {
     struct Item {
@@ -1988,7 +2192,7 @@ void testNavigation() {
     }
 }
 
-const std::pair<const char*, void (*)()> kTests[] = {{"scene", testScene}, {"prefabs", testPrefabs}, {"serialization", testSerialization}, {"physics", testPhysics}, {"characters", testCharacters}, {"mesh_colliders", testMeshColliders}, {"animation", testAnimation}, {"animation_graph", testAnimationGraph}, {"terrain", testTerrain}, {"scatter", testScatter}, {"decals", testDecals}, {"water", testWater}, {"sequence", testSequence}, {"ragdoll", testRagdoll}, {"limbs", testLimbs}, {"body_tree", testBodyTree}, {"tape", testTape}, {"lua_order", testLuaOrder}, {"island_game", testIslandGame}, {"navigation", testNavigation}, {"joints", testJoints}, {"scripts", testScripts}, {"script_kit", testScriptKit}, {"assets", testAssets}, {"textures", testTextures}, {"import", testImport}, {"import_hash", testHash}, {"jobs", testJobs},
+const std::pair<const char*, void (*)()> kTests[] = {{"scene", testScene}, {"prefabs", testPrefabs}, {"serialization", testSerialization}, {"physics", testPhysics}, {"characters", testCharacters}, {"mesh_colliders", testMeshColliders}, {"animation", testAnimation}, {"animation_graph", testAnimationGraph}, {"terrain", testTerrain}, {"scatter", testScatter}, {"decals", testDecals}, {"water", testWater}, {"sequence", testSequence}, {"ragdoll", testRagdoll}, {"limbs", testLimbs}, {"body_tree", testBodyTree}, {"tape", testTape}, {"lua_order", testLuaOrder}, {"island_game", testIslandGame}, {"navigation", testNavigation}, {"joints", testJoints}, {"audio", testAudio}, {"acoustics", testAcoustics}, {"scripts", testScripts}, {"script_kit", testScriptKit}, {"assets", testAssets}, {"textures", testTextures}, {"import", testImport}, {"import_hash", testHash}, {"jobs", testJobs},
                                                      {"render_graph", testRenderGraph}, {"audit", testAudit}, {"determinism", testDeterminism}, {"frame_rate", testFrameRate}};
 
 }  // namespace

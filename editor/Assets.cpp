@@ -105,7 +105,7 @@ void Editor::openAsset(const fs::path& path) {
         case AssetType::Animation:
             if (openGraph(name)) showPanel("Animation");
             break;
-        case AssetType::Sound: world_.audio.play(name, 0.8f, 1, false, Vec3{}, 0); break;
+        case AssetType::Sound: world_.audio.play(name, PlaySound{.volume = 0.8f, .group = SoundGroup::Interface}); break;
         default: break;
     }
 }

@@ -8,6 +8,7 @@
 #include "engine/anim/Ragdoll.h"
 #include "engine/anim/Sequence.h"
 #include "engine/assets/AssetLibrary.h"
+#include "engine/audio/Acoustics.h"
 #include "engine/audio/AudioEngine.h"
 #include "engine/fx/ParticleSystem.h"
 #include "engine/physics/PhysicsWorld.h"
@@ -46,7 +47,7 @@ public:
     }
 
     void startPlay(unsigned seed = 1234);
-    void stopPlay();
+    void stopPlay(bool keepMusic = false);
     void frame(float dt);  // Real time: runs as many ticks as needed.
     void tick();           // Exactly one tick.
 
@@ -77,6 +78,10 @@ public:
     AssetLibrary assets;
     PhysicsWorld physics;
     AudioEngine audio;
+    Acoustics acoustics;
+    void startSource(Entity e);  // Plays an AudioSource, from the beginning.
+    void stopSource(Entity e, float fade);
+    void carry(Entity e, std::uint32_t voice) { carried_.emplace_back(e, voice); }
     ParticleSystem particles;
     AnimationSystem animation;
     TerrainSystem terrains;
@@ -121,7 +126,13 @@ private:
     std::unordered_map<std::string, Json> sources_;  // To compare instances with. Null when missing.
     std::unordered_map<std::string, std::filesystem::file_time_type> sourceTimes_;
     std::vector<std::string> loadingPrefabs_;
-    std::unordered_map<Entity, std::uint32_t> voices_;
+    struct SourceVoice {
+        std::uint32_t id = 0;
+        float volume = 0;
+        float pitch = 0;
+    };
+    std::unordered_map<Entity, SourceVoice> voices_;  // Of every AudioSource, 0 if it is silent.
+    std::vector<std::pair<Entity, std::uint32_t>> carried_;  // Sounds that go where an entity goes.
 };
 
 }  // namespace orange

@@ -256,6 +256,8 @@ struct AudioSource {
     bool playOnStart = true;
     bool spatial = true;
     float range = 30.0f;
+    int group = 0;
+    static constexpr const char* kGroups[] = {"Effects", "Music", "Voice", "Ambience", "Interface"};
 
     template <class V>
     void reflect(V& v) {
@@ -266,6 +268,7 @@ struct AudioSource {
         v.field("playOnStart", playOnStart);
         v.field("spatial", spatial);
         v.field("range", range, orange::range(0.5f, 1000.0f, 0.2f));
+        v.field("group", group, choice(kGroups, "Has its own volume. Music and Ambience get quieter while a Voice speaks"));
     }
 };
 

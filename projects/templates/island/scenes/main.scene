@@ -4021,7 +4021,8 @@
      "clip": "sounds/sea.sfx",
      "loop": true,
      "volume": 0.5,
-     "range": 90
+     "range": 90,
+     "group": "Ambience"
     }
    }
   },

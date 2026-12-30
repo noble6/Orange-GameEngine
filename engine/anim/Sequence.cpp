@@ -361,7 +361,7 @@ void SequenceSystem::step(Scene& scene, AssetLibrary& assets, AudioEngine* audio
                 break;
             case SequenceTracks::Sound:
                 passed([&](const SequenceTracks::Key& k) {
-                    if (audio != nullptr && k.raw.is_string() && !k.raw.get_ref<const std::string&>().empty()) audio->play(k.raw.get<std::string>(), k.extra, 1, false, Vec3{}, 0);
+                    if (audio != nullptr && k.raw.is_string() && !k.raw.get_ref<const std::string&>().empty()) audio->play(k.raw.get<std::string>(), PlaySound{.volume = k.extra});
                 });
                 break;
             case SequenceTracks::Text: {

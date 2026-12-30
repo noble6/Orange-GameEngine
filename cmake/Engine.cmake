@@ -67,6 +67,9 @@ add_library(orange_engine STATIC
     engine/physics/PhysicsWorld.cpp
     engine/physics/BodyTree.cpp
     engine/audio/AudioEngine.cpp
+    engine/audio/Acoustics.cpp
+    engine/audio/Reverb.cpp
+    engine/audio/Vorbis.cpp
     engine/fx/ParticleSystem.cpp
     engine/script/ScriptEngine.cpp
     engine/graphics/RenderGraph.cpp

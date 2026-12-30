@@ -15,6 +15,8 @@ function Game_:start()
   self.beacons = Scene.find("Beacons"):children()
   self.sensitivity = Save.get("sensitivity", 0.12)
   Audio.volume(Save.get("volume", 0.7))
+  Audio.volume("Music", Save.get("music", 0.6))
+  Audio.music("sounds/island.ogg", { fade = 3 })
   Input.lock_mouse(false)
   Sequence.play(Scene.find("Title"))
 end
@@ -123,16 +125,21 @@ function Game_:pause(w, h)
     Audio.volume(volume)
     Save.set("volume", volume)
   end
-  local quick, moved = UI.slider(x, y + 116, 340, 46, "Mouse speed", self.sensitivity, 0.03, 0.3)
+  local music, tuned = UI.slider(x, y + 116, 340, 46, "Music", Audio.volume("Music"))
+  if tuned then
+    Audio.volume("Music", music)
+    Save.set("music", music)
+  end
+  local quick, moved = UI.slider(x, y + 174, 340, 46, "Mouse speed", self.sensitivity, 0.03, 0.3)
   if moved then
     self.sensitivity = quick
     Save.set("sensitivity", quick)
   end
-  if UI.button(x, y + 174, 340, 46, "Start again") then
+  if UI.button(x, y + 232, 340, 46, "Start again") then
     Game.pause(false)
     Scene.load("scenes/main.scene")
   end
-  if UI.button(x, y + 232, 340, 46, "Quit") then Game.quit() end
+  if UI.button(x, y + 290, 340, 46, "Quit") then Game.quit() end
 end
 
 function Game_:over(w, h)

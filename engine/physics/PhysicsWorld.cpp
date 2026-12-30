@@ -1335,6 +1335,34 @@ bool PhysicsWorld::raycast(const Vec3& origin, const Vec3& direction, float maxD
     return found;
 }
 
+float PhysicsWorld::wallDistance(const Vec3& origin, const Vec3& direction, float maxDistance) const {
+    float best = maxDistance;
+    tree_.ray(origin, direction, maxDistance, [&](int i) {
+        const Body& b = bodies_[static_cast<std::size_t>(i)];
+        RayHit hit;
+        if (!b.trigger && !b.character && b.type != RigidBody::Dynamic && rayBody(b, origin, direction, best, hit)) best = std::min(best, hit.distance);
+        return best;
+    });
+    return best;
+}
+
+bool PhysicsWorld::openBetween(const Vec3& a, const Vec3& b) const {
+    const float distance = length(b - a);
+    if (distance < 0.5f) return true;
+    const Vec3 direction = (b - a) * (1 / distance);
+    bool open = true;
+    tree_.ray(a, direction, distance - 0.4f, [&](int i) {
+        const Body& body = bodies_[static_cast<std::size_t>(i)];
+        RayHit hit;
+        if (body.trigger || body.character || body.type == RigidBody::Dynamic || !rayBody(body, a, direction, distance - 0.4f, hit)) return distance;
+        // Rays that start inside of something do not hit it. So the point is inside, and this is its own box.
+        if (body.mesh == nullptr && !rayBody(body, b, direction * -1.0f, distance, hit)) return distance;
+        open = false;
+        return -1.0f;
+    });
+    return open;
+}
+
 void PhysicsWorld::overlapSphere(const Vec3& center, float radius, std::vector<Entity>& out) const {
     Body probe;
     probe.shape = Collider::Sphere;

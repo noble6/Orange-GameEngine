@@ -12,6 +12,7 @@ struct Project {
     std::string about;
     nlohmann::json render;  // RenderSettings, null for the defaults.
     nlohmann::json input;   // Actions and their controls, see Input::actions.
+    nlohmann::json audio;   // Volumes of the sound groups, see AudioEngine::settings.
     std::filesystem::path root;
 
     bool load(const std::filesystem::path& directory);

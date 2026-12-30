@@ -1079,38 +1079,98 @@ int physicsOverlap(lua_State* L) {
     return 1;
 }
 
+int groupArgument(lua_State* L, const char* name) {
+    const int group = SoundGroup::find(name);
+    return group >= 0 ? group : luaL_error(L, "there is no sound group '%s', only Effects, Music, Voice, Ambience and Interface", name);
+}
+
+// Audio.play(file, {volume, pitch, position, range, on, group, loop, fade}) or Audio.play(entity), for its AudioSource.
+// Returns a number for Audio.stop and Audio.change. It says nothing about whether the sound can be heard, because
+// that differs between computers, and a recording has to play back the same on all of them.
 int audioPlay(lua_State* L) {
+    World& w = worldOf(L);
+    if (luaL_testudata(L, 1, kEntityMeta) != nullptr) {
+        const Entity e = toEntity(L, 1);
+        if (w.scene.get<AudioSource>(e) == nullptr) return luaL_error(L, "the entity has no AudioSource");
+        w.startSource(e);
+        return 0;
+    }
     const char* clip = luaL_checkstring(L, 1);
-    float volume = 1;
-    float pitch = 1;
-    float range = 0;
-    Vec3 position;
+    PlaySound how;
+    Entity on = kNoEntity;
     if (lua_istable(L, 2)) {
-        const auto number = [&](const char* key, float fallback) {
-            lua_getfield(L, 2, key);
-            const float v = static_cast<float>(luaL_optnumber(L, -1, static_cast<double>(fallback)));
+        const auto number = [&](const char* name, float otherwise) {
+            lua_getfield(L, 2, name);
+            const float v = static_cast<float>(luaL_optnumber(L, -1, static_cast<double>(otherwise)));
             lua_pop(L, 1);
             return v;
         };
-        volume = number("volume", 1);
-        pitch = number("pitch", 1);
+        lua_getfield(L, 2, "on");
+        if (!lua_isnil(L, -1)) {
+            on = toEntity(L, lua_gettop(L));
+            how.position = translationOf(w.scene.transform(on).world);
+            how.range = 40;
+        }
         lua_getfield(L, 2, "position");
         if (!lua_isnil(L, -1)) {
-            position = toVec3(L, -1);
-            range = 40;
+            how.position = toVec3(L, lua_gettop(L));
+            how.range = 40;
         }
-        lua_pop(L, 1);
-        range = number("range", range);
+        lua_getfield(L, 2, "group");
+        if (!lua_isnil(L, -1)) how.group = groupArgument(L, luaL_checkstring(L, -1));
+        lua_getfield(L, 2, "loop");
+        how.loop = lua_toboolean(L, -1) != 0;
+        lua_pop(L, 4);
+        how.volume = number("volume", 1);
+        how.pitch = number("pitch", 1);
+        how.fade = number("fade", 0);
+        how.range = number("range", how.range);
     }
-    worldOf(L).audio.play(clip, volume, pitch, false, position, range);
+    const std::uint32_t id = w.audio.play(clip, how);
+    if (on != kNoEntity) w.carry(on, id);
+    lua_pushinteger(L, id);
+    return 1;
+}
+
+// Audio.stop(sound or entity, seconds)
+int audioStop(lua_State* L) {
+    World& w = worldOf(L);
+    const float fade = static_cast<float>(luaL_optnumber(L, 2, 0.05));
+    if (luaL_testudata(L, 1, kEntityMeta) != nullptr) w.stopSource(toEntity(L, 1), fade);
+    else w.audio.stop(static_cast<std::uint32_t>(luaL_checkinteger(L, 1)), fade);
     return 0;
 }
 
-// Loudness of everything, 0 to 1.
+// Audio.change(sound, volume, pitch, seconds)
+int audioChange(lua_State* L) {
+    worldOf(L).audio.change(static_cast<std::uint32_t>(luaL_checkinteger(L, 1)), static_cast<float>(luaL_checknumber(L, 2)), static_cast<float>(luaL_optnumber(L, 3, 1)),
+                            static_cast<float>(luaL_optnumber(L, 4, 0.1)));
+    return 0;
+}
+
+// Audio.music(file, {volume, fade}), or nil for silence.
+int audioMusic(lua_State* L) {
+    float volume = 1;
+    float fade = 1.5f;
+    if (lua_istable(L, 2)) {
+        lua_getfield(L, 2, "volume");
+        volume = static_cast<float>(luaL_optnumber(L, -1, 1));
+        lua_getfield(L, 2, "fade");
+        fade = static_cast<float>(luaL_optnumber(L, -1, 1.5));
+        lua_pop(L, 2);
+    }
+    worldOf(L).audio.music(luaL_optstring(L, 1, ""), volume, fade);
+    return 0;
+}
+
+// Loudness of everything or of one group, 0 to 1: Audio.volume(0.5), Audio.volume("Music", 0.5). Returns it.
 int audioVolume(lua_State* L) {
     AudioEngine& audio = worldOf(L).audio;
-    if (lua_isnumber(L, 1)) audio.masterVolume = std::clamp(static_cast<float>(lua_tonumber(L, 1)), 0.0f, 1.0f);
-    lua_pushnumber(L, static_cast<double>(audio.masterVolume));
+    const bool all = lua_isnoneornil(L, 1) || lua_type(L, 1) == LUA_TNUMBER;
+    float& volume = all ? audio.masterVolume : audio.groupVolume[static_cast<std::size_t>(groupArgument(L, luaL_checkstring(L, 1)))];
+    const int value = all ? 1 : 2;
+    if (lua_isnumber(L, value)) volume = std::clamp(static_cast<float>(lua_tonumber(L, value)), 0.0f, 1.0f);
+    lua_pushnumber(L, static_cast<double>(volume));
     return 1;
 }
 
@@ -1536,7 +1596,7 @@ void ScriptEngine::start(unsigned seed) {
     setFunctions(L, "Limbs", {{"look", limbsLook}, {"reach", limbsReach}});
     setFunctions(L, "Sequence", {{"play", sequencePlay}, {"stop", sequenceStop}, {"skip", sequenceSkip}, {"time", sequenceTime}});
     setFunctions(L, "Water", {{"height", waterHeight}, {"depth", waterDepth}});
-    setFunctions(L, "Audio", {{"play", audioPlay}, {"volume", audioVolume}});
+    setFunctions(L, "Audio", {{"play", audioPlay}, {"stop", audioStop}, {"change", audioChange}, {"music", audioMusic}, {"volume", audioVolume}});
     setFunctions(L, "UI", {{"text", uiText}, {"rect", uiRect}, {"image", uiImage}, {"size", uiSize}});
     setFunctions(L, "Debug", {{"line", debugLine}});
     setFunctions(L, "Time", {{"scale", timeScale}, {"now", timeNow}});

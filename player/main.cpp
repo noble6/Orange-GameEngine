@@ -241,6 +241,7 @@ int main(int argc, char** argv) {
         }
         world.assets.setRoot(project.root);
         world.audio.setRoot(project.root);
+        world.audio.load(project.audio);
         if (!o.replay.empty()) return tape.load(o.replay);
         return world.scene.loadFile(world.assets.resolve(project.startScene).string()) && applyOverrides(world, o.overrides);
     };

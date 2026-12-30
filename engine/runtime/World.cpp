@@ -34,7 +34,7 @@ void World::startPlay(unsigned seed) {
     audio.setPaused(false);
 }
 
-void World::stopPlay() {
+void World::stopPlay(bool keepMusic) {
     if (!playing_) return;
     playing_ = false;
     scripts.stop();
@@ -45,8 +45,10 @@ void World::stopPlay() {
     physics.stop();
     navigation.stop();
     particles.clear();
-    audio.stopAll();
+    audio.stopAll(keepMusic);
+    acoustics.clear();
     voices_.clear();
+    carried_.clear();
     interpolated_.clear();
     destroyQueue_.clear();
     debugLines.vertices.clear();
@@ -166,9 +168,11 @@ void World::flushDestroyed() {
             stack.pop_back();
             if (Script* s = scene.get<Script>(c)) scripts.entityDestroyed(*s);
             if (const auto v = voices_.find(c); v != voices_.end()) {
-                audio.stop(v->second);
+                // What ends by itself may finish: the sound of a coin outlives the coin.
+                if (const AudioSource* a = scene.get<AudioSource>(c); a == nullptr || a->loop) audio.stop(v->second.id, 0.05f);
                 voices_.erase(v);
             }
+            std::erase_if(carried_, [&](const auto& item) { return item.first == c; });
             const std::vector<Entity>& children = scene.transform(c).children;
             stack.insert(stack.end(), children.begin(), children.end());
         }
@@ -177,21 +181,44 @@ void World::flushDestroyed() {
     destroyQueue_.clear();
 }
 
+void World::startSource(Entity e) {
+    const AudioSource& a = *scene.get<AudioSource>(e);
+    stopSource(e, 0.01f);
+    PlaySound how;
+    how.volume = a.volume;
+    how.pitch = a.pitch;
+    how.loop = a.loop;
+    how.position = translationOf(scene.transform(e).world);
+    how.range = a.spatial ? a.range : 0.0f;
+    how.group = a.group;
+    voices_[e] = {a.clip.empty() ? 0 : audio.play(a.clip, how), a.volume, a.pitch};
+}
+
+void World::stopSource(Entity e, float fade) {
+    SourceVoice& v = voices_[e];
+    audio.stop(v.id, fade);
+    v.id = 0;
+}
+
 void World::startAudio() {
     Pool<AudioSource>& pool = scene.pool<AudioSource>();
     for (std::size_t i = 0; i < pool.size(); ++i) {
         const Entity e = pool.entities()[i];
         const AudioSource& a = pool.data()[i];
-        const Mat4& w = scene.transform(e).world;
-        const Vec3 p{w.m[3][0], w.m[3][1], w.m[3][2]};
         const auto it = voices_.find(e);
         if (it == voices_.end()) {
-            const bool wanted = a.playOnStart && !a.clip.empty() && scene.activeInHierarchy(e);
-            voices_[e] = wanted ? audio.play(a.clip, a.volume, a.pitch, a.loop, p, a.spatial ? a.range : 0.0f) : 0;
-        } else if (it->second != 0 && a.spatial) {
-            audio.setVoicePosition(it->second, p);
+            if (a.playOnStart && scene.activeInHierarchy(e)) startSource(e);
+            else voices_[e] = {};
+            continue;
         }
+        SourceVoice& v = it->second;
+        if (v.id == 0) continue;
+        if (a.spatial) audio.setVoicePosition(v.id, translationOf(scene.transform(e).world));
+        if (a.volume != v.volume || a.pitch != v.pitch) audio.change(v.id, v.volume = a.volume, v.pitch = a.pitch, 0);
     }
+    for (const auto& [e, id] : carried_) audio.setVoicePosition(id, translationOf(scene.transform(e).world));
+    if (carried_.size() > 256) carried_.erase(carried_.begin(), carried_.begin() + 128);  // The oldest are long over.
+    if (CameraView view; audio.active() && activeCamera(view)) acoustics.update(physics, audio, view.position, rotate(view.rotation, Vec3{1, 0, 0}));
 }
 
 void World::tick() {
@@ -307,7 +334,7 @@ void World::changeScene() {
     if (nextScene_.empty()) return;
     const std::string path = std::move(nextScene_);
     nextScene_.clear();
-    stopPlay();
+    stopPlay(true);
     if (scene.loadFile(assets.resolve(path).string())) startPlay(seed_);
     else quitRequested = true;
 }

@@ -33,7 +33,7 @@ A game engine and editor for Linux, written in C++20 and Vulkan, that treats per
 * **Navigation:** walkable ground found from the colliders in milliseconds, paths, and agents that make way for each other
 * **Physics:** terrain, boxes, spheres, capsules and triangle meshes, joints with motors, limits, springs and breaking force, triggers, character controller, ray casts
 * **Scripting:** Lua 5.4 with properties in the Inspector
-* **Audio:** positional mixer, WAV files, synthesized effects
+* **Audio:** echo and muffling measured from the level itself, streamed Ogg Vorbis music, WAV files and synthesized effects, groups with ducking, Doppler shift, mixer panel
 * **Assets:** glTF, OBJ and common image formats, imported and compressed in the background, kept in a cache, and textures that stream only the detail in view
 
 ![Beacon Island, one of the templates](docs/images/island.jpg)
@@ -103,6 +103,7 @@ These numbers describe one synthetic scene on one computer. Run the command on y
 
 * [Scripting](docs/scripting.md)
 * [Assets, import and streaming](docs/assets.md)
+* [Sound](docs/sound.md)
 * [Prefabs](docs/prefabs.md)
 * [Going back in time](docs/replay.md)
 * [Animation](docs/animation.md)

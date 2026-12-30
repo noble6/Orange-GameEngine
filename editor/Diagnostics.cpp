@@ -100,6 +100,60 @@ void Editor::recordHistory() {
     if (frameHistory_.size() > 400) frameHistory_.pop_front();
 }
 
+// The mixer: what every group does right now, how loud it is meant to be, and the room the listener is in.
+void Editor::drawSound() {
+    if (!beginPanel("Sound")) return;
+    AudioEngine& a = world_.audio;
+    const AudioStats now = a.stats();
+    if (!a.active()) ImGui::TextDisabled("No sound device");
+    const float fall = ImGui::GetIO().DeltaTime * 1.2f;
+    bool changed = false;
+    const auto strip = [&](const char* name, float level, float& meter, float& volume) {
+        meter = std::max(level, meter - fall);
+        ImGui::PushID(name);
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted(name);
+        ImGui::SameLine(92);
+        ImGui::SetNextItemWidth(150);
+        ImGui::SliderFloat("##volume", &volume, 0, 1.5f, "%.2f");
+        changed |= ImGui::IsItemDeactivatedAfterEdit();
+        ImGui::SameLine();
+        const ImVec2 p = ImGui::GetCursorScreenPos();
+        const ImVec2 size(std::max(ImGui::GetContentRegionAvail().x, 60.0f), ImGui::GetFrameHeight());
+        ImDrawList* list = ImGui::GetWindowDrawList();
+        const float y = p.y + size.y * 0.5f;
+        // In decibels, from -48 to 0.
+        const float part = meter > 1e-4f ? std::clamp(1 + 20 * std::log10(meter) / 48, 0.0f, 1.0f) : 0.0f;
+        list->AddRectFilled(ImVec2(p.x, y - 4), ImVec2(p.x + size.x, y + 4), IM_COL32(255, 255, 255, 14), 4);
+        if (part > 0) list->AddRectFilled(ImVec2(p.x, y - 4), ImVec2(p.x + size.x * part, y + 4), part > 0.97f ? IM_COL32(255, 90, 70, 255) : kAccent, 4);
+        ImGui::Dummy(size);
+        ImGui::PopID();
+    };
+    strip("Master", now.peak, meters_[SoundGroup::Count], a.masterVolume);
+    ImGui::Separator();
+    for (std::size_t g = 0; g < SoundGroup::Count; ++g) strip(SoundGroup::kNames[g], now.levels[g], meters_[g], a.groupVolume[g]);
+    ImGui::Separator();
+    ImGui::SetNextItemWidth(150);
+    ImGui::SliderFloat("Music while somebody speaks", &a.duck, 0, 1, "%.2f");
+    changed |= ImGui::IsItemDeactivatedAfterEdit();
+    ImGui::SetNextItemWidth(150);
+    ImGui::SliderFloat("Echo of rooms", &a.echo, 0, 1.5f, "%.2f");
+    changed |= ImGui::IsItemDeactivatedAfterEdit();
+    // While the game runs these are only tried out, like everything else that is changed then.
+    if (changed && !playing()) {
+        project_.audio = a.settings();
+        project_.save();
+    }
+    ImGui::Text("%d sounds, %d of them mixed%s", now.voices, now.mixed, now.limiter < 0.98f ? ", held down because it is too loud" : "");
+    if (playing()) {
+        const Acoustics& r = world_.acoustics;
+        ImGui::Text("The listener's room: walls %.0f m away, %.0f%% open, %.1f s of echo", static_cast<double>(r.size), static_cast<double>(r.open * 100), static_cast<double>(r.seconds));
+    } else {
+        ImGui::TextDisabled("Echo and walls between sounds and the camera are found from the colliders while the game runs");
+    }
+    ImGui::End();
+}
+
 void Editor::drawProfiler() {
     if (!beginPanel("Profiler")) return;
     const RenderStats& s = app_.renderer.stats();

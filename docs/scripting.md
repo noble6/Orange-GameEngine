@@ -72,7 +72,7 @@ Properties: `name`, `active`, `position`, `rotation` (degrees), `scale`, `veloci
 | `Water` | `height(x, z)` returns the height of the waves and their normal, or nil. `depth(point)` is how far under water a point is |
 | `Task` | Functions that wait, see below |
 | `Save` | `get(name, default)`, `set(name, value)`, `clear()` |
-| `Audio` | `play(file, {volume, pitch, position, range})`, `volume(value)` |
+| `Audio` | `play(file, options)`, `stop(sound, seconds)`, `change(sound, volume, pitch, seconds)`, `music(file, {volume, fade})`, `volume(group, value)`, see [sound](sound.md) |
 | `UI` | `text(x, y, text, size, color, align)`, `rect(x, y, w, h, color, rounding)`, `image(x, y, w, h, file, color, rounding)`, `size()`, and menus, see below |
 | `Debug` | `line(from, to, color)` |
 | `Time` | `scale(value)`, `now()` |

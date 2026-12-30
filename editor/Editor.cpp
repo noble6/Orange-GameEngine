@@ -28,7 +28,7 @@ AssetType assetType(const fs::path& path) {
     if (x == ".terrain") return AssetType::Terrain;
     if (x == ".anim") return AssetType::Animation;
     if (x == ".tape") return AssetType::Recording;
-    if (x == ".wav" || x == ".sfx") return AssetType::Sound;
+    if (x == ".wav" || x == ".ogg" || x == ".sfx") return AssetType::Sound;
     return AssetType::Other;
 }
 
@@ -79,7 +79,7 @@ Editor::Editor(App& app, std::string settingsDirectory) : app_(app), world_(app.
 // ---- Settings and projects ----------------------------------------------------------------------------
 
 void Editor::defaultPanels() {
-    for (const char* name : {"Viewport", "Hierarchy", "Inspector", "Assets", "Console", "Profiler", "Optimizer", "Environment", "Render Settings", "Material", "Terrain", "Input"}) panels_[name] = name != std::string("Input");
+    for (const char* name : {"Viewport", "Hierarchy", "Inspector", "Assets", "Console", "Profiler", "Optimizer", "Environment", "Render Settings", "Material", "Terrain", "Sound", "Input"}) panels_[name] = name != std::string("Input");
     panels_["Render Graph"] = false;
     panels_["Script"] = false;
     panels_["Animation"] = false;
@@ -134,6 +134,7 @@ bool Editor::openProject(const fs::path& directory) {
     }
     app_.renderer.settings = RenderSettings{};
     app_.renderer.settings.load(project_.render);
+    world_.audio.load(project_.audio);
     app_.renderer.settings.loadEnvironment();
     measuredBase_ = 0;
     fitMessage_.clear();
@@ -333,6 +334,7 @@ void Editor::stop() {
     tape_.eject(world_);
     seekTarget_ = -1;
     world_.stopPlay();
+    world_.audio.load(project_.audio);  // The game may have changed them.
     world_.paused = false;
     world_.input.setActions(project_.input);
     world_.scene.load(playSnapshot_);
@@ -1094,7 +1096,7 @@ void Editor::defaultLayout(ImGuiID dockspace) {
     for (const char* name : {"Viewport", "Script", "Render Graph"}) ImGui::DockBuilderDockWindow(name, center);
     ImGui::DockBuilderDockWindow("Hierarchy", left);
     for (const char* name : {"Inspector", "Material", "Terrain", "Environment", "Render Settings", "Input"}) ImGui::DockBuilderDockWindow(name, right);
-    for (const char* name : {"Assets", "Console", "Animation", "Sequencer", "Profiler", "Optimizer"}) ImGui::DockBuilderDockWindow(name, bottom);
+    for (const char* name : {"Assets", "Console", "Animation", "Sequencer", "Profiler", "Optimizer", "Sound"}) ImGui::DockBuilderDockWindow(name, bottom);
     ImGui::DockBuilderFinish(dockspace);
 }
 
@@ -1103,7 +1105,7 @@ bool Editor::beginPanel(const char* name, ImGuiWindowFlags flags) {
     if (!open) return false;
     if (focusPanel_ == name) ImGui::SetNextWindowFocus();
     // A panel that a saved layout does not know yet joins the one it belongs with.
-    const bool low = std::string(name) == "Animation" || std::string(name) == "Sequencer" || std::string(name) == "Profiler" || std::string(name) == "Optimizer";
+    const bool low = std::string(name) == "Animation" || std::string(name) == "Sequencer" || std::string(name) == "Profiler" || std::string(name) == "Optimizer" || std::string(name) == "Sound";
     if (const ImGuiWindow* beside = ImGui::FindWindowByName(low ? "Assets" : "Inspector"); beside != nullptr && beside->DockId != 0) ImGui::SetNextWindowDockID(beside->DockId, ImGuiCond_FirstUseEver);
     const bool visible = ImGui::Begin(name, &open, flags | ImGuiWindowFlags_NoCollapse);
     if (visible) return true;
@@ -1554,6 +1556,7 @@ RenderView Editor::frame(float dt) {
     drawScriptEditor();
     drawConsole();
     drawProfiler();
+    drawSound();
     drawRenderGraph();
     drawOptimizer();
     drawRenderSettings();

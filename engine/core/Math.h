@@ -170,6 +170,8 @@ inline Vec3 transformPoint(const Mat4& m, const Vec3& p) noexcept {
     return Vec3{r.x, r.y, r.z};
 }
 
+inline Vec3 translationOf(const Mat4& m) noexcept { return Vec3{m.m[3][0], m.m[3][1], m.m[3][2]}; }
+
 inline Vec3 transformDirection(const Mat4& m, const Vec3& d) noexcept {
     const Vec4 r = m * Vec4{d.x, d.y, d.z, 0.0f};
     return Vec3{r.x, r.y, r.z};

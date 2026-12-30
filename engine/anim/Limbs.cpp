@@ -12,8 +12,6 @@
 namespace orange {
 namespace {
 
-Vec3 originOf(const Mat4& m) { return Vec3{m.m[3][0], m.m[3][1], m.m[3][2]}; }
-
 Quat rotationOf(const Mat4& m) {
     Vec3 p, s;
     Quat q;
@@ -58,7 +56,7 @@ Vec3 within(const Vec3& from, const Vec3& to, float most) {
 }  // namespace
 
 void LimbSystem::reach(const Rig& rig, std::vector<Mat4>& nodes, int a, int b, int c, const Vec3& target, const Vec3& front) {
-    const auto at = [&](int n) { return originOf(nodes[static_cast<std::size_t>(n)]); };
+    const auto at = [&](int n) { return translationOf(nodes[static_cast<std::size_t>(n)]); };
     const Vec3 pa = at(a);
     const Vec3 pb = at(b);
     const Vec3 pc = at(c);
@@ -111,7 +109,7 @@ void LimbSystem::findBones(const Rig& rig, const Limbs& l, Bones& out) {
     for (std::size_t i = 0; i < rig.nodes.size(); ++i) {
         const int parent = rig.nodes[i].parent;
         if (parent < 0 || (parent != out.foot[0] && parent != out.foot[1])) continue;
-        const Vec3 toe = originOf(rest[i]) - originOf(rest[static_cast<std::size_t>(parent)]);
+        const Vec3 toe = translationOf(rest[i]) - translationOf(rest[static_cast<std::size_t>(parent)]);
         if (std::fabs(toe.z) > std::fabs(toe.x)) out.front = Vec3{0, 0, toe.z > 0 ? 1.0f : -1.0f};
     }
 }
@@ -135,7 +133,7 @@ void LimbSystem::update(Scene& scene, AssetLibrary& assets, const PhysicsWorld& 
         for (Direction* d : {&s.normal[0], &s.normal[1], &s.look}) d->before = d->now;
         animation.plainPose(scene, assets, e, nodes);
         const Mat4& model = scene.transform(e).world;
-        const Vec3 base = originOf(model);
+        const Vec3 base = translationOf(model);
 
         Entity body = e;
         const CharacterController* controller = nullptr;
@@ -152,8 +150,8 @@ void LimbSystem::update(Scene& scene, AssetLibrary& assets, const PhysicsWorld& 
             float lowest = l.reach;
             for (int f = 0; f < 2; ++f) {
                 const std::size_t foot = static_cast<std::size_t>(s.bones.foot[f]);
-                const Vec3 p = transformPoint(model, originOf(nodes[foot]));
-                const float ankle = transformPoint(model, originOf(rest[foot])).y - base.y;
+                const Vec3 p = transformPoint(model, translationOf(nodes[foot]));
+                const float ankle = transformPoint(model, translationOf(rest[foot])).y - base.y;
                 RayHit hit;
                 float height = 0;
                 Vec3 normal{0, 1, 0};
@@ -179,13 +177,13 @@ void LimbSystem::update(Scene& scene, AssetLibrary& assets, const PhysicsWorld& 
             point = s.point;
             wants = true;
         } else if (scene.valid(target)) {
-            point = originOf(scene.transform(target).world);
+            point = translationOf(scene.transform(target).world);
             // At the face of a character, not at its feet.
             if (const CharacterController* other = scene.get<CharacterController>(target)) point.y += other->height * 0.92f;
             wants = true;
         }
         if (wants && s.bones.head >= 0 && !limp) {
-            const Vec3 d = normalizedOrZero(transformPoint(inverse(model), point) - originOf(nodes[static_cast<std::size_t>(s.bones.head)]));
+            const Vec3 d = normalizedOrZero(transformPoint(inverse(model), point) - translationOf(nodes[static_cast<std::size_t>(s.bones.head)]));
             const float most = radians(l.lookAngle);
             // Nobody turns the head to what is behind. A little hysteresis, so it does not flicker at the edge.
             wants = angleBetween(s.bones.front, d) < most + radians(s.looking.now > 0.1f ? 35.0f : 20.0f);
@@ -219,7 +217,7 @@ void LimbSystem::apply(Scene& scene, const Rig& rig, Entity e, float lag, bool s
     const Mat4& model = shown ? scene.transform(e).display : scene.transform(e).world;
     const Mat4 toModel = inverse(model);
     const auto parentOf = [&](int n) { return rig.nodes[static_cast<std::size_t>(n)].parent; };
-    const auto at = [&](int n) { return originOf(nodes[static_cast<std::size_t>(n)]); };
+    const auto at = [&](int n) { return translationOf(nodes[static_cast<std::size_t>(n)]); };
 
     if (const float on = s.grounded.at(lag); on > 0.01f && b.foot[0] >= 0 && b.foot[1] >= 0) {
         const Vec3 up = transformDirection(toModel, Vec3{0, 1, 0});  // One meter, in the units of the model.

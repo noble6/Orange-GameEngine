@@ -73,9 +73,14 @@ CHARACTER = {
 
 def begin(folder, title, about, materials, scripts, character=True):
     make_samples.ROOT = OUT / folder
+    music = {}
     if make_samples.ROOT.exists():
+        music = {f: f.read_bytes() for f in make_samples.ROOT.rglob("*.ogg")}  # Made by make_music.py.
         shutil.rmtree(make_samples.ROOT)
     write("project.json", {"name": title, "startScene": "scenes/main.scene", "about": about})
+    for file, data in music.items():
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_bytes(data)
     for name in materials:
         write(mat(name), MATERIALS[name])
     for source, target in scripts.items():
@@ -420,7 +425,7 @@ def island():
     s.add("Pines", (0, 0, 0), Scatter={"thing": "prefabs/pine.prefab", "radius": 50, "clearing": 11, "spacing": 5.6, "coverage": 0.36, "clumps": 0.7, "layer": "Ground", "maxSlope": 34, "seed": 3})
     s.add("Bushes", (0, 0, 0), Scatter={"thing": "prefabs/bush.prefab", "radius": 52, "clearing": 9, "spacing": 3.4, "coverage": 0.3, "clumps": 0.7, "layer": "Ground", "seed": 5})
     s.add("Rocks", (0, 0, 0), Scatter={"thing": "builtin:rock", "material": mat("rock"), "radius": 90, "clearing": 48, "spacing": 5, "coverage": 0.22, "clumps": 0.4, "minScale": 0.4, "maxScale": 2.6, "followGround": 1, "sink": 0.15, "maxSlope": 60, "seed": 7, "underwater": True})
-    s.add("Sea sound", (0, 1, 48), AudioSource={"clip": "sounds/sea.sfx", "loop": True, "volume": 0.5, "range": 90})
+    s.add("Sea sound", (0, 1, 48), AudioSource={"clip": "sounds/sea.sfx", "loop": True, "volume": 0.5, "range": 90, "group": "Ambience"})
 
     # The three sequences and their cameras.
     cameras = s.group("Cameras")

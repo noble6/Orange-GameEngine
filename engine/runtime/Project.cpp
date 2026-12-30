@@ -19,6 +19,7 @@ bool Project::load(const std::filesystem::path& directory) {
         about = j.value("about", std::string());
         render = j.value("render", nlohmann::json());
         input = j.value("input", nlohmann::json());
+        audio = j.value("audio", nlohmann::json());
         root = std::filesystem::absolute(directory).lexically_normal();
         return true;
     } catch (const std::exception& e) {
@@ -33,6 +34,7 @@ bool Project::save() const {
     if (!about.empty()) j["about"] = about;
     if (render.is_object()) j["render"] = render;
     if (input.is_object() && !input.empty()) j["input"] = input;
+    if (audio.is_object() && !audio.empty()) j["audio"] = audio;
     out << j.dump(2) << '\n';
     return static_cast<bool>(out.flush());
 }
