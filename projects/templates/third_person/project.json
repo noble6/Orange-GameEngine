@@ -1,0 +1,5 @@
+{
+ "name": "Third Person",
+ "startScene": "scenes/main.scene",
+ "about": "Animated character with an orbit camera on rolling hills."
+}

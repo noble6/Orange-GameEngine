@@ -1,0 +1,5 @@
+{
+ "name": "First Person",
+ "startScene": "scenes/main.scene",
+ "about": "Walk, look, pick up and throw things in a lit building."
+}

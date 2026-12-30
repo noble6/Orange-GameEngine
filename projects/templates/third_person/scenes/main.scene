@@ -1,0 +1,3219 @@
+{
+ "version": 1,
+ "environment": {
+  "skyTop": [
+   0.12,
+   0.3,
+   0.68
+  ],
+  "skyHorizon": [
+   0.62,
+   0.74,
+   0.88
+  ],
+  "ground": [
+   0.3,
+   0.29,
+   0.26
+  ],
+  "skyIntensity": 1.0,
+  "ambient": 1.0,
+  "fogColor": [
+   0.6,
+   0.72,
+   0.86
+  ],
+  "fogDensity": 0.004,
+  "exposure": 1.0,
+  "bloom": 0.05
+ },
+ "entities": [
+  {
+   "id": "6b01a1c12a3a2107",
+   "name": "Sun",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      20,
+      0
+     ],
+     "rotation": [
+      -0.387912,
+      0.274708,
+      0.122308,
+      0.871264
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    "Light": {
+     "type": "Directional",
+     "color": [
+      1.0,
+      0.95,
+      0.86
+     ],
+     "intensity": 3.4
+    }
+   }
+  },
+  {
+   "id": "6b0404f2b09490b9",
+   "name": "Main Camera",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      2.4,
+      13.5
+     ],
+     "rotation": [
+      -0.087156,
+      0.0,
+      0.0,
+      0.996195
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    "Camera": {
+     "fov": 62
+    }
+   }
+  },
+  {
+   "id": "48007596a28f5b37",
+   "name": "Terrain",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "models/terrain.obj",
+     "material": "materials/ground.mat"
+    },
+    "Collider": {
+     "shape": "Mesh"
+    }
+   }
+  },
+  {
+   "id": "d7e11b1b7aa6540d",
+   "name": "Player",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      0.1,
+      9
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    "CharacterController": {
+     "radius": 0.32,
+     "height": 1.8
+    },
+    "Script": {
+     "file": "scripts/player.lua",
+     "properties": {}
+    }
+   }
+  },
+  {
+   "id": "fd5e5ee3374cb757",
+   "name": "Body",
+   "parent": "d7e11b1b7aa6540d",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    "Animator": {
+     "rig": "models/character.glb",
+     "clip": "Idle"
+    }
+   }
+  },
+  {
+   "id": "79827b7acaea0519",
+   "name": "Body 1",
+   "parent": "fd5e5ee3374cb757",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "models/character.glb#mesh0.0",
+     "material": "models/character.glb#material0"
+    }
+   }
+  },
+  {
+   "id": "f69542b8cecf8a17",
+   "name": "Body 2",
+   "parent": "fd5e5ee3374cb757",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "models/character.glb#mesh0.1",
+     "material": "models/character.glb#material1"
+    }
+   }
+  },
+  {
+   "id": "2eff2f128330550f",
+   "name": "Body 3",
+   "parent": "fd5e5ee3374cb757",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "models/character.glb#mesh0.2",
+     "material": "models/character.glb#material2"
+    }
+   }
+  },
+  {
+   "id": "870d6796814d31e9",
+   "name": "Body 4",
+   "parent": "fd5e5ee3374cb757",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "models/character.glb#mesh0.3",
+     "material": "models/character.glb#material3"
+    }
+   }
+  },
+  {
+   "id": "c9d4d0203c6e3097",
+   "name": "Course",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    }
+   }
+  },
+  {
+   "id": "039d74ed00d0722d",
+   "name": "Step",
+   "parent": "c9d4d0203c6e3097",
+   "components": {
+    "Transform": {
+     "position": [
+      -6,
+      0.15,
+      1.0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      3,
+      0.3,
+      0.9
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:cube",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Box"
+    }
+   }
+  },
+  {
+   "id": "eeca8c285efcea77",
+   "name": "Step",
+   "parent": "c9d4d0203c6e3097",
+   "components": {
+    "Transform": {
+     "position": [
+      -6,
+      0.45,
+      0.1
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      3,
+      0.9,
+      0.9
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:cube",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Box"
+    }
+   }
+  },
+  {
+   "id": "6d9deeee95da5109",
+   "name": "Step",
+   "parent": "c9d4d0203c6e3097",
+   "components": {
+    "Transform": {
+     "position": [
+      -6,
+      0.75,
+      -0.8
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      3,
+      1.5,
+      0.9
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:cube",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Box"
+    }
+   }
+  },
+  {
+   "id": "25199d6011bb55f9",
+   "name": "Step",
+   "parent": "c9d4d0203c6e3097",
+   "components": {
+    "Transform": {
+     "position": [
+      -6,
+      1.05,
+      -1.7
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      3,
+      2.1,
+      0.9
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:cube",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Box"
+    }
+   }
+  },
+  {
+   "id": "c056855fcb33444b",
+   "name": "Step",
+   "parent": "c9d4d0203c6e3097",
+   "components": {
+    "Transform": {
+     "position": [
+      -6,
+      1.35,
+      -2.6
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      3,
+      2.7,
+      0.9
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:cube",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Box"
+    }
+   }
+  },
+  {
+   "id": "ebe718df3b74e9fb",
+   "name": "Step",
+   "parent": "c9d4d0203c6e3097",
+   "components": {
+    "Transform": {
+     "position": [
+      -6,
+      1.65,
+      -3.5
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      3,
+      3.3,
+      0.9
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:cube",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Box"
+    }
+   }
+  },
+  {
+   "id": "b1a4a4f93b91e573",
+   "name": "Landing",
+   "parent": "c9d4d0203c6e3097",
+   "components": {
+    "Transform": {
+     "position": [
+      -6,
+      1.65,
+      -7.4
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      3,
+      3.3,
+      5
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:cube",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Box"
+    }
+   }
+  },
+  {
+   "id": "6fd5ca040ad67e73",
+   "name": "Ramp",
+   "parent": "c9d4d0203c6e3097",
+   "components": {
+    "Transform": {
+     "position": [
+      5.5,
+      1.05,
+      -1.2
+     ],
+     "rotation": [
+      0.156434,
+      0.0,
+      0.0,
+      0.987688
+     ],
+     "scale": [
+      3,
+      0.3,
+      7.6
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:cube",
+     "material": "materials/block.mat"
+    },
+    "Collider": {
+     "shape": "Box"
+    }
+   }
+  },
+  {
+   "id": "fed0c435ff602bdb",
+   "name": "Ledge",
+   "parent": "c9d4d0203c6e3097",
+   "components": {
+    "Transform": {
+     "position": [
+      5.5,
+      1.1,
+      -7
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      3,
+      2.3,
+      4.4
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:cube",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Box"
+    }
+   }
+  },
+  {
+   "id": "c54cb0e4bd1aa3f1",
+   "name": "Lift",
+   "parent": "c9d4d0203c6e3097",
+   "components": {
+    "Transform": {
+     "position": [
+      -1.6,
+      0.2,
+      -7.4
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      3,
+      0.3,
+      3
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:cube",
+     "material": "materials/accent.mat"
+    },
+    "Collider": {
+     "shape": "Box"
+    },
+    "RigidBody": {
+     "type": "Kinematic"
+    },
+    "Script": {
+     "file": "scripts/platform.lua",
+     "properties": {
+      "travel": [
+       0,
+       3,
+       0
+      ],
+      "seconds": 6
+     }
+    }
+   }
+  },
+  {
+   "id": "682204bbe0029715",
+   "name": "Bridge",
+   "parent": "c9d4d0203c6e3097",
+   "components": {
+    "Transform": {
+     "position": [
+      2.4,
+      3.2,
+      -7.4
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      3.6,
+      0.2,
+      2
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:cube",
+     "material": "materials/block.mat"
+    },
+    "Collider": {
+     "shape": "Box"
+    }
+   }
+  },
+  {
+   "id": "711c718a9daaf919",
+   "name": "Arch",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      2.2,
+      1.5
+     ],
+     "rotation": [
+      0.707107,
+      0.0,
+      0.0,
+      0.707107
+     ],
+     "scale": [
+      5.4,
+      5.4,
+      5.4
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:torus",
+     "material": "materials/accent.mat"
+    },
+    "Collider": {
+     "shape": "Mesh"
+    }
+   }
+  },
+  {
+   "id": "f4ee9a0308b8d0a1",
+   "name": "Crates",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    }
+   }
+  },
+  {
+   "id": "8a473a6a5434b6b5",
+   "name": "Crate",
+   "parent": "f4ee9a0308b8d0a1",
+   "components": {
+    "Transform": {
+     "position": [
+      10,
+      0.4,
+      4
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      0.8,
+      0.8,
+      0.8
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:cube",
+     "material": "materials/crate.mat"
+    },
+    "Collider": {
+     "shape": "Box"
+    },
+    "RigidBody": {
+     "mass": 14
+    }
+   }
+  },
+  {
+   "id": "b1a470b67f5f96b7",
+   "name": "Crate",
+   "parent": "f4ee9a0308b8d0a1",
+   "components": {
+    "Transform": {
+     "position": [
+      10.9,
+      0.4,
+      4.2
+     ],
+     "rotation": [
+      0.0,
+      0.113203,
+      0.0,
+      0.993572
+     ],
+     "scale": [
+      0.8,
+      0.8,
+      0.8
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:cube",
+     "material": "materials/crate.mat"
+    },
+    "Collider": {
+     "shape": "Box"
+    },
+    "RigidBody": {
+     "mass": 14
+    }
+   }
+  },
+  {
+   "id": "a618d1431da5b627",
+   "name": "Crate",
+   "parent": "f4ee9a0308b8d0a1",
+   "components": {
+    "Transform": {
+     "position": [
+      10.4,
+      1.2,
+      4.1
+     ],
+     "rotation": [
+      0.0,
+      0.224951,
+      0.0,
+      0.97437
+     ],
+     "scale": [
+      0.8,
+      0.8,
+      0.8
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:cube",
+     "material": "materials/crate.mat"
+    },
+    "Collider": {
+     "shape": "Box"
+    },
+    "RigidBody": {
+     "mass": 14
+    }
+   }
+  },
+  {
+   "id": "f01aea92f3b3eb97",
+   "name": "Crate",
+   "parent": "f4ee9a0308b8d0a1",
+   "components": {
+    "Transform": {
+     "position": [
+      11.6,
+      0.4,
+      5.4
+     ],
+     "rotation": [
+      0.0,
+      0.333807,
+      0.0,
+      0.942641
+     ],
+     "scale": [
+      0.8,
+      0.8,
+      0.8
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:cube",
+     "material": "materials/crate.mat"
+    },
+    "Collider": {
+     "shape": "Box"
+    },
+    "RigidBody": {
+     "mass": 14
+    }
+   }
+  },
+  {
+   "id": "05f204ab5e5284e5",
+   "name": "Crate",
+   "parent": "f4ee9a0308b8d0a1",
+   "components": {
+    "Transform": {
+     "position": [
+      -11,
+      0.4,
+      5
+     ],
+     "rotation": [
+      0.0,
+      0.438371,
+      0.0,
+      0.898794
+     ],
+     "scale": [
+      0.8,
+      0.8,
+      0.8
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:cube",
+     "material": "materials/crate.mat"
+    },
+    "Collider": {
+     "shape": "Box"
+    },
+    "RigidBody": {
+     "mass": 14
+    }
+   }
+  },
+  {
+   "id": "bdb39a6227a1d403",
+   "name": "Crate",
+   "parent": "f4ee9a0308b8d0a1",
+   "components": {
+    "Transform": {
+     "position": [
+      -11.2,
+      1.2,
+      5
+     ],
+     "rotation": [
+      0.0,
+      0.5373,
+      0.0,
+      0.843391
+     ],
+     "scale": [
+      0.8,
+      0.8,
+      0.8
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:cube",
+     "material": "materials/crate.mat"
+    },
+    "Collider": {
+     "shape": "Box"
+    },
+    "RigidBody": {
+     "mass": 14
+    }
+   }
+  },
+  {
+   "id": "16a591f4d1484c93",
+   "name": "Rocks",
+   "components": {
+    "Transform": {
+     "position": [
+      0,
+      0,
+      0
+     ],
+     "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "scale": [
+      1,
+      1,
+      1
+     ]
+    }
+   }
+  },
+  {
+   "id": "cf0141301ff7f213",
+   "name": "Rock",
+   "parent": "16a591f4d1484c93",
+   "components": {
+    "Transform": {
+     "position": [
+      2.2509,
+      0.424,
+      25.6112
+     ],
+     "rotation": [
+      0.052893,
+      0.207142,
+      -0.011216,
+      0.976816
+     ],
+     "scale": [
+      0.6367,
+      0.5093,
+      0.6367
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:rock",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Mesh"
+    }
+   }
+  },
+  {
+   "id": "05013278ed8dbab7",
+   "name": "Rock",
+   "parent": "16a591f4d1484c93",
+   "components": {
+    "Transform": {
+     "position": [
+      -37.7858,
+      1.5815,
+      26.88
+     ],
+     "rotation": [
+      0.202337,
+      0.619313,
+      -0.169463,
+      0.739455
+     ],
+     "scale": [
+      1.6283,
+      1.3026,
+      1.6283
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:rock",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Mesh"
+    }
+   }
+  },
+  {
+   "id": "293dc20674002b8f",
+   "name": "Rock",
+   "parent": "16a591f4d1484c93",
+   "components": {
+    "Transform": {
+     "position": [
+      -30.5606,
+      2.971,
+      -7.1706
+     ],
+     "rotation": [
+      0.028964,
+      0.623343,
+      -0.023115,
+      0.78107
+     ],
+     "scale": [
+      0.5113,
+      0.4091,
+      0.5113
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:rock",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Mesh"
+    }
+   }
+  },
+  {
+   "id": "ba7c3a758d500f77",
+   "name": "Rock",
+   "parent": "16a591f4d1484c93",
+   "components": {
+    "Transform": {
+     "position": [
+      40.0074,
+      1.1035,
+      -19.607
+     ],
+     "rotation": [
+      0.226412,
+      0.548834,
+      -0.157469,
+      0.789128
+     ],
+     "scale": [
+      1.6547,
+      1.3238,
+      1.6547
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:rock",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Mesh"
+    }
+   }
+  },
+  {
+   "id": "66be6e5457c9b2c1",
+   "name": "Rock",
+   "parent": "16a591f4d1484c93",
+   "components": {
+    "Transform": {
+     "position": [
+      -14.7613,
+      0.3594,
+      37.3859
+     ],
+     "rotation": [
+      -0.2733,
+      0.351722,
+      -0.108157,
+      -0.888764
+     ],
+     "scale": [
+      1.3625,
+      1.09,
+      1.3625
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:rock",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Mesh"
+    }
+   }
+  },
+  {
+   "id": "26ae54ee7c1589b5",
+   "name": "Rock",
+   "parent": "16a591f4d1484c93",
+   "components": {
+    "Transform": {
+     "position": [
+      33.9648,
+      1.7444,
+      20.5849
+     ],
+     "rotation": [
+      0.148994,
+      0.521709,
+      -0.09311,
+      0.834836
+     ],
+     "scale": [
+      1.1667,
+      0.9334,
+      1.1667
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:rock",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Mesh"
+    }
+   }
+  },
+  {
+   "id": "aa4486552fd940bb",
+   "name": "Rock",
+   "parent": "16a591f4d1484c93",
+   "components": {
+    "Transform": {
+     "position": [
+      -24.8174,
+      1.3847,
+      4.1567
+     ],
+     "rotation": [
+      -0.044364,
+      0.944038,
+      -0.29421,
+      -0.142351
+     ],
+     "scale": [
+      2.2959,
+      1.8367,
+      2.2959
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:rock",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Mesh"
+    }
+   }
+  },
+  {
+   "id": "784e1ea40981fa59",
+   "name": "Rock",
+   "parent": "16a591f4d1484c93",
+   "components": {
+    "Transform": {
+     "position": [
+      -14.3408,
+      -0.3092,
+      43.9057
+     ],
+     "rotation": [
+      -0.26925,
+      0.437837,
+      -0.13928,
+      -0.846407
+     ],
+     "scale": [
+      0.9125,
+      0.73,
+      0.9125
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:rock",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Mesh"
+    }
+   }
+  },
+  {
+   "id": "d1f4fb87ddaaad71",
+   "name": "Rock",
+   "parent": "16a591f4d1484c93",
+   "components": {
+    "Transform": {
+     "position": [
+      -35.0529,
+      3.373,
+      -1.8457
+     ],
+     "rotation": [
+      0.131054,
+      0.479901,
+      -0.072757,
+      0.864422
+     ],
+     "scale": [
+      0.9726,
+      0.7781,
+      0.9726
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:rock",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Mesh"
+    }
+   }
+  },
+  {
+   "id": "131a83dc3c202fb1",
+   "name": "Rock",
+   "parent": "16a591f4d1484c93",
+   "components": {
+    "Transform": {
+     "position": [
+      -15.0062,
+      -0.4585,
+      41.5897
+     ],
+     "rotation": [
+      -0.006251,
+      0.922127,
+      -0.014912,
+      -0.38655
+     ],
+     "scale": [
+      0.5002,
+      0.4001,
+      0.5002
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:rock",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Mesh"
+    }
+   }
+  },
+  {
+   "id": "3287533dc7bf13ab",
+   "name": "Rock",
+   "parent": "16a591f4d1484c93",
+   "components": {
+    "Transform": {
+     "position": [
+      -7.234,
+      1.1195,
+      37.3693
+     ],
+     "rotation": [
+      -0.119385,
+      0.008487,
+      -0.001021,
+      -0.992811
+     ],
+     "scale": [
+      0.7302,
+      0.5842,
+      0.7302
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:rock",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Mesh"
+    }
+   }
+  },
+  {
+   "id": "ac7dc96b35645553",
+   "name": "Rock",
+   "parent": "16a591f4d1484c93",
+   "components": {
+    "Transform": {
+     "position": [
+      11.7612,
+      0.7325,
+      33.0412
+     ],
+     "rotation": [
+      0.141578,
+      0.74453,
+      -0.167149,
+      0.630628
+     ],
+     "scale": [
+      0.5183,
+      0.4147,
+      0.5183
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:rock",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Mesh"
+    }
+   }
+  },
+  {
+   "id": "cd8bbe9cf8013ebb",
+   "name": "Rock",
+   "parent": "16a591f4d1484c93",
+   "components": {
+    "Transform": {
+     "position": [
+      -26.4256,
+      1.1937,
+      33.7029
+     ],
+     "rotation": [
+      -0.185043,
+      0.290487,
+      -0.057363,
+      -0.937062
+     ],
+     "scale": [
+      0.5725,
+      0.458,
+      0.5725
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:rock",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Mesh"
+    }
+   }
+  },
+  {
+   "id": "a87266a2e4daf1c3",
+   "name": "Rock",
+   "parent": "16a591f4d1484c93",
+   "components": {
+    "Transform": {
+     "position": [
+      19.3134,
+      1.0397,
+      14.2144
+     ],
+     "rotation": [
+      -0.093627,
+      0.901812,
+      -0.246763,
+      -0.342166
+     ],
+     "scale": [
+      0.5264,
+      0.4211,
+      0.5264
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:rock",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Mesh"
+    }
+   }
+  },
+  {
+   "id": "f305be92c13a13f3",
+   "name": "Rock",
+   "parent": "16a591f4d1484c93",
+   "components": {
+    "Transform": {
+     "position": [
+      2.5996,
+      1.9383,
+      32.8123
+     ],
+     "rotation": [
+      0.158102,
+      0.132373,
+      -0.021393,
+      0.978276
+     ],
+     "scale": [
+      0.5123,
+      0.4098,
+      0.5123
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:rock",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Mesh"
+    }
+   }
+  },
+  {
+   "id": "e5bb876ac34660fd",
+   "name": "Rock",
+   "parent": "16a591f4d1484c93",
+   "components": {
+    "Transform": {
+     "position": [
+      -14.9333,
+      -0.2292,
+      -43.4312
+     ],
+     "rotation": [
+      -0.251703,
+      0.121631,
+      -0.031904,
+      -0.959601
+     ],
+     "scale": [
+      2.4146,
+      1.9317,
+      2.4146
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:rock",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Mesh"
+    }
+   }
+  },
+  {
+   "id": "fd23406594ad0fa3",
+   "name": "Rock",
+   "parent": "16a591f4d1484c93",
+   "components": {
+    "Transform": {
+     "position": [
+      31.5361,
+      0.7091,
+      3.6196
+     ],
+     "rotation": [
+      0.074235,
+      0.925707,
+      -0.256805,
+      0.267595
+     ],
+     "scale": [
+      2.4832,
+      1.9865,
+      2.4832
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:rock",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Mesh"
+    }
+   }
+  },
+  {
+   "id": "122842b4bad1612b",
+   "name": "Rock",
+   "parent": "16a591f4d1484c93",
+   "components": {
+    "Transform": {
+     "position": [
+      37.5346,
+      1.8837,
+      -13.9657
+     ],
+     "rotation": [
+      0.084305,
+      0.56279,
+      -0.057843,
+      0.820252
+     ],
+     "scale": [
+      1.7038,
+      1.3631,
+      1.7038
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:rock",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Mesh"
+    }
+   }
+  },
+  {
+   "id": "8f6438551f5ab5ad",
+   "name": "Rock",
+   "parent": "16a591f4d1484c93",
+   "components": {
+    "Transform": {
+     "position": [
+      -25.3016,
+      1.6817,
+      9.2635
+     ],
+     "rotation": [
+      0.166545,
+      0.814652,
+      -0.28427,
+      0.477279
+     ],
+     "scale": [
+      0.6223,
+      0.4978,
+      0.6223
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:rock",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Mesh"
+    }
+   }
+  },
+  {
+   "id": "8f16dc8b79f075e7",
+   "name": "Rock",
+   "parent": "16a591f4d1484c93",
+   "components": {
+    "Transform": {
+     "position": [
+      23.144,
+      0.3263,
+      1.368
+     ],
+     "rotation": [
+      0.11294,
+      0.874653,
+      -0.245441,
+      0.402474
+     ],
+     "scale": [
+      0.5107,
+      0.4086,
+      0.5107
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:rock",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Mesh"
+    }
+   }
+  },
+  {
+   "id": "6354951fd3b7750f",
+   "name": "Rock",
+   "parent": "16a591f4d1484c93",
+   "components": {
+    "Transform": {
+     "position": [
+      -6.3867,
+      1.5021,
+      24.6593
+     ],
+     "rotation": [
+      0.117096,
+      0.60108,
+      -0.089607,
+      0.785469
+     ],
+     "scale": [
+      2.5817,
+      2.0654,
+      2.5817
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:rock",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Mesh"
+    }
+   }
+  },
+  {
+   "id": "575aec6a3379f0ef",
+   "name": "Rock",
+   "parent": "16a591f4d1484c93",
+   "components": {
+    "Transform": {
+     "position": [
+      22.0614,
+      0.6824,
+      8.629
+     ],
+     "rotation": [
+      0.208674,
+      0.4404,
+      -0.106028,
+      0.866753
+     ],
+     "scale": [
+      0.5106,
+      0.4084,
+      0.5106
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:rock",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Mesh"
+    }
+   }
+  },
+  {
+   "id": "256a28b4ec54b3b3",
+   "name": "Rock",
+   "parent": "16a591f4d1484c93",
+   "components": {
+    "Transform": {
+     "position": [
+      35.7953,
+      2.075,
+      9.4049
+     ],
+     "rotation": [
+      0.316376,
+      0.35226,
+      -0.127883,
+      0.871473
+     ],
+     "scale": [
+      0.534,
+      0.4272,
+      0.534
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:rock",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Mesh"
+    }
+   }
+  },
+  {
+   "id": "892bb303e3371d01",
+   "name": "Rock",
+   "parent": "16a591f4d1484c93",
+   "components": {
+    "Transform": {
+     "position": [
+      -42.6684,
+      0.8286,
+      -7.9289
+     ],
+     "rotation": [
+      0.023592,
+      0.938862,
+      -0.337144,
+      0.065698
+     ],
+     "scale": [
+      0.6509,
+      0.5207,
+      0.6509
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:rock",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Mesh"
+    }
+   }
+  },
+  {
+   "id": "4abfadfd68dba817",
+   "name": "Rock",
+   "parent": "16a591f4d1484c93",
+   "components": {
+    "Transform": {
+     "position": [
+      1.7897,
+      2.2052,
+      34.9707
+     ],
+     "rotation": [
+      0.104054,
+      0.696363,
+      -0.103133,
+      0.702577
+     ],
+     "scale": [
+      0.5001,
+      0.4001,
+      0.5001
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:rock",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Mesh"
+    }
+   }
+  },
+  {
+   "id": "f45aa8b65d7f17eb",
+   "name": "Rock",
+   "parent": "16a591f4d1484c93",
+   "components": {
+    "Transform": {
+     "position": [
+      34.2379,
+      0.834,
+      -28.5785
+     ],
+     "rotation": [
+      0.007703,
+      0.716756,
+      -0.007919,
+      0.697237
+     ],
+     "scale": [
+      0.7727,
+      0.6181,
+      0.7727
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:rock",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Mesh"
+    }
+   }
+  },
+  {
+   "id": "805e50077389d071",
+   "name": "Rock",
+   "parent": "16a591f4d1484c93",
+   "components": {
+    "Transform": {
+     "position": [
+      1.4021,
+      1.332,
+      29.2968
+     ],
+     "rotation": [
+      0.269808,
+      0.410919,
+      -0.128728,
+      0.861265
+     ],
+     "scale": [
+      0.5273,
+      0.4218,
+      0.5273
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:rock",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Mesh"
+    }
+   }
+  },
+  {
+   "id": "51654acd62c25387",
+   "name": "Rock",
+   "parent": "16a591f4d1484c93",
+   "components": {
+    "Transform": {
+     "position": [
+      44.1776,
+      0.1599,
+      14.7461
+     ],
+     "rotation": [
+      0.10173,
+      0.897433,
+      -0.323298,
+      0.282388
+     ],
+     "scale": [
+      0.8975,
+      0.718,
+      0.8975
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:rock",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Mesh"
+    }
+   }
+  },
+  {
+   "id": "7c0513a4feae0341",
+   "name": "Rock",
+   "parent": "16a591f4d1484c93",
+   "components": {
+    "Transform": {
+     "position": [
+      33.1503,
+      1.0115,
+      -23.7834
+     ],
+     "rotation": [
+      0.004612,
+      0.966245,
+      -0.256999,
+      0.017341
+     ],
+     "scale": [
+      1.5882,
+      1.2706,
+      1.5882
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:rock",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Mesh"
+    }
+   }
+  },
+  {
+   "id": "4405383662f7c6f9",
+   "name": "Rock",
+   "parent": "16a591f4d1484c93",
+   "components": {
+    "Transform": {
+     "position": [
+      24.5477,
+      1.9397,
+      16.2152
+     ],
+     "rotation": [
+      -0.300306,
+      0.223253,
+      -0.072519,
+      -0.924508
+     ],
+     "scale": [
+      1.9678,
+      1.5742,
+      1.9678
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:rock",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Mesh"
+    }
+   }
+  },
+  {
+   "id": "d588ee3806deb3b1",
+   "name": "Rock",
+   "parent": "16a591f4d1484c93",
+   "components": {
+    "Transform": {
+     "position": [
+      -21.1521,
+      2.3015,
+      34.9644
+     ],
+     "rotation": [
+      -0.185815,
+      0.535718,
+      -0.122203,
+      -0.814583
+     ],
+     "scale": [
+      1.6243,
+      1.2994,
+      1.6243
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:rock",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Mesh"
+    }
+   }
+  },
+  {
+   "id": "28b0894617e00db9",
+   "name": "Rock",
+   "parent": "16a591f4d1484c93",
+   "components": {
+    "Transform": {
+     "position": [
+      -40.1852,
+      0.9238,
+      -7.1498
+     ],
+     "rotation": [
+      -0.09078,
+      0.239108,
+      -0.022459,
+      -0.966479
+     ],
+     "scale": [
+      1.2101,
+      0.9681,
+      1.2101
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:rock",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Mesh"
+    }
+   }
+  },
+  {
+   "id": "b74ba47db7d4ea03",
+   "name": "Rock",
+   "parent": "16a591f4d1484c93",
+   "components": {
+    "Transform": {
+     "position": [
+      23.6211,
+      0.4772,
+      -6.6572
+     ],
+     "rotation": [
+      -0.166234,
+      0.815167,
+      -0.284437,
+      -0.476409
+     ],
+     "scale": [
+      2.5146,
+      2.0117,
+      2.5146
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:rock",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Mesh"
+    }
+   }
+  },
+  {
+   "id": "fb7e0776fe29acbf",
+   "name": "Rock",
+   "parent": "16a591f4d1484c93",
+   "components": {
+    "Transform": {
+     "position": [
+      44.199,
+      0.6217,
+      12.7038
+     ],
+     "rotation": [
+      -0.166311,
+      0.816225,
+      -0.286969,
+      -0.473039
+     ],
+     "scale": [
+      0.5046,
+      0.4037,
+      0.5046
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:rock",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Mesh"
+    }
+   }
+  },
+  {
+   "id": "00b998ee7efa8fd3",
+   "name": "Rock",
+   "parent": "16a591f4d1484c93",
+   "components": {
+    "Transform": {
+     "position": [
+      26.0101,
+      0.7199,
+      10.3896
+     ],
+     "rotation": [
+      -0.138027,
+      0.700787,
+      -0.141101,
+      -0.685519
+     ],
+     "scale": [
+      1.0638,
+      0.851,
+      1.0638
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:rock",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Mesh"
+    }
+   }
+  },
+  {
+   "id": "11f329f07dd58a3f",
+   "name": "Rock",
+   "parent": "16a591f4d1484c93",
+   "components": {
+    "Transform": {
+     "position": [
+      26.631,
+      1.1935,
+      -13.0504
+     ],
+     "rotation": [
+      0.316163,
+      0.03906,
+      -0.013029,
+      0.947811
+     ],
+     "scale": [
+      0.5,
+      0.4,
+      0.5
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:rock",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Mesh"
+    }
+   }
+  },
+  {
+   "id": "9970d71d8ce90a07",
+   "name": "Rock",
+   "parent": "16a591f4d1484c93",
+   "components": {
+    "Transform": {
+     "position": [
+      18.6871,
+      2.3223,
+      -18.3557
+     ],
+     "rotation": [
+      -0.250296,
+      0.360422,
+      -0.101034,
+      -0.892883
+     ],
+     "scale": [
+      1.6686,
+      1.3349,
+      1.6686
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:rock",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Mesh"
+    }
+   }
+  },
+  {
+   "id": "85ad1e9fbf8876b5",
+   "name": "Rock",
+   "parent": "16a591f4d1484c93",
+   "components": {
+    "Transform": {
+     "position": [
+      -43.2921,
+      2.3461,
+      -14.2497
+     ],
+     "rotation": [
+      0.117821,
+      0.838204,
+      -0.200147,
+      0.49343
+     ],
+     "scale": [
+      0.518,
+      0.4144,
+      0.518
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:rock",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Mesh"
+    }
+   }
+  },
+  {
+   "id": "924f081438d727ff",
+   "name": "Rock",
+   "parent": "16a591f4d1484c93",
+   "components": {
+    "Transform": {
+     "position": [
+      33.738,
+      0.8449,
+      -27.2912
+     ],
+     "rotation": [
+      0.182091,
+      0.081428,
+      -0.015133,
+      0.979787
+     ],
+     "scale": [
+      0.7306,
+      0.5845,
+      0.7306
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:rock",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Mesh"
+    }
+   }
+  },
+  {
+   "id": "519277739be0f62d",
+   "name": "Rock",
+   "parent": "16a591f4d1484c93",
+   "components": {
+    "Transform": {
+     "position": [
+      38.5496,
+      2.631,
+      8.4094
+     ],
+     "rotation": [
+      -0.099051,
+      0.900233,
+      -0.280295,
+      -0.318127
+     ],
+     "scale": [
+      0.757,
+      0.6056,
+      0.757
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:rock",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Mesh"
+    }
+   }
+  },
+  {
+   "id": "fae0f5e08e75ee99",
+   "name": "Rock",
+   "parent": "16a591f4d1484c93",
+   "components": {
+    "Transform": {
+     "position": [
+      21.7235,
+      2.9201,
+      25.8471
+     ],
+     "rotation": [
+      0.181445,
+      0.032591,
+      -0.006017,
+      0.982843
+     ],
+     "scale": [
+      1.4949,
+      1.1959,
+      1.4949
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:rock",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Mesh"
+    }
+   }
+  },
+  {
+   "id": "1cda89e29f6433ff",
+   "name": "Rock",
+   "parent": "16a591f4d1484c93",
+   "components": {
+    "Transform": {
+     "position": [
+      23.3096,
+      -0.0589,
+      -37.9366
+     ],
+     "rotation": [
+      0.068768,
+      0.914411,
+      -0.175551,
+      0.358198
+     ],
+     "scale": [
+      0.5014,
+      0.4011,
+      0.5014
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:rock",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Mesh"
+    }
+   }
+  },
+  {
+   "id": "ab6fe7012e40df05",
+   "name": "Rock",
+   "parent": "16a591f4d1484c93",
+   "components": {
+    "Transform": {
+     "position": [
+      7.5336,
+      1.7367,
+      -31.4778
+     ],
+     "rotation": [
+      -0.16811,
+      0.104219,
+      -0.017876,
+      -0.980081
+     ],
+     "scale": [
+      0.5281,
+      0.4225,
+      0.5281
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:rock",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Mesh"
+    }
+   }
+  },
+  {
+   "id": "a0621cba2b8b23a5",
+   "name": "Rock",
+   "parent": "16a591f4d1484c93",
+   "components": {
+    "Transform": {
+     "position": [
+      21.6091,
+      1.3165,
+      14.7093
+     ],
+     "rotation": [
+      -0.011917,
+      0.951894,
+      -0.303914,
+      -0.037324
+     ],
+     "scale": [
+      1.0268,
+      0.8214,
+      1.0268
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:rock",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Mesh"
+    }
+   }
+  },
+  {
+   "id": "d56aa65359241c91",
+   "name": "Rock",
+   "parent": "16a591f4d1484c93",
+   "components": {
+    "Transform": {
+     "position": [
+      -41.3181,
+      1.3006,
+      18.2035
+     ],
+     "rotation": [
+      -0.021752,
+      0.364152,
+      -0.008508,
+      -0.931047
+     ],
+     "scale": [
+      1.5304,
+      1.2243,
+      1.5304
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:rock",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Mesh"
+    }
+   }
+  },
+  {
+   "id": "5516bcc2ed54b227",
+   "name": "Rock",
+   "parent": "16a591f4d1484c93",
+   "components": {
+    "Transform": {
+     "position": [
+      10.7179,
+      0.6861,
+      30.2781
+     ],
+     "rotation": [
+      -0.118423,
+      0.585549,
+      -0.086981,
+      -0.79721
+     ],
+     "scale": [
+      1.7874,
+      1.43,
+      1.7874
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:rock",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Mesh"
+    }
+   }
+  },
+  {
+   "id": "c308bd9858bba837",
+   "name": "Rock",
+   "parent": "16a591f4d1484c93",
+   "components": {
+    "Transform": {
+     "position": [
+      22.5674,
+      0.1707,
+      39.4939
+     ],
+     "rotation": [
+      0.00094,
+      0.99848,
+      -0.052086,
+      0.018022
+     ],
+     "scale": [
+      0.5121,
+      0.4097,
+      0.5121
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:rock",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Mesh"
+    }
+   }
+  },
+  {
+   "id": "ee010ee098e47ee9",
+   "name": "Rock",
+   "parent": "16a591f4d1484c93",
+   "components": {
+    "Transform": {
+     "position": [
+      -20.1989,
+      2.4483,
+      32.4629
+     ],
+     "rotation": [
+      0.245443,
+      0.016938,
+      -0.004289,
+      0.969254
+     ],
+     "scale": [
+      2.1257,
+      1.7005,
+      2.1257
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:rock",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Mesh"
+    }
+   }
+  },
+  {
+   "id": "3eea7b744e7e4093",
+   "name": "Rock",
+   "parent": "16a591f4d1484c93",
+   "components": {
+    "Transform": {
+     "position": [
+      -14.5073,
+      0.8115,
+      35.4532
+     ],
+     "rotation": [
+      0.012227,
+      0.967779,
+      -0.246895,
+      0.047927
+     ],
+     "scale": [
+      0.7533,
+      0.6027,
+      0.7533
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:rock",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Mesh"
+    }
+   }
+  },
+  {
+   "id": "2b2f6d0a1a701d5b",
+   "name": "Rock",
+   "parent": "16a591f4d1484c93",
+   "components": {
+    "Transform": {
+     "position": [
+      27.093,
+      1.5906,
+      13.9516
+     ],
+     "rotation": [
+      -0.092316,
+      0.66394,
+      -0.08312,
+      -0.737396
+     ],
+     "scale": [
+      1.8395,
+      1.4716,
+      1.8395
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:rock",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Mesh"
+    }
+   }
+  },
+  {
+   "id": "ec523b8110ce0a85",
+   "name": "Rock",
+   "parent": "16a591f4d1484c93",
+   "components": {
+    "Transform": {
+     "position": [
+      40.0286,
+      2.1807,
+      -3.5797
+     ],
+     "rotation": [
+      0.116891,
+      0.814036,
+      -0.175862,
+      0.541068
+     ],
+     "scale": [
+      1.1818,
+      0.9455,
+      1.1818
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:rock",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Mesh"
+    }
+   }
+  },
+  {
+   "id": "2c8c7375d04e5ef5",
+   "name": "Rock",
+   "parent": "16a591f4d1484c93",
+   "components": {
+    "Transform": {
+     "position": [
+      31.0984,
+      1.6454,
+      -18.9791
+     ],
+     "rotation": [
+      -0.0974,
+      0.40197,
+      -0.04305,
+      -0.909439
+     ],
+     "scale": [
+      2.1656,
+      1.7325,
+      2.1656
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:rock",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Mesh"
+    }
+   }
+  },
+  {
+   "id": "6dc04993c6eab0ab",
+   "name": "Rock",
+   "parent": "16a591f4d1484c93",
+   "components": {
+    "Transform": {
+     "position": [
+      9.1508,
+      2.4637,
+      -38.8142
+     ],
+     "rotation": [
+      -0.036923,
+      0.658058,
+      -0.032338,
+      -0.751365
+     ],
+     "scale": [
+      0.6901,
+      0.552,
+      0.6901
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:rock",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Mesh"
+    }
+   }
+  },
+  {
+   "id": "28ee3a6d5ff7d829",
+   "name": "Rock",
+   "parent": "16a591f4d1484c93",
+   "components": {
+    "Transform": {
+     "position": [
+      -26.5514,
+      0.5168,
+      31.2147
+     ],
+     "rotation": [
+      0.025919,
+      0.43676,
+      -0.01259,
+      0.899117
+     ],
+     "scale": [
+      0.5052,
+      0.4042,
+      0.5052
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:rock",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Mesh"
+    }
+   }
+  },
+  {
+   "id": "0964ffa7aef024b3",
+   "name": "Rock",
+   "parent": "16a591f4d1484c93",
+   "components": {
+    "Transform": {
+     "position": [
+      10.2756,
+      0.6066,
+      -26.4264
+     ],
+     "rotation": [
+      -0.030616,
+      0.963465,
+      -0.125812,
+      -0.234455
+     ],
+     "scale": [
+      2.1141,
+      1.6912,
+      2.1141
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:rock",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Mesh"
+    }
+   }
+  },
+  {
+   "id": "85089ee2ad07e625",
+   "name": "Rock",
+   "parent": "16a591f4d1484c93",
+   "components": {
+    "Transform": {
+     "position": [
+      -23.6339,
+      1.4782,
+      32.3404
+     ],
+     "rotation": [
+      -0.137249,
+      0.197168,
+      -0.027889,
+      -0.970314
+     ],
+     "scale": [
+      0.5018,
+      0.4014,
+      0.5018
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:rock",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Mesh"
+    }
+   }
+  },
+  {
+   "id": "a8716492e6110c53",
+   "name": "Rock",
+   "parent": "16a591f4d1484c93",
+   "components": {
+    "Transform": {
+     "position": [
+      17.4494,
+      1.8959,
+      36.8865
+     ],
+     "rotation": [
+      0.104452,
+      0.072331,
+      -0.007617,
+      0.991867
+     ],
+     "scale": [
+      0.5767,
+      0.4614,
+      0.5767
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:rock",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Mesh"
+    }
+   }
+  },
+  {
+   "id": "3dd66ac8f551d893",
+   "name": "Rock",
+   "parent": "16a591f4d1484c93",
+   "components": {
+    "Transform": {
+     "position": [
+      46.6261,
+      2.3812,
+      5.92
+     ],
+     "rotation": [
+      -0.226932,
+      0.547097,
+      -0.157106,
+      -0.790256
+     ],
+     "scale": [
+      1.7569,
+      1.4055,
+      1.7569
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:rock",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Mesh"
+    }
+   }
+  },
+  {
+   "id": "eaf3e11068321cc1",
+   "name": "Rock",
+   "parent": "16a591f4d1484c93",
+   "components": {
+    "Transform": {
+     "position": [
+      26.5283,
+      0.8874,
+      -8.0095
+     ],
+     "rotation": [
+      -0.039558,
+      0.958691,
+      -0.167401,
+      -0.226547
+     ],
+     "scale": [
+      0.9386,
+      0.7509,
+      0.9386
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:rock",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Mesh"
+    }
+   }
+  },
+  {
+   "id": "29c0047cfd3649f5",
+   "name": "Rock",
+   "parent": "16a591f4d1484c93",
+   "components": {
+    "Transform": {
+     "position": [
+      39.8724,
+      1.41,
+      -16.395
+     ],
+     "rotation": [
+      -0.018686,
+      0.888038,
+      -0.036234,
+      -0.45796
+     ],
+     "scale": [
+      2.4984,
+      1.9987,
+      2.4984
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:rock",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Mesh"
+    }
+   }
+  },
+  {
+   "id": "bdea967ef62042d7",
+   "name": "Rock",
+   "parent": "16a591f4d1484c93",
+   "components": {
+    "Transform": {
+     "position": [
+      -19.3313,
+      0.5999,
+      -38.1747
+     ],
+     "rotation": [
+      0.166082,
+      0.780235,
+      -0.232973,
+      0.556214
+     ],
+     "scale": [
+      1.0189,
+      0.8151,
+      1.0189
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:rock",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Mesh"
+    }
+   }
+  },
+  {
+   "id": "03a6b983972c3d71",
+   "name": "Rock",
+   "parent": "16a591f4d1484c93",
+   "components": {
+    "Transform": {
+     "position": [
+      31.3729,
+      1.7712,
+      -15.2908
+     ],
+     "rotation": [
+      -0.183824,
+      0.763338,
+      -0.247103,
+      -0.567859
+     ],
+     "scale": [
+      0.9729,
+      0.7783,
+      0.9729
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:rock",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Mesh"
+    }
+   }
+  },
+  {
+   "id": "58bb65bbe2176811",
+   "name": "Rock",
+   "parent": "16a591f4d1484c93",
+   "components": {
+    "Transform": {
+     "position": [
+      -10.9942,
+      2.5675,
+      27.934
+     ],
+     "rotation": [
+      -0.217038,
+      0.010889,
+      -0.002421,
+      -0.976099
+     ],
+     "scale": [
+      0.5767,
+      0.4613,
+      0.5767
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:rock",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Mesh"
+    }
+   }
+  },
+  {
+   "id": "8191fdec7dac664d",
+   "name": "Rock",
+   "parent": "16a591f4d1484c93",
+   "components": {
+    "Transform": {
+     "position": [
+      27.986,
+      2.1546,
+      -20.5981
+     ],
+     "rotation": [
+      0.176853,
+      0.746549,
+      -0.219011,
+      0.602845
+     ],
+     "scale": [
+      0.6415,
+      0.5132,
+      0.6415
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:rock",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Mesh"
+    }
+   }
+  },
+  {
+   "id": "aabc54276024b5b1",
+   "name": "Rock",
+   "parent": "16a591f4d1484c93",
+   "components": {
+    "Transform": {
+     "position": [
+      -18.1402,
+      0.3827,
+      11.2635
+     ],
+     "rotation": [
+      -0.106959,
+      0.806671,
+      -0.153938,
+      -0.560486
+     ],
+     "scale": [
+      0.5137,
+      0.4109,
+      0.5137
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:rock",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Mesh"
+    }
+   }
+  },
+  {
+   "id": "efb088c33f49026f",
+   "name": "Rock",
+   "parent": "16a591f4d1484c93",
+   "components": {
+    "Transform": {
+     "position": [
+      -25.3947,
+      0.6447,
+      -22.3204
+     ],
+     "rotation": [
+      0.190414,
+      0.459751,
+      -0.101626,
+      0.861419
+     ],
+     "scale": [
+      2.3926,
+      1.9141,
+      2.3926
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:rock",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Mesh"
+    }
+   }
+  },
+  {
+   "id": "3ef177cae04b034d",
+   "name": "Rock",
+   "parent": "16a591f4d1484c93",
+   "components": {
+    "Transform": {
+     "position": [
+      43.2507,
+      -0.1459,
+      19.5993
+     ],
+     "rotation": [
+      -0.101117,
+      0.89887,
+      -0.299002,
+      -0.303982
+     ],
+     "scale": [
+      2.6206,
+      2.0965,
+      2.6206
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:rock",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Mesh"
+    }
+   }
+  },
+  {
+   "id": "8fd338ea298c0167",
+   "name": "Rock",
+   "parent": "16a591f4d1484c93",
+   "components": {
+    "Transform": {
+     "position": [
+      -9.6217,
+      2.0777,
+      23.3379
+     ],
+     "rotation": [
+      -0.075511,
+      0.222851,
+      -0.017317,
+      -0.971769
+     ],
+     "scale": [
+      0.5377,
+      0.4302,
+      0.5377
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:rock",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Mesh"
+    }
+   }
+  },
+  {
+   "id": "707198b511bff2d9",
+   "name": "Rock",
+   "parent": "16a591f4d1484c93",
+   "components": {
+    "Transform": {
+     "position": [
+      33.9488,
+      0.7383,
+      -27.1758
+     ],
+     "rotation": [
+      0.049013,
+      0.804769,
+      -0.067111,
+      0.587742
+     ],
+     "scale": [
+      0.5072,
+      0.4058,
+      0.5072
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:rock",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Mesh"
+    }
+   }
+  },
+  {
+   "id": "684f8cd3ce26f257",
+   "name": "Rock",
+   "parent": "16a591f4d1484c93",
+   "components": {
+    "Transform": {
+     "position": [
+      26.3969,
+      0.9829,
+      -8.9584
+     ],
+     "rotation": [
+      -0.034728,
+      0.961268,
+      -0.232802,
+      -0.143394
+     ],
+     "scale": [
+      1.5865,
+      1.2692,
+      1.5865
+     ]
+    },
+    "MeshRenderer": {
+     "mesh": "builtin:rock",
+     "material": "materials/wall.mat"
+    },
+    "Collider": {
+     "shape": "Mesh"
+    }
+   }
+  }
+ ]
+}

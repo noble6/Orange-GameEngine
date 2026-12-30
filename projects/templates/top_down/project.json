@@ -1,0 +1,5 @@
+{
+ "name": "Top Down",
+ "startScene": "scenes/main.scene",
+ "about": "Collect the orbs before time runs out. A small complete game loop."
+}
