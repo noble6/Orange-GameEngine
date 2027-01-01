@@ -6,11 +6,13 @@ Everything here can be switched off in Window, Render Settings. What a scene doe
 
 What the sun, the sky, lamps and glowing surfaces light up passes that light on, in its own color and as often as it takes. A lamp in a red room makes the room red. Nothing is baked: open a door or switch a lamp off, and the light follows within about a second.
 
-The scene around the camera is kept in 64 x 64 x 64 cells, and 32 x 32 x 32 probes trace rays through them. **Bounce distance** in the Environment panel sets how far that reaches, and so how fine it is. Things smaller than a cell take no part.
+The scene around the camera is kept in 64 x 64 x 64 cells, and 32 x 32 x 32 probes trace rays through them. **Bounce distance** in the Environment panel sets how far that reaches, and so how fine it is.
+
+Things smaller than a cell are taken from the picture itself: for every second pixel each way, the surfaces around it that are on the screen keep light away by just the part of the view that they fill, and give what they send out themselves instead. So a red box colors the floor in front of it, and its shadow is not black. That is **Fine bounces** in Render Settings. It needs ambient occlusion and **Temporal**, and it cannot know of what is not on the screen.
 
 The 256 nearest lamps count. Lamps were often added to imitate bounced light: switch **Bounces** off for those, or remove them.
 
-While light changes, this takes about 0.35 ms at 1080p, with 1 flickering lamp or with 256. Once everything is still, it stops. Measured on a Radeon RX 6600.
+While light changes, this takes about 0.35 ms at 1080p, with 1 flickering lamp or with 256. Once everything is still, it stops. Fine bounces take up to 0.3 ms more than ambient occlusion alone, all the time. Measured on a Radeon RX 6600.
 
 ## Light in fog
 

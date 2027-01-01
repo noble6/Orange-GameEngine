@@ -1,14 +1,87 @@
 #version 460
 #include "common.glsl"
-// Half resolution ambient occlusion from depth alone, then a depth aware blur (mode 1).
+// Half resolution ambient occlusion from depth alone, then a depth aware blur (mode 1). What is close by and keeps
+// light away also throws some back: that is taken from the last picture, where the probes are too coarse to know of it.
 layout(local_size_x = 8, local_size_y = 8) in;
 layout(set = 1, binding = 0) uniform sampler2D depthMap;
 layout(set = 1, binding = 1) uniform sampler2D aoInput;
-layout(set = 1, binding = 4, r32f) uniform writeonly image2D dst;
+layout(set = 1, binding = 2) uniform sampler2D lastPicture;
+layout(set = 1, binding = 4, rgba16f) uniform writeonly image2D dst;  // Light from nearby, and how open it is.
 
 vec3 viewPosition(vec2 uv) {
     float z = g.lod.z / max(textureLod(depthMap, uv, 0).r, 1e-7);
     return vec3((uv.x * 2 - 1) / g.proj[0][0] * z, (1 - uv.y * 2) / g.proj[1][1] * z, -z);
+}
+
+// The light that leaves a point that is on the screen, if it was on the last one too.
+vec3 leaving(vec2 uv, float depth, out bool known) {
+    vec4 world = g.invViewProj * vec4(uv.x * 2 - 1, 1 - uv.y * 2, depth, 1);
+    vec4 before = g.previousViewProj * vec4(world.xyz / world.w, 1);
+    vec2 old = vec2(before.x, -before.y) / before.w * 0.5 + 0.5;
+    known = all(greaterThan(old, vec2(0))) && all(lessThan(old, vec2(1)));
+    if (!known) return vec3(0);
+    vec3 c = textureLod(lastPicture, old, 0).rgb;
+    return c / max(1 - max(c.r, max(c.g, c.b)), 0.05);
+}
+
+// How much of the light that falls on a surface comes from between the view and an angle from it, within a plane that
+// both lie in. turn: of the normal in that plane.
+float share(float angle, float turn) { return 0.25 * (cos(turn) - cos(2 * angle - turn) + 2 * angle * sin(turn)); }
+
+// Goes both ways along a line over the screen and remembers in 32 parts of the half circle what is taken already.
+// What is found in the rest keeps the light of the probes away by just that share, and puts its own there if the last
+// picture has it.
+vec4 nearby(vec2 uv, vec3 c, vec3 n, float noise, float start) {
+    const int LINES = 1, STEPS = 6;
+    const float HALF = 1.5707963;
+    vec3 v = normalize(-c);
+    float reach = clamp(g.bounceGrid.w, 0.6, 3.0);  // Until the probes know enough.
+    vec3 near = vec3(0);
+    float closed = 0;
+    for (int l = 0; l < LINES; ++l) {
+        float a = (float(l) + noise) * 2 * HALF / LINES;
+        vec3 along = vec3(cos(a), sin(a), 0);
+        vec2 move = vec2(along.x * g.proj[0][0], -along.y * g.proj[1][1]) * 0.5 * reach / -c.z;
+        move *= min(1, 0.35 / max(length(move), 1e-5));
+        vec3 axis = normalize(cross(along, v)), flat_ = n - axis * dot(n, axis);
+        float size = max(length(flat_), 1e-4);
+        float turn = acos(clamp(dot(flat_, v) / size, -1, 1)) * (dot(along - v * dot(along, v), flat_) < 0 ? -1 : 1);
+        uint taken = 0;
+        for (int side = -1; side <= 1; side += 2)
+            for (int i = 0; i < STEPS; ++i) {
+                float t = (float(i) + fract(start + 0.25 * float(side))) / STEPS;
+                vec2 q = uv + float(side) * (move * t * t + normalize(move) * g.viewport.zw * 2);
+                if (any(lessThan(q, vec2(0))) || any(greaterThan(q, vec2(1)))) break;
+                float depth = textureLod(depthMap, q, 0).r;
+                if (depth <= 0) continue;
+                vec3 there = viewPosition(q), d = there - c;
+                float far = length(d);
+                if (far > reach || dot(d, n) < 0.02 * far) continue;
+                // Things are taken to be a little thick, as their back is not seen.
+                vec3 back = d - v * (0.1 + far * 0.2);
+                float h0 = acos(clamp(dot(d, v) / far, -1, 1)) * float(side), h1 = acos(clamp(dot(back, v) / length(back), -1, 1)) * float(side);
+                float lo = clamp(min(h0, h1), turn - HALF, turn + HALF), hi = clamp(max(h0, h1), turn - HALF, turn + HALF);
+                int first = int(round(((lo - turn) / (2 * HALF) + 0.5) * 32)), last = int(round(((hi - turn) / (2 * HALF) + 0.5) * 32));
+                int count = last - first;
+                if (count <= 0) continue;
+                uint mask = (count >= 32 ? ~0u : (1u << count) - 1) << first, fresh = mask & ~taken;
+                if (fresh == 0) continue;
+                float w = abs(share(hi, turn) - share(lo, turn)) * size * float(bitCount(fresh)) / float(count);
+                if (w < 0.003) continue;
+                // Only what shows its front to this point can light it, and not what is merely seen beside it.
+                vec3 right = viewPosition(q + vec2(g.viewport.z, 0)) - there, above = viewPosition(q - vec2(0, g.viewport.w)) - there;
+                float front = clamp(-dot(normalize(cross(right, above)), d) / far * 6, 0, 1);
+                bool known = false;
+                vec3 light = front > 0 ? leaving(q, depth, known) : vec3(0);
+                float much = known ? front * (1 - pow(far / reach, 4)) : 0;
+                float shut = clamp(1 - far * far / (g.ao.y * g.ao.y), 0, 1) * g.ao.x;
+                if (max(much, shut) <= 0) continue;
+                taken |= mask;
+                near += light * w * much;
+                closed += w * max(much, shut);
+            }
+    }
+    return vec4(near * g.ao.w / LINES, max(1 - closed / LINES, 0));
 }
 
 void main() {
@@ -20,19 +93,20 @@ void main() {
     vec2 uv = (vec2(p * 2) + 0.5) * g.viewport.zw;
     if (pc.mode == 1) {
         float z = viewPosition(uv).z;
-        float sum = 0, weight = 0;
+        vec4 sum = vec4(0);
+        float weight = 0;
         for (int y = -2; y <= 2; ++y)
             for (int x = -2; x <= 2; ++x) {
                 ivec2 q = clamp(p + ivec2(x, y), ivec2(0), size - 1);
                 float w = max(0.0, 1 - abs(viewPosition((vec2(q * 2) + 0.5) * g.viewport.zw).z - z) * 8 / max(-z, 1.0) * 2) + 1e-4;
-                sum += texelFetch(aoInput, q, 0).r * w;
+                sum += texelFetch(aoInput, q, 0) * w;
                 weight += w;
             }
-        imageStore(dst, p, vec4(sum / weight));
+        imageStore(dst, p, sum / weight);
         return;
     }
     if (textureLod(depthMap, uv, 0).r <= 0) {
-        imageStore(dst, p, vec4(1));
+        imageStore(dst, p, vec4(0, 0, 0, 1));
         return;
     }
     vec3 c = viewPosition(uv);
@@ -42,10 +116,18 @@ void main() {
     vec3 u = viewPosition(uv - vec2(0, t.y)) - c, d = c - viewPosition(uv + vec2(0, t.y));
     vec3 n = normalize(cross(abs(l.z) < abs(r.z) ? l : r, abs(u.z) < abs(d.z) ? u : d));
 
+    float noise = fract(52.9829189 * fract(dot(vec2(p), vec2(0.06711056, 0.00583715))));
+    if (g.ao.w > 0) {
+        // Several frames are put together then, and each looks another way.
+        vec2 seed = vec2(p) + g.jitter.xy * g.viewport.xy * 61;
+        noise = fract(52.9829189 * fract(dot(seed, vec2(0.06711056, 0.00583715))));
+        float start = fract(52.9829189 * fract(dot(seed.yx + 17.3, vec2(0.06711056, 0.00583715))));
+        imageStore(dst, p, nearby(uv, c, n, noise, start));
+        return;
+    }
     const int TAPS = 12;
     float radius = g.ao.y;
     float screen = min(radius * g.proj[1][1] * 0.5 / -c.z, 0.25);
-    float noise = fract(52.9829189 * fract(dot(vec2(p), vec2(0.06711056, 0.00583715))));
     float occ = 0;
     for (int i = 0; i < TAPS; ++i) {
         float k = (float(i) + noise) / TAPS;
@@ -57,5 +139,5 @@ void main() {
         occ += f * max(dot(v, n) * inversesqrt(vv + 1e-6) - 0.08, 0.0);
     }
     float ao = clamp(1 - occ * g.ao.x * 2.6 / TAPS, 0, 1);
-    imageStore(dst, p, vec4(ao));
+    imageStore(dst, p, vec4(0, 0, 0, ao));
 }

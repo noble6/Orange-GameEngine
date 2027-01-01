@@ -37,7 +37,7 @@ void main() {
 #ifdef OVERDRAW
     outColor = vec4(1.0 / 12.0, 0, 0, 0);
 #else
-    float ao = 1;
+    vec4 nearby = vec4(0, 0, 0, 1);
 #ifdef GRASS
     Material m = materials[inInstance];
     vec3 root = m.baseColor.rgb * textureLod(textures[nonuniformEXT(m.albedoMap)], inWorld.xz * m.params.w, 5).rgb;
@@ -63,10 +63,10 @@ void main() {
 #endif
 #endif
 #ifndef TRANSPARENT
-    if (g.ao.z > 0) ao = mix(1.0, textureLod(aoMap, gl_FragCoord.xy * g.viewport.zw, 0).r, 1.0);
+    if (g.ao.z > 0) nearby = textureLod(aoMap, gl_FragCoord.xy * g.viewport.zw, 0);
 #endif
     uint count;
-    vec3 color = shade(s, normal, inWorld, gl_FragCoord.xy, ao, count);
+    vec3 color = shade(s, normal, inWorld, gl_FragCoord.xy, nearby, count);
 #ifdef GRASS
     // Leaves let light through when the sun is behind them.
     if (g.sunDirection.w > 0) {
@@ -84,11 +84,11 @@ void main() {
         case 1: color = s.albedo; break;
         case 2: color = s.normal * 0.5 + 0.5; break;
         case 3: color = vec3(s.roughness, s.metallic, 0); break;
-        case 4: color = vec3(ao); break;
+        case 4: color = vec3(nearby.a); break;
         case 5: color = heat(float(count) / 16.0) * form; break;
         case 6: color = tint[min(cascadeFor(inWorld), 4)] * (0.3 + 0.7 * sunShadow(inWorld, normalize(normal))) * form; break;
         case 7: color = tint[min(inLod, 4u)] * form; break;
-        case 9: color = mix(skyLight(s.normal), probeLight(probeNear(inWorld, s.normal), s.normal), probeWeight(inWorld)); break;
+        case 9: color = mix(skyLight(s.normal), probeLight(probeNear(inWorld, s.normal), s.normal), probeWeight(inWorld)) * nearby.a + nearby.rgb; break;
         default: break;
     }
     outColor = vec4(color, 1);

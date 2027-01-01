@@ -46,6 +46,7 @@ void Editor::buildExperiments() {
         {"Grass density 50%", "Half as many blades", 5, [](R& r) { r.grassDensity *= 0.5f; }, [](const R& r) { return r.grass && r.grassDensity > 0.6f; }},
         {"Local light shadows", "Shadows of point and spot lights", 4, [](R& r) { r.localShadows = false; }, [](const R& r) { return r.shadows && r.localShadows; }},
         {"Ambient occlusion", "Soft shading in corners", 5, [](R& r) { r.ambientOcclusion = false; }, [](const R& r) { return r.ambientOcclusion; }},
+        {"Fine bounces", "Light that small things throw on what is next to them", 4, [](R& r) { r.fineBounces = false; }, [](const R& r) { return r.antialiasing && r.temporal && r.ambientOcclusion && r.bounceLight && r.fineBounces; }},
         {"Bounce light", "Light that surfaces pass on, and darker interiors", 6, [](R& r) { r.bounceLight = false; }, [](const R& r) { return r.bounceLight; }},
         {"Render scale 0.85", "72% of the pixels", 6, [](R& r) { r.renderScale *= 0.85f; }, [](const R& r) { return r.renderScale > 0.6f; }},
         {"Antialiasing", "Smooth edges", 7, [](R& r) { r.antialiasing = false; }, [](const R& r) { return r.antialiasing; }},

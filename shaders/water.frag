@@ -99,7 +99,7 @@ void main() {
         color = mix(color, deepColor, bounce);
     } else {
         uint count;
-        vec3 lit = shade(s, vec3(0, 1, 0), inWorld, gl_FragCoord.xy, 1, count);
+        vec3 lit = shade(s, vec3(0, 1, 0), inWorld, gl_FragCoord.xy, vec4(0, 0, 0, 1), count);
         color = color * (1 - bounce) * (1 - foam) + lit;
     }
     // The picture behind already went through the air.

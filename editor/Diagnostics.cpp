@@ -383,6 +383,10 @@ void Editor::drawRenderSettings() {
         ImGui::SliderFloat("Grass density", &r.grassDensity, 0.05f, 1, "%.2f");
     }
     ImGui::Checkbox("Bounce light", &r.bounceLight);
+    ImGui::BeginDisabled(!r.bounceLight || !r.ambientOcclusion);
+    ImGui::Checkbox("Fine bounces", &r.fineBounces);
+    ImGui::SetItemTooltip("Light that small things throw on what is next to them. Needs ambient occlusion and Temporal");
+    ImGui::EndDisabled();
     ImGui::Checkbox("Screen reflections", &r.reflections);
     ImGui::Checkbox("Antialiasing", &r.antialiasing);
     ImGui::BeginDisabled(!r.antialiasing);

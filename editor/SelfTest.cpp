@@ -1515,6 +1515,37 @@ int Editor::selfTest() {
         std::printf("reflections: %.0f %.0f %.0f, without %.0f %.0f %.0f\n", mirrored[0], mirrored[1], mirrored[2], without[0], without[1], without[2]);
         check(mirrored[0] - mirrored[1] > (without[0] - without[1]) + 10, "a mirror shows what is on screen");
         check(left[0] > left[1] * 1.1 && wall[0] < wall[1] * 1.15 + 20, "and carries the color of the walls");
+        // A small red box, much smaller than what the probes know of, colors the floor in front of it.
+        app_.renderer.settings.reflections = true;
+        std::ofstream(root / "materials" / "small_red.mat") << R"({"baseColor":[0.8,0.05,0.04,1],"roughness":0.9})";
+        std::ofstream(root / "materials" / "small_white.mat") << R"({"baseColor":[0.8,0.8,0.8,1],"roughness":0.9})";
+        newScene();
+        for (const char* name : {"Ground", "Box"}) {
+            const bool ground = name[0] == 'G';
+            const Entity e = s.create(name);
+            s.add<MeshRenderer>(e) = MeshRenderer{"builtin:cube", ground ? "materials/small_white.mat" : "materials/small_red.mat"};
+            s.transform(e).position = ground ? Vec3{0, -0.5f, 0} : Vec3{0, 0.2f, 0};
+            s.transform(e).scale = ground ? Vec3{30, 1, 30} : Vec3{0.4f, 0.4f, 0.4f};
+            s.markDirty(e);
+        }
+        if (const Entity above = s.find("Sun"); s.valid(above)) {
+            s.transform(above).rotation = fromEuler(Vec3{-35, 15, 0});  // On the side that is seen.
+            s.markDirty(above);
+        }
+        camera.position = Vec3{0, 0.9f, 1.3f};
+        camera.yaw = 0;
+        camera.pitch = -32;
+        const auto redness = [&] {
+            frames(90);
+            const auto near = shoot().color(0.44, 0.46, 0.48, 0.48);
+            return (near[0] - near[1]) / std::max(near[0], 1.0);
+        };
+        const double tinted = redness();
+        show("fine_bounces");
+        app_.renderer.settings.fineBounces = false;
+        const double plain = redness();
+        std::printf("floor next to a small red box: %.3f red, %.3f without fine bounces\n", tinted, plain);
+        check(tinted > plain + 0.02, "small things throw their color on what is next to them");
         s.load(opened);
         camera.position = home;
         camera.yaw = yaw;

@@ -804,8 +804,8 @@ void SceneRenderer::createTargets() {
         const std::uint32_t bh = height_ / 2;
         make(Depth, kDepthFormat, width_, height_, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT);
         make(HiZ, VK_FORMAT_R32_SFLOAT, hw, hh, VK_IMAGE_USAGE_STORAGE_BIT, mipCount(hw, hh));
-        make(AoRaw, VK_FORMAT_R32_SFLOAT, bw, bh, VK_IMAGE_USAGE_STORAGE_BIT);
-        make(Ao, VK_FORMAT_R32_SFLOAT, bw, bh, VK_IMAGE_USAGE_STORAGE_BIT);
+        make(AoRaw, VK_FORMAT_R16G16B16A16_SFLOAT, bw, bh, VK_IMAGE_USAGE_STORAGE_BIT);
+        make(Ao, VK_FORMAT_R16G16B16A16_SFLOAT, bw, bh, VK_IMAGE_USAGE_STORAGE_BIT);
         make(Hdr, kHdrFormat, width_, height_, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
         make(Velocity, VK_FORMAT_R16G16_SFLOAT, width_, height_, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT);
         make(Bloom, VK_FORMAT_R16G16B16A16_SFLOAT, bw, bh, VK_IMAGE_USAGE_STORAGE_BIT, std::min(6u, mipCount(std::max(bw, 1u), std::max(bh, 1u))));
@@ -1975,7 +1975,7 @@ void SceneRenderer::fillGlobals(World& world, const RenderView& view, Frame& fra
     g.fogParams = Vec4{below_ != nullptr ? 0.0f : env.fogHeight, air_ ? std::max(env.shadowDistance, 10.0f) : 0.0f, env.fogLight, 0};
     g.post = Vec4{env.exposure, settings.bloom ? env.bloom : 0.0f, env.vignette, env.saturation};
     const bool ao = settings.ambientOcclusion && env.aoStrength > 0;
-    g.ao = Vec4{env.aoStrength, env.aoRadius, ao ? 1.0f : 0.0f, 0};
+    g.ao = Vec4{env.aoStrength, env.aoRadius, ao ? 1.0f : 0.0f, settings.bounceLight && settings.fineBounces && settings.view == DebugView::Lit && historyValid_ && temporal_ ? env.bounce : 0.0f};
     cullScale_ = static_cast<float>(height_) * 0.5f * g.proj.m[1][1];
     g.lod = Vec4{cullScale_, settings.lodPixelError, zn, static_cast<float>(settings.forcedLod)};
     const float clusterNear = std::max(zn, 0.5f);
@@ -2420,7 +2420,7 @@ void SceneRenderer::buildGraph(bool selection, bool hasTransparent) {
     n.push_back({"bounce_gather", bounce_.gather, {"sun_view"}, {read("sun_view", S::ShaderResource), read("bounce_light", S::ShaderResource), write("bounce_cells", S::UnorderedAccess)}});
     n.push_back({"bounce_light", bounce_.gather, {"bounce_gather"}, {read("bounce_cells", S::ShaderResource), write("bounce_light", S::UnorderedAccess)}});
     n.push_back({"light_clusters", true, {"cull_late", "grass"}, {write("clusters", S::UnorderedAccess), modify("gpu_stats", S::UnorderedAccess)}});
-    n.push_back({"ambient_occlusion", ao, {"depth_late"}, {read("depth", S::ShaderResource), write("ao_raw", S::UnorderedAccess)}});
+    n.push_back({"ambient_occlusion", ao, {"depth_late"}, {read("depth", S::ShaderResource), read("history", S::ShaderResource), write("ao_raw", S::UnorderedAccess)}});
     n.push_back({"occlusion_blur", ao, {"ambient_occlusion"}, {read("depth", S::ShaderResource), read("ao_raw", S::ShaderResource), write("ao", S::UnorderedAccess)}});
     n.push_back({"air_light", air_, {"shadows", "local_shadows", "light_clusters"}, {read("shadow_map", S::ShaderResource), read("shadow_atlas", S::ShaderResource), read("clusters", S::ShaderResource), read("air_past", S::ShaderResource), write("air_now", S::UnorderedAccess)}});
     n.push_back({"air_sum", air_, {"air_light"}, {read("air_now", S::ShaderResource), write("air", S::UnorderedAccess)}});
@@ -2770,7 +2770,7 @@ void SceneRenderer::render(VkCommandBuffer cmd, World& world, const RenderView& 
         Push p;
         p.mode = mode;
         push(cmd, p);
-        pushImages(cmd, true, {{0, images_[Depth].view, depthRead, nearestClamp_}, {1, images_[AoRaw].view, mode == 1 ? readOnly : general, nearestClamp_}}, images_[target].view);
+        pushImages(cmd, true, {{0, images_[Depth].view, depthRead, nearestClamp_}, {1, images_[AoRaw].view, mode == 1 ? readOnly : general, nearestClamp_}, {2, images_[History].view, readOnly, linearClamp_}}, images_[target].view);
         vkCmdDispatch(cmd, groups(images_[target].width), groups(images_[target].height), 1);
     };
     executors_["ambient_occlusion"] = [&](VkCommandBuffer) { occlusionPass(0, AoRaw); };

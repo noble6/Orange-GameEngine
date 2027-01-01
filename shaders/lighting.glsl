@@ -174,7 +174,7 @@ float probeWeight(vec3 world) {
 
 Probe probeNear(vec3 world, vec3 n) { return fetchProbe(bounceVolume, g.bounceGrid.xyz, world + n * g.bounceGrid.w * 0.6); }
 
-vec3 shade(Surface s, vec3 geometric, vec3 world, vec2 frag, float ao, out uint lightCount) {
+vec3 shade(Surface s, vec3 geometric, vec3 world, vec2 frag, vec4 nearby, out uint lightCount) {
     vec3 v = normalize(g.eye.xyz - world);
     vec3 n = s.normal;
     vec3 f0 = mix(vec3(0.04), s.albedo, s.metallic);
@@ -206,7 +206,8 @@ vec3 shade(Surface s, vec3 geometric, vec3 world, vec2 frag, float ao, out uint 
     }
 
     // Ambient light from the probes near the camera, and from the plain sky further away.
-    float occlusion = ao * s.occlusion;
+    // nearby: light from things that are too small for the probes, and how much of the rest they let through.
+    float occlusion = nearby.a * s.occlusion;
     vec3 irradiance = skyLight(n);
     vec3 r = reflect(-v, n);
     vec3 rough = skyLight(r), mirror = skyColor(r) * g.skyHorizon.w;
@@ -233,6 +234,6 @@ vec3 shade(Surface s, vec3 geometric, vec3 world, vec2 frag, float ao, out uint 
         }
     }
     float specOcclusion = clamp(pow(nv + occlusion, exp2(-16 * s.roughness - 1)) - 1 + occlusion, 0, 1);
-    color += diffuse * irradiance * occlusion + mirror * (f0 * ab.x + ab.y) * specOcclusion;
+    color += diffuse * (irradiance * occlusion + nearby.rgb * s.occlusion) + mirror * (f0 * ab.x + ab.y) * specOcclusion;
     return color;
 }

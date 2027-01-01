@@ -90,7 +90,7 @@ layout(set = 0, binding = 0, std140) uniform Globals {
     vec4 fogColor;                 // w: density
     vec4 fogParams;                // x: height falloff, y: reach of the air volume or 0, z: how much light fog scatters
     vec4 post;                     // exposure, bloom, vignette, saturation
-    vec4 ao;                       // strength, radius, enabled
+    vec4 ao;                       // strength, radius, enabled, strength of light from nearby
     vec4 lod;                      // projection scale, pixel error, near plane, forced lod or -1
     vec4 cluster;                  // log scale, log bias, near, far
     vec4 hiz;                      // width, height, mips, occlusion enabled

@@ -33,6 +33,7 @@ struct RenderSettings {
     bool shadows = true;
     bool ambientOcclusion = true;
     bool bounceLight = true;       // Light that surfaces pass on to each other, from probes around the camera.
+    bool fineBounces = true;       // The same for things that are too small for the probes, from what is on screen. Needs temporal.
     bool reflections = true;       // Smooth surfaces mirror what is on screen. Needs temporal.
     bool bloom = true;
     bool antialiasing = true;
@@ -70,6 +71,7 @@ struct RenderSettings {
         v.field("localShadows", localShadows);
         v.field("ambientOcclusion", ambientOcclusion);
         v.field("bounceLight", bounceLight);
+        v.field("fineBounces", fineBounces);
         v.field("reflections", reflections);
         v.field("bloom", bloom);
         v.field("antialiasing", antialiasing);

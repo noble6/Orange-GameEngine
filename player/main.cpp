@@ -40,6 +40,7 @@ struct Options {
     bool cacheShadows = true;
     bool temporal = true;
     bool bounce = true;
+    bool fineBounces = true;
     bool reflections = true;
     bool grass = true;
     bool air = true;
@@ -75,6 +76,7 @@ void usage() {
         "  --benchmark        vsync off, print a timing report at the end\n"
         "  --fly              move the camera along a fixed path, for benchmarks that are not a still picture\n"
         "  --no-bounce        without bounced sunlight\n"
+        "  --no-fine-bounces  without bounced light from small things\n"
         "  --no-reflections   without screen reflections\n"
         "  --no-air           without light shafts in fog\n"
         "  --no-grass         without grass on terrain\n"
@@ -210,6 +212,7 @@ int main(int argc, char** argv) {
         else if (a == "--no-shadow-cache") o.cacheShadows = false;
         else if (a == "--no-temporal") o.temporal = false;
         else if (a == "--no-bounce") o.bounce = false;
+        else if (a == "--no-fine-bounces") o.fineBounces = false;
         else if (a == "--no-reflections") o.reflections = false;
         else if (a == "--no-grass") o.grass = false;
         else if (a == "--live-loading") o.liveLoading = true;
@@ -404,6 +407,7 @@ int main(int argc, char** argv) {
     if (o.textureMemory > 0) app.renderer.settings.textureMemory = o.textureMemory;
     if (!o.grass) app.renderer.settings.grass = false;
     if (!o.bounce) app.renderer.settings.bounceLight = false;
+    if (!o.fineBounces) app.renderer.settings.fineBounces = false;
     if (!o.temporal) app.renderer.settings.temporal = false;
     if (o.dynamicMs > 0) {
         app.renderer.settings.dynamicResolution = true;
