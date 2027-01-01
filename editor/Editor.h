@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "engine/geometry/Sculpt.h"
+#include "engine/script/ScriptGraph.h"
 #include "engine/runtime/App.h"
 #include "engine/runtime/Project.h"
 #include "engine/runtime/SceneAudit.h"
@@ -289,6 +290,24 @@ private:
         bool output = false;
     };
     void drawNodes();
+
+    // FlowPanel.cpp
+    void openFlow(const std::string& path);
+    void saveFlow();
+    bool flowDirty() const { return !flow_.path.empty() && flow_.last != flow_.saved; }
+    void flowEdited();
+    bool editFlow(const std::function<bool(ScriptGraph&)>& change);
+    void flowStep(std::vector<Json>& from, std::vector<Json>& to);
+    int addFlowNode(const std::string& kind, Vec2 at, const std::string& variable = {});
+    std::string copyFlow() const;
+    bool pasteFlow(const std::string& text, Vec2 by);
+    bool flowShortcut(const std::string& action);
+    void drawFlow();
+    void drawFlowCanvas(const ImVec2& size, int wrong, std::function<bool(ScriptGraph&)>& change);
+    void drawFlowDetails(std::function<bool(ScriptGraph&)>& change);
+    bool flowValue(Json& value, FlowPin::Type type, FlowPin::Hint hint, const std::string& beside);
+
+    // NodePanel.cpp
     void drawNodeCanvas(const MaterialGraph& graph, const ImVec2& size, std::function<bool(MaterialGraph&)>& change);
     void drawNodeDetails(const MaterialAsset& m, std::function<bool(MaterialGraph&)>& change);
     const std::vector<ImU32>& nodeView(const MaterialGraph& graph, int node);
@@ -537,6 +556,23 @@ private:
     std::vector<Json> materialUndo_, materialRedo_;
     unsigned materialEditing_ = 0;  // The widget that is changing it.
     bool materialFocused_ = false;
+    struct FlowEdit {
+        std::string path;
+        ScriptGraph graph;
+        FlowCode code;
+        Json saved, last;
+        std::vector<Json> undo, redo;
+        ImGuiID editing = 0;
+        std::vector<int> picked;
+        bool focused = false, fit = true, lua = false;
+        bool drag = false, moved = false, box = false;
+        ImVec2 origin{}, pan{}, boxStart{}, addAt{};
+        float zoom = 1;
+        Wire wire;  // Being pulled.
+        Wire turn;  // A number being dragged.
+        std::string search;
+    };
+    FlowEdit flow_;
     bool nodesFocused_ = false;
     std::vector<int> nodesPicked_;
     std::map<int, std::vector<ImU32>> nodeViews_;

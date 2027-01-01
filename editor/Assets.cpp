@@ -22,6 +22,20 @@ bool hidden(const fs::path& path) {
     return name.empty() || name[0] == '.' || name == "build" || name.ends_with(".blend.glb") || name.ends_with(".blend1");
 }
 
+const char* const kNewFlow = R"({
+ "nodes": [
+  {"id": 1, "kind": "update", "at": [0, 0]},
+  {"id": 2, "kind": "turn", "at": [460, 0]},
+  {"id": 3, "kind": "multiply", "at": [230, 110]},
+  {"id": 4, "kind": "get", "at": [0, 150], "values": {"Variable": "speed"}},
+  {"id": 5, "kind": "vector", "at": [0, 220], "values": {"Y": 1}},
+  {"id": 6, "kind": "multiply", "at": [230, 210]}
+ ],
+ "links": [[1, "then", 2, "in"], [1, "Seconds", 3, "A"], [4, "Value", 3, "B"], [3, "Product", 6, "A"], [5, "Vector", 6, "B"], [6, "Product", 2, "By"]],
+ "variables": [{"name": "speed", "type": "number", "value": 90, "shown": true}]
+}
+)";
+
 const char* const kNewScript = R"(-- Attach this to an entity with a Script component.
 local Script = {
   properties = {
@@ -171,6 +185,7 @@ void Editor::drawAssets() {
     const auto newMenu = [&] {
         if (ImGui::MenuItem("Folder")) fs::create_directory(folder_ / uniqueName(folder_, "folder", ""), ec);
         if (ImGui::MenuItem("Script")) openScript(create("script", ".lua", kNewScript));
+        if (ImGui::MenuItem("Script of nodes")) openFlow(create("script", ".flow", kNewFlow));
         if (ImGui::MenuItem("Animation graph")) {
             const std::string name = create("animation", ".anim", "");
             createGraph(name, "");
@@ -312,6 +327,7 @@ void Editor::drawAssets() {
 // ---- Script editor ------------------------------------------------------------------------------------
 
 void Editor::openScript(const std::string& path) {
+    if (fs::path(path).extension() == ".flow") return openFlow(path);
     if (path != scriptPath_) {
         if (scriptText_ != scriptSaved_) {
             ORANGE_WARN("Save or revert %s before opening another script", scriptPath_.c_str());

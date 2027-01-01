@@ -33,6 +33,7 @@ A game engine and editor for Linux, written in C++20 and Vulkan, that treats per
 * **For whole games:** input actions with gamepads, menus, pausing, waiting tasks, saved progress, export to a folder
 * **Navigation:** walkable ground found from the colliders in milliseconds, paths, and agents that make way for each other
 * **Physics:** on all cores with the same result each time, terrain, boxes, spheres, capsules and triangle meshes, joints with motors, limits, springs and breaking force, triggers, character controller, ray casts
+* **Scripts of nodes:** steps joined by wires, for those who do not write code. They become Lua, call Lua and are called by it, and light up with their values while the game runs, see [docs/script-nodes.md](docs/script-nodes.md)
 * **Scripting:** Lua 5.4 with properties in the Inspector
 * **Large worlds:** zones that are packed up while the camera is far away and come back as they were, in portions, without separate level files
 * **Playing together:** up to 8 people, without network code in the scripts. Only input travels, as every machine computes the same world

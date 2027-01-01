@@ -1,6 +1,6 @@
 # Scripting
 
-Scripts are Lua 5.4 files attached to entities with a Script component. A script returns a table. Saving the file while the game runs reloads it and keeps the state of every instance.
+Scripts are Lua 5.4 files attached to entities with a Script component. A script returns a table. Saving the file while the game runs reloads it and keeps the state of every instance. Scripts can also be [made of nodes](script-nodes.md), and both kinds work together.
 
 ```lua
 local Door = {

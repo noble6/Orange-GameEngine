@@ -70,7 +70,7 @@ bool Editor::renameAsset(const std::string& from, const std::string& to, std::st
             }
             continue;
         }
-        if (type != ".scene" && type != ".prefab" && type != ".mat" && type != ".anim" && type != ".shape") continue;
+        if (type != ".scene" && type != ".prefab" && type != ".mat" && type != ".anim" && type != ".shape" && type != ".flow") continue;
         std::ifstream in(it->path());
         Json j = Json::parse(in, nullptr, false);
         in.close();
@@ -99,6 +99,12 @@ bool Editor::renameAsset(const std::string& from, const std::string& to, std::st
     std::set<std::string> dirty;
     for (const std::string& name : dirtyShapes_) dirty.insert(renamed(name));
     dirtyShapes_ = std::move(dirty);
+    if (!flow_.path.empty()) {
+        flow_.path = renamed(flow_.path);
+        for (Json* j : {&flow_.saved, &flow_.last}) follow(*j, from, to);
+        for (std::vector<Json>* steps : {&flow_.undo, &flow_.redo}) for (Json& j : *steps) follow(j, from, to);
+        flow_.graph.load(flow_.last);
+    }
     world_.clearPrefabCache();  // Instances and their prefabs were changed alike.
     // The open scene may have unsaved edits, so it is updated in place, and so is its undo history.
     const Unposed plain(*this);

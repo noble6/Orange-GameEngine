@@ -13,6 +13,7 @@
 #include "engine/core/Log.h"
 #include "engine/net/Session.h"
 #include "engine/runtime/World.h"
+#include "engine/script/ScriptGraph.h"
 #include "engine/water/Water.h"
 
 namespace fs = std::filesystem;
@@ -526,6 +527,11 @@ int entityNewIndex(lua_State* L) {
         return luaL_error(L, "entity field '%s' cannot be set", lua_tostring(L, 2));
     }
     return 0;
+}
+
+int entityEqual(lua_State* L) {
+    lua_pushboolean(L, luaL_testudata(L, 1, kEntityMeta) != nullptr && luaL_testudata(L, 2, kEntityMeta) != nullptr && rawEntity(L, 1) == rawEntity(L, 2));
+    return 1;
 }
 
 int entityGet(lua_State* L) {
@@ -1600,6 +1606,30 @@ int threadTrace(lua_State* L) {
     return 1;
 }
 
+// From scripts made of nodes, while the editor shows one: what was done and what came out of it.
+int markStep(lua_State* L) {
+    std::vector<std::string> values;
+    for (int i = 2; i <= lua_gettop(L); ++i) {
+        if (lua_type(L, i) == LUA_TNUMBER) {
+            char text[32];
+            std::snprintf(text, sizeof text, "%.4g", lua_tonumber(L, i));
+            values.emplace_back(text);
+            continue;
+        }
+        const bool speaks = luaL_getmetafield(L, i, "__tostring") != LUA_TNIL;
+        if (speaks) lua_pop(L, 1);
+        if (lua_type(L, i) == LUA_TTABLE && !speaks) {
+            values.push_back(std::to_string(lua_rawlen(L, i)) + " things");
+            continue;
+        }
+        values.emplace_back(luaL_tolstring(L, i, nullptr));
+        lua_pop(L, 1);
+        if (values.back().size() > 40) values.back().resize(40);
+    }
+    engineOf(L).seen(engineOf(L).current(), static_cast<int>(luaL_checkinteger(L, 1)), std::move(values));
+    return 0;
+}
+
 int currentEntity(lua_State* L) {
     const Entity e = engineOf(L).current();
     if (e == kNoEntity) lua_pushnil(L);
@@ -1634,16 +1664,38 @@ bool readText(const fs::path& path, std::string& out) {
     return true;
 }
 
+// What a script is made of: Lua, or nodes that become Lua.
+bool readScript(const fs::path& path, FlowCode& out, bool marks = false) {
+    out = {};
+    std::string text;
+    if (!readText(path, text)) return false;
+    if (path.extension() != ".flow") {
+        out.lua = std::move(text);
+        return true;
+    }
+    ScriptGraph graph;
+    std::string wrong;
+    const Json json = Json::parse(text, nullptr, false);
+    if (json.is_discarded()) out.trouble = "the file is damaged";
+    else if (!graph.load(json, &wrong)) ORANGE_WARN("%s: left out %s", path.filename().string().c_str(), wrong.c_str());
+    if (out.trouble.empty()) out = compileFlow(graph, marks);
+    if (out.trouble.empty()) return true;
+    if (const ScriptGraph::Node* n = graph.find(out.troubleNode); n != nullptr) out.trouble = std::string("\"") + n->kind->label + "\": " + out.trouble;
+    return true;
+}
+
 int luaRequire(lua_State* L) {
     const std::string name = luaL_checkstring(L, 1);
     luaL_getsubtable(L, LUA_REGISTRYINDEX, "orange.modules");
     lua_getfield(L, -1, name.c_str());
     if (!lua_isnil(L, -1)) return 1;
     lua_pop(L, 1);
-    std::string text;
-    if (name.find("..") != std::string::npos || !readText(worldOf(L).assets.resolve(name), text)) {
+    FlowCode code;
+    if (name.find("..") != std::string::npos || !readScript(worldOf(L).assets.resolve(name), code)) {
         return luaL_error(L, "cannot open module '%s'", name.c_str());
     }
+    if (!code.trouble.empty()) return luaL_error(L, "%s: %s", name.c_str(), code.trouble.c_str());
+    const std::string& text = code.lua;
     if (luaL_loadbufferx(L, text.data(), text.size(), ("@" + name).c_str(), "t") != LUA_OK) return lua_error(L);
     lua_call(L, 0, 1);
     lua_pushvalue(L, -1);
@@ -1678,7 +1730,7 @@ bool ScriptEngine::call(int args, int results, std::string_view file, const char
     if (--depth_ == 0) setBudget(lua_, 0);
     if (status != LUA_OK) {
         ++errors_;
-        ORANGE_ERROR("%.*s%s%s: %s", static_cast<int>(file.size()), file.data(), method != nullptr ? ":" : "", method != nullptr ? method : "", lua_tostring(lua_, -1));
+        ORANGE_ERROR("%.*s%s%s: %s", static_cast<int>(file.size()), file.data(), method != nullptr ? ":" : "", method != nullptr ? method : "", flowNames(lua_tostring(lua_, -1)).c_str());
         lua_pop(lua_, 1);
         lua_remove(lua_, base);
         return false;
@@ -1689,6 +1741,8 @@ bool ScriptEngine::call(int args, int results, std::string_view file, const char
 
 void ScriptEngine::start(unsigned seed) {
     stop();
+    seen_.clear();
+    flowTrouble_.clear();
     errors_ = 0;
     memory_ = std::make_unique<ScriptMemory>();
     lua_ = lua_newstate(ScriptMemory::allocate, memory_.get());
@@ -1716,6 +1770,7 @@ void ScriptEngine::start(unsigned seed) {
     const luaL_Reg entity[] = {{"__index", entityIndex},
                                {"__newindex", entityNewIndex},
                                {"__tostring", entityToString},
+                               {"__eq", entityEqual},
                                {"get", entityGet},
                                {"add", entityAdd},
                                {"script", entityScript},
@@ -1769,7 +1824,7 @@ void ScriptEngine::start(unsigned seed) {
     lua_setglobal(L, "print");
     lua_pushcfunction(L, luaRequire);
     lua_setglobal(L, "require");
-    for (const auto& [name, fn] : std::initializer_list<std::pair<const char*, lua_CFunction>>{{"_arm", armThread}, {"_report", reportError}, {"_current", currentEntity}, {"_as", runAs}, {"debug_trace", threadTrace}}) {
+    for (const auto& [name, fn] : std::initializer_list<std::pair<const char*, lua_CFunction>>{{"_mark", markStep}, {"_arm", armThread}, {"_report", reportError}, {"_current", currentEntity}, {"_as", runAs}, {"debug_trace", threadTrace}}) {
         lua_pushcfunction(L, fn);
         lua_setglobal(L, name);
     }
@@ -1815,15 +1870,25 @@ int ScriptEngine::loadClass(const std::string& file) {
     const fs::path path = world_.assets.resolve(file);
     std::error_code ec;
     c.modified = fs::last_write_time(path, ec);
-    std::string text;
-    if (!readText(path, text)) {
+    FlowCode code;
+    c.marked = file == watched_;
+    if (!readScript(path, code, c.marked)) {
         ++errors_;
         ORANGE_ERROR("Cannot open script %s", file.c_str());
         return c.ref;
     }
+    if (!code.trouble.empty()) {
+        ++errors_;
+        ORANGE_ERROR("%s: %s", file.c_str(), code.trouble.c_str());
+        flowTrouble_[file] = {code.troubleNode, code.trouble};
+        return c.ref;
+    }
+    flowTrouble_.erase(file);
+    c.nodes = std::move(code.nodes);
+    const std::string& text = code.lua;
     if (luaL_loadbufferx(lua_, text.data(), text.size(), ("@" + file).c_str(), "t") != LUA_OK) {
         ++errors_;
-        ORANGE_ERROR("%s", lua_tostring(lua_, -1));
+        ORANGE_ERROR("%s", flowNames(lua_tostring(lua_, -1)).c_str());
         lua_pop(lua_, 1);
         return c.ref;
     }
@@ -1906,7 +1971,47 @@ void ScriptEngine::callMethod(Entity e, const char* method, int extraArgs) {
 
 void ScriptEngine::report(const std::string& message) {
     ++errors_;
-    ORANGE_ERROR("%s", message.c_str());
+    ORANGE_ERROR("%s", flowNames(message).c_str());
+}
+
+// In messages about scripts that are made of nodes, lines become the nodes that they came from.
+std::string ScriptEngine::flowNames(std::string text) {
+    bool first = true;
+    for (std::size_t at = text.find(".flow:"); at != std::string::npos; at = text.find(".flow:", at + 6)) {
+        std::size_t begin = text.find_last_of("\n\t", at);
+        begin = begin == std::string::npos ? 0 : begin + 1;
+        const std::string file = text.substr(begin, at + 5 - begin);
+        std::size_t end = at + 6;
+        int line = 0;
+        while (end < text.size() && text[end] >= '0' && text[end] <= '9' && line < 1000000) line = line * 10 + (text[end++] - '0');
+        const auto c = classes_.find(file);
+        if (c == classes_.end() || line < 1 || static_cast<std::size_t>(line) > c->second.nodes.size()) continue;
+        const int node = c->second.nodes[static_cast<std::size_t>(line - 1)];
+        if (node == 0) continue;
+        if (std::exchange(first, false)) {
+            const std::size_t stop = text.find('\n', end);
+            const std::size_t from = std::min(end + 2, text.size());
+            flowTrouble_[file] = {node, text.substr(from, stop == std::string::npos ? stop : stop - from)};
+        }
+        text.replace(at + 6, end - at - 6, "node " + std::to_string(node));
+    }
+    return text;
+}
+
+void ScriptEngine::watch(const std::string& file, Entity only) {
+    watchedEntity_ = only;
+    if (file == watched_) return;
+    watched_ = file;
+    seen_.clear();
+}
+
+void ScriptEngine::seen(Entity e, int node, std::vector<std::string> values) {
+    if (watchedEntity_ != kNoEntity && e != watchedEntity_) return;
+    if (seen_.size() > ScriptGraph::kMaxNodes) seen_.clear();
+    Seen& s = seen_[node];
+    s.tick = world_.ticks;
+    ++s.times;
+    if (!values.empty()) s.values = std::move(values);
 }
 
 // Runs in every tick, also while the game is paused.
@@ -2070,7 +2175,7 @@ int ScriptEngine::reloadChanged() {
     for (auto& [file, c] : classes_) {
         std::error_code ec;
         const auto now = fs::last_write_time(world_.assets.resolve(file), ec);
-        if (!ec && now != c.modified) changed.push_back(file);
+        if ((!ec && now != c.modified) || c.marked != (file == watched_)) changed.push_back(file);
     }
     for (const std::string& file : changed) {
         const Class old = classes_[file];
@@ -2079,6 +2184,7 @@ int ScriptEngine::reloadChanged() {
         if (fresh < 0) {
             // Keep running the previous version until the file is fixed.
             classes_[file].ref = old.ref;
+            classes_[file].nodes = old.nodes;
             continue;
         }
         Pool<Script>& pool = world_.scene.pool<Script>();
@@ -2093,6 +2199,7 @@ int ScriptEngine::reloadChanged() {
             lua_pop(lua_, 2);
         }
         if (old.ref >= 0) luaL_unref(lua_, LUA_REGISTRYINDEX, old.ref);
+        if (classes_[file].modified == old.modified) continue;  // Only watched, or not any more.
         ORANGE_INFO("Reloaded %s", file.c_str());
         ++count;
     }
@@ -2101,8 +2208,9 @@ int ScriptEngine::reloadChanged() {
 
 Json ScriptEngine::readProperties(const fs::path& file) {
     Json out = Json::object();
-    std::string text;
-    if (!readText(file, text)) return out;
+    FlowCode code;
+    if (!readScript(file, code) || !code.trouble.empty()) return out;
+    const std::string& text = code.lua;
     lua_State* L = luaL_newstate();
     openSafeLibraries(L);
     if (luaL_dostring(L, kPrelude) != LUA_OK) lua_pop(L, 1);

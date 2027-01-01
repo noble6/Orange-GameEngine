@@ -32,6 +32,7 @@
 #include "engine/runtime/SceneAudit.h"
 #include "engine/net/Session.h"
 #include "engine/runtime/World.h"
+#include "engine/script/ScriptGraph.h"
 #include "engine/water/Water.h"
 
 namespace fs = std::filesystem;
@@ -2748,6 +2749,174 @@ void testUnwrapping() {
     CHECK(half.unwrap(89, {PolyMesh::edge(12, 13)}) == 2);
 }
 
+// Scripts made of nodes.
+struct Flow {
+    ScriptGraph g;
+    int add(const char* kind, std::initializer_list<std::pair<const char*, Json>> values = {}) {
+        const int id = g.add(kind, {});
+        CHECK(id != 0);
+        ScriptGraph::Node* n = g.find(id);
+        for (const auto& [name, value] : values) {
+            bool found = false;
+            for (std::size_t i = 0; i < n->values.size(); ++i) {
+                if (n->kind->in[i].name != std::string(name)) continue;
+                n->values[i] = value;
+                found = true;
+            }
+            CHECK(found);
+        }
+        return id;
+    }
+    void wire(int from, int output, int to, int input) { CHECK(g.connect(from, output, to, input)); }
+};
+
+void testFlow() {
+    // Every kind of node turns into Lua that can be read, whatever is connected or not.
+    const TempFolder folder("flow");
+    for (const FlowKind& k : flowKinds()) {
+        CHECK(flowKind(k.name) == &k);
+        Flow f;
+        f.g.variables.push_back({"points", FlowPin::Number, 2});
+        const int id = f.add(k.name);
+        for (std::size_t i = 0; i < k.in.size(); ++i) if (k.in[i].hint == FlowPin::Variable) f.g.find(id)->values[i] = "points";
+        if (k.role == FlowKind::Value) {
+            const int start = f.add("start"), print = f.add("save");
+            f.wire(start, 0, print, 0);
+            f.wire(id, 0, print, 2);
+        } else if (k.role != FlowKind::Event && k.role != FlowKind::Remark) {
+            f.wire(f.add("start"), 0, id, 0);
+        }
+        folder.write("one.flow", f.g.save().dump());
+        for (const bool marks : {false, true}) {
+            const FlowCode code = compileFlow(f.g, marks);
+            CHECK(code.trouble.empty() && static_cast<std::size_t>(std::count(code.lua.begin(), code.lua.end(), '\n')) == code.nodes.size());
+        }
+        const Json p = ScriptEngine::readProperties(folder.path / "one.flow");
+        CHECK(p.value("points", 0) == 2);  // Lua took it.
+        if (p.empty()) std::printf("  %s\n%s\n", k.name, compileFlow(f.g).lua.c_str());
+    }
+
+    Flow f;
+    f.g.variables = {{"speed", FlowPin::Number, 3}, {"total", FlowPin::Number, 0, false}, {"label", FlowPin::Text, "a \"quoted\"\nline"}, {"home", FlowPin::Vector, Json::array({1, 2, 3})}, {"friend", FlowPin::Thing}};
+    // At the start: three times, with a wait each time, count up. Then the sum goes into the height.
+    const int start = f.add("start"), repeat = f.add("repeat", {{"Times", 3}}), wait = f.add("wait", {{"Seconds", 0.1}}), change = f.add("change", {{"Variable", "total"}});
+    const int get = f.add("get", {{"Variable", "total"}}), vector = f.add("vector"), place = f.add("place"), home = f.add("get", {{"Variable", "home"}}), add = f.add("add");
+    f.wire(start, 0, repeat, 0);
+    f.wire(repeat, 0, wait, 0);
+    f.wire(wait, 0, change, 0);
+    f.wire(repeat, 2, change, 2);
+    f.wire(repeat, 1, place, 0);
+    f.wire(get, 0, vector, 1);
+    f.wire(vector, 0, add, 0);
+    f.wire(home, 0, add, 1);
+    f.wire(add, 0, place, 2);
+    CHECK(f.g.type(add, 0, true) == FlowPin::Vector && f.g.type(get, 0, true) == FlowPin::Number);
+    CHECK(!f.g.connect(add, 0, add, 0) && !f.g.connect(start, 0, place, 2) && !f.g.connect(add, 0, f.add("and"), 0));
+    // What two events lead to, and a value that one of them leaves behind.
+    const int opened = f.add("event", {{"Name", "open"}}), every = f.add("every", {{"Seconds", 0.5}}), set = f.add("set", {{"Variable", "speed"}}), more = f.add("change", {{"Variable", "speed"}, {"Amount", 10}});
+    f.wire(opened, 0, set, 0);
+    f.wire(opened, 1, set, 2);
+    f.wire(set, 0, more, 0);
+    const int again = f.add("change", {{"Variable", "total"}, {"Amount", 100}}), often = f.add("once");
+    f.wire(every, 0, often, 0);
+    f.wire(often, 0, again, 0);
+    f.wire(again, 0, more, 0);
+    CHECK(compileFlow(f.g).trouble.empty());
+    const Json saved = f.g.save();
+    ScriptGraph read;
+    CHECK(read.load(saved) && read.save() == saved && read.nodes.size() == f.g.nodes.size() && compileFlow(read).lua == compileFlow(f.g).lua);
+    folder.write("thing.flow", saved.dump());
+    folder.write("caller.lua", "return { update = function(self) if Time.now() > 0.9 and not self.done then self.done = true Scene.find('A'):script():open(7) end end }");
+    for (const bool watched : {false, true}) {
+        World w;
+        w.assets.setRoot(folder.path);
+        const Entity a = w.scene.create("A");
+        w.scene.add<Script>(a).file = "thing.flow";
+        w.scene.add<Script>(w.scene.create("B")).file = "caller.lua";
+        if (watched) w.scripts.watch("thing.flow");
+        w.startPlay();
+        for (int i = 0; i < 12; ++i) w.tick();
+        CHECK(w.scene.transform(a).position.y == 0);  // Still waiting.
+        for (int i = 0; i < 12; ++i) w.tick();
+        CHECK(near(w.scene.transform(a).position.y, 8, 1e-4f) && near(w.scene.transform(a).position.x, 1, 1e-4f));
+        CHECK(w.scripts.evaluate("Scene.find('A'):script().speed") == "3");
+        for (int i = 0; i < 16; ++i) w.tick();
+        CHECK(w.scripts.evaluate("Scene.find('A'):script().speed") == "13" && w.scripts.evaluate("Scene.find('A'):script().total") == "106");
+        for (int i = 0; i < 30; ++i) w.tick();
+        CHECK(w.scripts.evaluate("Scene.find('A'):script().speed") == "17" && w.scripts.errors() == 0);
+        CHECK(w.scripts.evaluate("Scene.find('A') == Scene.find('A') and Scene.find('A') ~= Scene.find('B')") == "true");
+        CHECK(w.scripts.watchedNodes().empty() != watched);
+        if (watched) CHECK(w.scripts.watchedNodes().at(change).times == 3 && w.scripts.watchedNodes().at(add).values.at(0) == "(1.000, 8.000, 3.000)" && w.scripts.watchedNodes().count(often) == 1);
+        // Looking at it does not start it again.
+        w.scripts.watch(watched ? "" : "thing.flow");
+        CHECK(w.scripts.reloadChanged() == 0);
+        w.tick();
+        CHECK(w.scripts.evaluate("Scene.find('A'):script().speed") == "17" && w.scripts.errors() == 0);
+    }
+
+    // What goes wrong names the node.
+    Flow bad;
+    const int tick = bad.add("update"), find = bad.add("find", {{"Name", "Nobody"}}), push = bad.add("push");
+    bad.wire(tick, 0, push, 0);
+    bad.wire(find, 0, push, 1);
+    folder.write("bad.flow", bad.g.save().dump());
+    {
+        World w;
+        w.assets.setRoot(folder.path);
+        w.scene.add<Script>(w.scene.create("A")).file = "bad.flow";
+        w.startPlay();
+        w.tick();
+        CHECK(w.scripts.errors() == 1 && w.scripts.flowTrouble("bad.flow") != nullptr && w.scripts.flowTrouble("bad.flow")->first == push);
+    }
+    Flow lost;
+    lost.add("set", {{"Variable", "nothing"}});
+    CHECK(!compileFlow(lost.g).trouble.empty() && compileFlow(lost.g).troubleNode == 1);
+    // Round in a circle with a wait goes on for ever, and one without is stopped.
+    for (const bool waits : {true, false}) {
+        Flow round;
+        round.g.variables = {{"turns", FlowPin::Number, 0}};
+        const int begin = round.add("start"), count = round.add("change", {{"Variable", "turns"}}), pause = round.add(waits ? "wait" : "sequence");
+        round.wire(begin, 0, count, 0);
+        round.wire(count, 0, pause, 0);
+        round.wire(pause, 0, count, 0);
+        if (waits) round.g.find(pause)->values[1] = 0;
+        folder.write("round.flow", round.g.save().dump());
+        World w;
+        w.assets.setRoot(folder.path);
+        w.scene.add<Script>(w.scene.create("A")).file = "round.flow";
+        w.startPlay();
+        for (int i = 0; i < 300; ++i) w.tick();
+        CHECK(w.scripts.errors() == (waits ? 0 : 1));
+        if (waits) CHECK(w.scripts.evaluate("Scene.find('A'):script().turns") == "300");
+    }
+    // Nonsense in files is left out, and large graphs do not take long.
+    std::mt19937 random(5);
+    for (int round = 0; round < 300; ++round) {
+        Json j = saved;
+        for (int k = 0; k < 3; ++k) {
+            Json& list = j[random() % 2 == 0 ? "nodes" : "links"];
+            Json& one = list[random() % list.size()];
+            if (one.is_array()) one[random() % 4] = random() % 2 == 0 ? Json(static_cast<int>(random() % 30)) : Json("Value");
+            else one[random() % 2 == 0 ? "kind" : "id"] = random() % 2 == 0 ? Json(flowKinds()[random() % flowKinds().size()].name) : Json(static_cast<int>(random() % 20));
+        }
+        ScriptGraph g;
+        g.load(j);
+        compileFlow(g, true);
+        ScriptGraph h;
+        CHECK(h.load(g.save()));
+    }
+    Flow large;
+    int before = large.add("number");
+    for (int i = 0; i < 700; ++i) {
+        const int next = large.add("add");
+        large.wire(before, 0, next, 0);
+        large.wire(before, 0, next, 1);
+        before = next;
+    }
+    ScriptGraph copy;
+    CHECK(copy.load(large.g.save()) && copy.links.size() == 1400);
+}
+
 void testSculpting() {
     const auto equal = [](const Vec3& x, const Vec3& y) { return lengthSquared(x - y) == 0; };
     const auto allEqual = [&](const std::vector<Vec3>& x, const std::vector<Vec3>& y) { return std::equal(x.begin(), x.end(), y.begin(), y.end(), equal); };
@@ -4103,7 +4272,7 @@ void testNavigation() {
 }
 
 const std::pair<const char*, void (*)()> kTests[] = {{"scene", testScene}, {"prefabs", testPrefabs}, {"serialization", testSerialization}, {"physics", testPhysics}, {"characters", testCharacters}, {"mesh_colliders", testMeshColliders}, {"animation", testAnimation}, {"animation_graph", testAnimationGraph}, {"terrain", testTerrain}, {"scatter", testScatter}, {"decals", testDecals}, {"water", testWater}, {"sequence", testSequence}, {"ragdoll", testRagdoll}, {"limbs", testLimbs}, {"crowd", testCrowd}, {"body_tree", testBodyTree}, {"body_changes", testBodyChanges}, {"zones", testZones}, {"stages", testStages}, {"particles", testParticles},
-    {"material_graph", testMaterialGraph}, {"sculpting", testSculpting}, {"unwrapping", testUnwrapping}, {"text_field", testTextField}, {"bending_lods", testBendingLods}, {"shapes", testShapes}, {"paths", testPaths}, {"navigation_start", testNavigationStart}, {"together", testTogether}, {"lobby", testLobby}, {"strangers", testStrangers}, {"heap", testHeap}, {"tape", testTape}, {"lua_order", testLuaOrder}, {"island_game", testIslandGame}, {"navigation", testNavigation}, {"joints", testJoints}, {"audio", testAudio}, {"acoustics", testAcoustics}, {"scripts", testScripts}, {"script_budget", testScriptBudget}, {"script_kit", testScriptKit}, {"assets", testAssets}, {"textures", testTextures}, {"import", testImport}, {"blender_import", testBlenderImport}, {"shape_keys", testShapeKeys}, {"compressed_models", testCompressedModels}, {"import_hash", testHash}, {"jobs", testJobs},
+    {"material_graph", testMaterialGraph}, {"sculpting", testSculpting}, {"flow", testFlow}, {"unwrapping", testUnwrapping}, {"text_field", testTextField}, {"bending_lods", testBendingLods}, {"shapes", testShapes}, {"paths", testPaths}, {"navigation_start", testNavigationStart}, {"together", testTogether}, {"lobby", testLobby}, {"strangers", testStrangers}, {"heap", testHeap}, {"tape", testTape}, {"lua_order", testLuaOrder}, {"island_game", testIslandGame}, {"navigation", testNavigation}, {"joints", testJoints}, {"audio", testAudio}, {"acoustics", testAcoustics}, {"scripts", testScripts}, {"script_budget", testScriptBudget}, {"script_kit", testScriptKit}, {"assets", testAssets}, {"textures", testTextures}, {"import", testImport}, {"blender_import", testBlenderImport}, {"shape_keys", testShapeKeys}, {"compressed_models", testCompressedModels}, {"import_hash", testHash}, {"jobs", testJobs},
                                                      {"render_graph", testRenderGraph}, {"audit", testAudit}, {"determinism", testDeterminism}, {"frame_rate", testFrameRate}};
 
 }  // namespace

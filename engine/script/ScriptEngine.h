@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <filesystem>
 #include <memory>
 #include <string>
@@ -52,6 +53,22 @@ public:
     // Reads the "properties" table of a script without running a game, for the inspector.
     static Json readProperties(const std::filesystem::path& file);
 
+    // For scripts made of nodes. While a file is watched, it reports each step: of one entity, or of any.
+    struct Seen {
+        std::uint64_t tick = 0;
+        std::uint64_t times = 0;
+        std::vector<std::string> values;  // What came out.
+    };
+    void watch(const std::string& file, Entity only = kNoEntity);
+    const std::string& watched() const { return watched_; }
+    const std::unordered_map<int, Seen>& watchedNodes() const { return seen_; }
+    void seen(Entity e, int node, std::vector<std::string> values);
+    // The node that went wrong last, and why.
+    const std::pair<int, std::string>* flowTrouble(const std::string& file) const {
+        const auto it = flowTrouble_.find(file);
+        return it == flowTrouble_.end() ? nullptr : &it->second;
+    }
+
     World& world() { return world_; }
 
 private:
@@ -68,8 +85,15 @@ private:
     struct Class {
         int ref = -2;
         std::filesystem::file_time_type modified{};
+        std::vector<int> nodes;  // For each line, if it is made of nodes.
+        bool marked = false;
     };
     std::unordered_map<std::string, Class> classes_;
+    std::string flowNames(std::string text);
+    std::string watched_;
+    Entity watchedEntity_ = kNoEntity;
+    std::unordered_map<int, Seen> seen_;
+    std::unordered_map<std::string, std::pair<int, std::string>> flowTrouble_;
     int errors_ = 0;
     Entity current_ = kNoEntity;
 };

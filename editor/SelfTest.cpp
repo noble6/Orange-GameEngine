@@ -2147,6 +2147,94 @@ int Editor::selfTest() {
         run(2);
         panels_["Nodes"] = false;
         materialName_.clear();
+
+        // A script of nodes, by hand as well: what an object does, seen while it does it.
+        newScene();
+        const Entity door = s.create("Door");
+        std::ofstream(root / "scripts" / "door.flow") << R"({"variables": [{"name": "height", "type": "number", "value": 2, "shown": true}], "nodes": []})";
+        s.add<Script>(door).file = "scripts/door.flow";
+        select(door);
+        const std::uint64_t doorId = s.info(door).uuid;
+        run(2);
+        openScript("scripts/door.flow");
+        run(4);
+        const auto flowAt = [&](float x, float y) { return ImVec2(flow_.origin.x + flow_.pan.x + x * flow_.zoom, flow_.origin.y + flow_.pan.y + y * flow_.zoom); };
+        const auto choose = [&](const char* what) {
+            io.AddInputCharactersUTF8(what);
+            run(3);
+            key(ImGuiKey_Enter);
+            run(1);
+            return flow_.picked.empty() ? 0 : flow_.picked[0];
+        };
+        const auto pull = [&](const ImVec2& start, const ImVec2& to) {
+            mouse = start;
+            run(2);
+            press(true);
+            mouse = to;
+            run(3);
+            press(false);
+        };
+        mouse = flowAt(0, 0);
+        run(2);
+        key(ImGuiKey_Space);
+        run(2);
+        const int begins = choose("When it starts");
+        check(flow_.graph.find(begins) != nullptr && std::string(flow_.graph.find(begins)->kind->name) == "start", "add an event");
+        pull(flowAt(184, 12), flowAt(260, 12));
+        const int over = choose("Over time");
+        check(flow_.graph.outOf(begins, 0) != nullptr && flow_.graph.outOf(begins, 0)->to == over, "what comes next joins the wire");
+        pull(flowAt(260 + 184, 12 + 36), flowAt(700, 0));
+        const int place_ = choose("Set position");
+        check(flow_.graph.outOf(over, 0) != nullptr && flow_.graph.outOf(over, 0)->to == place_, "a step for each tick");
+        const ImVec2 position(flowAt(700, 0).x, flowAt(0, flow_.graph.find(place_)->at.y + 24 + 4 + 30).y);
+        pull(position, flowAt(560, 190));
+        const int vector_ = choose("Vector");
+        check(flow_.graph.into(place_, 2) != nullptr && flow_.graph.into(place_, 2)->from == vector_, "backwards from an input");
+        const int wanted = addFlowNode("get", {60, 200}, "height"), times = addFlowNode("multiply", {200, 120});
+        check(editFlow([&](ScriptGraph& g) { return g.connect(over, 2, times, 0) && g.connect(wanted, 0, times, 1) && g.connect(times, 0, vector_, 1); }), "values");
+        check(flow_.code.trouble.empty() && flow_.code.idle == 0 && flowDirty(), "it becomes Lua");
+        const std::size_t many = flow_.graph.nodes.size();
+        flow_.picked = {vector_, times};
+        flow_.fit = false;
+        mouse = flowAt(30, 120);
+        run(1);
+        key(ImGuiKey_C, ImGuiMod_Ctrl);
+        key(ImGuiKey_V, ImGuiMod_Ctrl);
+        check(flow_.graph.nodes.size() == many + 2 && flow_.graph.links.size() == 7, "copy and paste nodes");
+        key(ImGuiKey_Delete);
+        key(ImGuiKey_Z, ImGuiMod_Ctrl);
+        key(ImGuiKey_Z, ImGuiMod_Ctrl);
+        check(flow_.graph.nodes.size() == many && s.valid(s.findUuid(doorId)), "undo means the script here");
+        flow_.picked.clear();
+        flow_.fit = true;
+        run(2);
+        play();
+        check(!flowDirty(), "saved before it runs");
+        run(50);
+        show("flow");
+        const Entity moving = s.findUuid(doorId);
+        check(world_.scripts.errors() == 0 && s.transform(moving).position.y > 0.3f && world_.scripts.watchedNodes().count(times) == 1, "it runs, and shows what it does");
+        run(40);
+        check(std::fabs(s.transform(moving).position.y - 2) < 1e-3f, "all the way");
+        // Changed while the game runs.
+        editFlow([&](ScriptGraph& g) {
+            const int tick = g.add("update", {0, 320}), turn = g.add("turn", {260, 320});
+            g.find(turn)->values[2] = Json::array({0, 1, 0});
+            return tick != 0 && g.connect(tick, 0, turn, 0);
+        });
+        saveFlow();
+        fs::last_write_time(root / "scripts" / "door.flow", fs::last_write_time(root / "scripts" / "door.flow") + std::chrono::seconds(2));
+        run(70);
+        check(std::fabs(s.transform(moving).rotation.w) < 0.999f || std::fabs(s.transform(moving).rotation.y) > 0.01f, "a running game takes the new version");
+        stop();
+        std::string said;
+        check(renameAsset("scripts/door.flow", "scripts/gate.flow", said) && flow_.path == "scripts/gate.flow" && s.get<Script>(s.findUuid(doorId))->file == "scripts/gate.flow", "rename a script of nodes");
+        flow_.lua = true;
+        flow_.picked = {over};
+        run(3);
+        show("flow_lua");
+        flow_ = {};
+        panels_["Script nodes"] = false;
         openScene("scenes/main.scene");
     }
 

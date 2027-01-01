@@ -111,7 +111,7 @@ add_library(orange_engine STATIC
     engine/audio/Reverb.cpp
     engine/audio/Vorbis.cpp
     engine/fx/ParticleSystem.cpp
-    engine/script/ScriptEngine.cpp engine/script/ScriptMemory.cpp
+    engine/script/ScriptEngine.cpp engine/script/FlowKinds.cpp engine/script/ScriptGraph.cpp engine/script/ScriptMemory.cpp
     engine/graphics/RenderGraph.cpp
     engine/render/VulkanContext.cpp
     engine/render/GraphLinker.cpp

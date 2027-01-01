@@ -13,7 +13,7 @@ Linux and Vulkan 1.3. Developed on Arch based systems with RADV, tested in CI on
 | Prefabs | Linked instances with changes of their own, nesting, apply and revert |
 | Physics | Boxes, spheres, capsules, triangle meshes, terrain, joints with motors, limits and springs, triggers, sleeping, floating, character controller, rays |
 | Navigation | Walkable ground from colliders, paths, agents that avoid each other |
-| Scripting | Lua 5.4 with hot reload, input actions, menus, tasks, saved progress |
+| Scripting | Lua 5.4 with hot reload, scripts of nodes that become Lua and show live values, input actions, menus, tasks, saved progress |
 | Large worlds | Zones that come and go with the camera and keep their state |
 | Playing together | Up to 8 players by exchanging input only, joining late, adapting to the connection |
 | Audio | Echo and muffling from the colliders, streamed Ogg Vorbis, WAV files, synthesized effects, groups, ducking, limiter |
@@ -25,7 +25,6 @@ Linux and Vulkan 1.3. Developed on Arch based systems with RADV, tested in CI on
 ## Not there yet
 
 * Windows and macOS builds
-* Visual scripting. Logic is Lua
 * Bounced light in fine detail: it is kept in cells, so small things take no part. Ray tracing hardware is not used
 * Worlds whose entities do not fit into memory. Zones save the work, and textures are streamed
 * Prediction for fast games over slow connections, encryption, finding other players

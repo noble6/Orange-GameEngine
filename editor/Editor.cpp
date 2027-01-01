@@ -25,7 +25,7 @@ AssetType assetType(const fs::path& path) {
     std::transform(x.begin(), x.end(), x.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
     if (x == ".scene") return AssetType::Scene;
     if (x == ".prefab") return AssetType::Prefab;
-    if (x == ".lua") return AssetType::Script;
+    if (x == ".lua" || x == ".flow") return AssetType::Script;
     if (x == ".mat") return AssetType::Material;
     if (x == ".png" || x == ".jpg" || x == ".jpeg" || x == ".tga" || x == ".bmp" || x == ".ogt") return AssetType::Texture;
     if (x == ".obj" || x == ".gltf" || x == ".glb") return AssetType::Model;
@@ -94,6 +94,7 @@ void Editor::defaultPanels() {
     panels_["Script"] = false;
     panels_["Animation"] = false;
     panels_["Nodes"] = false;
+    panels_["Script nodes"] = false;
     panels_["Sequencer"] = false;
 }
 
@@ -158,6 +159,7 @@ bool Editor::openProject(const fs::path& directory) {
     folder_ = project_.root;
     findBlends();
     scriptPath_.clear();
+    flow_ = {};
     scriptDefaults_.clear();
     materialName_.clear();
     const std::string path = project_.root.string();
@@ -281,6 +283,7 @@ bool Editor::saveScene(const std::string& name) {
     if (!world_.scene.saveFile(path.string())) return false;
     saveTerrains();
     saveShapes();
+    saveFlow();
     scenePath_ = name;
     savedAt_ = undo_.size();
     ORANGE_INFO("Saved %s", name.c_str());
@@ -356,6 +359,7 @@ std::vector<int> Editor::playTogether(const std::vector<std::string>& forHost, c
 void Editor::play() {
     if (playing()) return;
     settleModel();
+    saveFlow();  // What is seen is what runs.
     updateEdit();
     sequencePreview_ = sequencePlaying_ = false;
     poseOff();
@@ -777,7 +781,7 @@ void Editor::instantiateAsset(const std::string& path, const Vec3* position, Ent
 void Editor::guarded(std::function<void()> next) {
     updateEdit();
     if (playing()) stop();
-    if (undo_.size() == savedAt_) {
+    if (undo_.size() == savedAt_ && !flowDirty()) {
         next();
         return;
     }
@@ -1109,7 +1113,7 @@ void Editor::handleShortcuts() {
         if (!ImGui::IsKeyChordPressed(a.shortcut, a.repeat ? ImGuiInputFlags_Repeat : ImGuiInputFlags_None)) continue;
         // Ctrl+S inside the script editor saves the script.
         if (a.name == "Save scene" && io.WantTextInput && scriptText_ != scriptSaved_ && runAction("Save script")) return;
-        if (!io.WantTextInput && (graphShortcut(a.name) || nodesShortcut(a.name))) return;
+        if (!io.WantTextInput && (graphShortcut(a.name) || nodesShortcut(a.name) || flowShortcut(a.name))) return;
         if (!a.enabled || a.enabled()) perform(a);
         return;
     }
@@ -1198,7 +1202,7 @@ void Editor::defaultLayout(ImGuiID dockspace) {
     for (const char* name : {"Viewport", "Script", "Render Graph"}) ImGui::DockBuilderDockWindow(name, center);
     ImGui::DockBuilderDockWindow("Hierarchy", left);
     for (const char* name : {"Inspector", "Model", "Material", "Terrain", "Environment", "Render Settings", "Input"}) ImGui::DockBuilderDockWindow(name, right);
-    for (const char* name : {"Assets", "Console", "Animation", "Nodes", "Sequencer", "Profiler", "Optimizer", "Sound"}) ImGui::DockBuilderDockWindow(name, bottom);
+    for (const char* name : {"Assets", "Console", "Animation", "Nodes", "Script nodes", "Sequencer", "Profiler", "Optimizer", "Sound"}) ImGui::DockBuilderDockWindow(name, bottom);
     ImGui::DockBuilderFinish(dockspace);
 }
 
@@ -1207,7 +1211,7 @@ bool Editor::beginPanel(const char* name, ImGuiWindowFlags flags) {
     if (!open) return false;
     if (focusPanel_ == name) ImGui::SetNextWindowFocus();
     // A panel that a saved layout does not know yet joins the one it belongs with.
-    const bool low = std::string(name) == "Animation" || std::string(name) == "Nodes" || std::string(name) == "Sequencer" || std::string(name) == "Profiler" || std::string(name) == "Optimizer" || std::string(name) == "Sound";
+    const bool low = std::string(name) == "Animation" || std::string(name) == "Nodes" || std::string(name) == "Script nodes" || std::string(name) == "Sequencer" || std::string(name) == "Profiler" || std::string(name) == "Optimizer" || std::string(name) == "Sound";
     if (const ImGuiWindow* beside = ImGui::FindWindowByName(low ? "Assets" : "Inspector"); beside != nullptr && beside->DockId != 0) ImGui::SetNextWindowDockID(beside->DockId, ImGuiCond_FirstUseEver);
     const bool visible = ImGui::Begin(name, &open, flags | ImGuiWindowFlags_NoCollapse);
     if (visible) {
@@ -1460,7 +1464,7 @@ void Editor::drawDialogs() {
             break;
         }
         case Dialog::Unsaved: {
-            ImGui::Text("%s has unsaved changes.", scenePath_.empty() ? "This scene" : scenePath_.c_str());
+            ImGui::Text("%s has unsaved changes.", undo_.size() == savedAt_ ? flow_.path.c_str() : (scenePath_.empty() ? "This scene" : scenePath_.c_str()));
             ImGui::Spacing();
             ImGui::PushStyleColor(ImGuiCol_Button, IM_COL32(200, 100, 16, 255));
             const bool save = ImGui::Button("Save", ImVec2(120, 0));
@@ -1681,6 +1685,7 @@ RenderView Editor::frame(float dt) {
     drawMaterialEditor();
     drawAnimation();
     drawNodes();
+    drawFlow();
     drawSequencer(dt);
     drawTerrain();
     drawModel();
