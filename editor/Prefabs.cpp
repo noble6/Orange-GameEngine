@@ -159,7 +159,7 @@ bool Editor::applyInstance(Entity e) {
     const Unposed plain(*this);
     Scene& s = world_.scene;
     e = s.instanceOf(e);
-    if (e == kNoEntity || playing()) return false;
+    if (e == kNoEntity || playing() || AssetLibrary::isModel(s.info(e).prefab)) return false;
     updateEdit();
     const std::string file = s.info(e).prefab;
     const Json* base = world_.prefabEntities(file);

@@ -107,6 +107,7 @@ public:
         prefabs_.clear();
         sources_.clear();
         sourceTimes_.clear();
+        models_ = assets.modelVersion;
         scatters.replant();
         paths.renew();
     }
@@ -169,6 +170,7 @@ private:
     std::unordered_map<std::string, Json> prefabs_;  // To spawn from.
     std::unordered_map<std::string, Json> sources_;  // To compare instances with. Null when missing.
     std::unordered_map<std::string, std::filesystem::file_time_type> sourceTimes_;
+    std::uint64_t models_ = 1;  // How often models had been read again by then.
     std::vector<std::string> loadingPrefabs_;
     struct SourceVoice {
         std::uint32_t id = 0;

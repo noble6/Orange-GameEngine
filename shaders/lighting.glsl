@@ -105,6 +105,7 @@ Surface evaluateSurface(Material m, vec3 world, vec3 normal, vec2 uv) {
     s.roughness = clamp(m.params.y * orm.g, 0.045, 1);
     s.metallic = m.params.x * orm.b;
     s.emissive = m.emissive.rgb;
+    if (m.emissive.w > 0) s.emissive *= texture(textures[nonuniformEXT(uint(m.emissive.w))], uv, g.jitter.z).rgb;
     s.normal = n;
     if (m.normalMap != 1) {
         vec3 t = vec3(texture(textures[nonuniformEXT(m.normalMap)], uv, g.jitter.z).xy * 2 - 1, 0);

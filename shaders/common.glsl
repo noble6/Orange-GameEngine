@@ -14,6 +14,7 @@
 #define FLAG_TRANSPARENT 2u
 #define FLAG_MOVED 4u
 #define FLAG_NO_DECALS 8u
+#define FLAG_THIN 32u      // Has holes or two sides, and is drawn on its own.
 
 struct Instance {
     vec4 row0, row1, row2;
@@ -41,10 +42,10 @@ struct Mesh {
 
 struct Material {
     vec4 baseColor;
-    vec4 emissive;   // rgb already multiplied by strength
+    vec4 emissive;   // rgb already multiplied by strength, w: its texture or 0
     vec4 params;     // metallic, roughness, normal strength, uv scale
     uint albedoMap, normalMap, ormMap, flags;  // flags: 1 = world space UV, 2 = terrain, see terrain.glsl
-    vec4 grassColor;
+    vec4 grassColor;  // w: alpha below which there is a hole
 };
 
 struct GpuLight {
@@ -96,7 +97,7 @@ layout(set = 0, binding = 0, std140) uniform Globals {
     vec4 bounceGrid;               // corner, cell size
     vec4 bounceParams;             // strength, 1 if ready, area of one sample, 1 with screen reflections
     uvec4 counts;                  // instances, lights, meshes, debug mode
-    uvec4 more;                    // decals
+    uvec4 more;                    // decals, first draw of thin objects or 0
 } g;
 
 layout(set = 0, binding = 1, std430) readonly buffer Instances { Instance instances[]; };

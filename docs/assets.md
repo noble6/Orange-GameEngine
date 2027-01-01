@@ -11,6 +11,19 @@ Results are kept in `~/.cache/orange`, under a fingerprint of the file they came
 
 You can still make `.ogt` files yourself with `orange_texcomp`, for example with `--best` for the highest quality, or `--mask` for a single channel in half the memory.
 
+## Models from Blender
+
+Export glTF (`.glb` keeps everything in one file) into the project folder and drag it from Assets into the scene. What arrives:
+
+* Objects with their hierarchy, names, and materials: base color, roughness, metal, normal map, occlusion, and glow as a color or a picture.
+* Cut-outs such as leaves and fences, and two-sided surfaces. Holes are holes for shadows and bounced light too. Objects that use neither cost the same as before.
+* Skeletons and their clips. Distant detail levels keep the vertices that bends need.
+* Lights, with the strength they have in Blender, and cameras. Switch on **primary** for the camera that the game should use.
+
+A placed model stays linked to its file. Export again, and the open scene follows within half a second: new objects appear, removed ones go, and everything that you changed in the scene stays, such as another material or an added script. Objects are recognized by their names, so renaming one in Blender makes it a new one. **Unlink** in the Inspector makes them normal objects. While a game runs in the editor, the new version waits until you stop.
+
+Parts of a model are named `models/house.glb#Wall.0` for the first material of the mesh Wall, and `models/house.glb#mat:Brick` for a material. Meshes without a name, or with one that is used twice, are numbered: `#mesh3.0`, `#material2`. The numbers work for every part.
+
 ## Texture streaming
 
 Only the detail that can be seen is in GPU memory. While the GPU sorts out what is visible, it also writes down how large one repeat of each material's texture is on screen where it is nearest. The engine reads the mips that follow from this from disk and puts them into the picture as they arrive. The smallest mips are always there, so nothing is ever missing.

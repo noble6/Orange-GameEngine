@@ -27,6 +27,8 @@ void main() {
     atomicMax(cells[at], int(packUnorm4x8(vec4(clamp(albedo, 0, 1), 0)) | 1u << 24));
     // Glow adds up by covered area, a voxel face is 4x4 pixels here. A small spark must not shine like a wall.
     if ((m.flags & 2u) == 0 && max(m.emissive.r, max(m.emissive.g, m.emissive.b)) > 0) {
-        for (int i = 0; i < 3; ++i) atomicAdd(cells[VOXEL_CELLS * VOXEL_CELLS * VOXEL_CELLS * 8 + at * 3 + i], int(min(m.emissive[i], 1000) * 64));
+        vec3 glow = m.emissive.rgb;
+        if (m.emissive.w > 0) glow *= textureLod(textures[nonuniformEXT(uint(m.emissive.w))], inUv * m.params.w, averageLevel(uint(m.emissive.w))).rgb;
+        for (int i = 0; i < 3; ++i) atomicAdd(cells[VOXEL_CELLS * VOXEL_CELLS * VOXEL_CELLS * 8 + at * 3 + i], int(min(glow[i], 1000) * 64));
     }
 }

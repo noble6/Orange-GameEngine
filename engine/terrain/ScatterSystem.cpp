@@ -89,7 +89,7 @@ std::vector<ScatterSystem::Part> ScatterSystem::parts(Scene& scene, AssetLibrary
     if (kind == ".prefab") {
         const Json* found = scene.prefabs ? scene.prefabs(recipe.thing) : nullptr;
         if (found != nullptr) source = *found;
-    } else if (recipe.thing.find('#') == std::string::npos && (kind == ".gltf" || kind == ".glb" || kind == ".obj")) {
+    } else if (AssetLibrary::isModel(recipe.thing)) {
         source = assets.importModel(recipe.thing);
     }
     if (source.is_object()) {

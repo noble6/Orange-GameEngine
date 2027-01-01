@@ -14,9 +14,11 @@
 #include <span>
 #include <memory>
 #include <sstream>
+#include <unordered_set>
 
 #include "engine/assets/Primitives.h"
 #include "engine/core/Log.h"
+#include "engine/scene/Scene.h"
 
 namespace fs = std::filesystem;
 
@@ -205,6 +207,7 @@ void AssetLibrary::setRoot(const fs::path& root) {
     }
     for (auto* ids : {&textureIds_, &materialIds_, &meshIds_}) std::erase_if(*ids, [&](const auto& item) { return !builtin(item.first); });
     models_.clear();
+    modelFiles_.clear();
     modelBlobs_.clear();
     rigs_.clear();
     graphs_.clear();
@@ -225,7 +228,89 @@ const std::vector<const char*>& AssetLibrary::builtinTextures() {
     return names;
 }
 
-MeshAsset AssetLibrary::buildMesh(std::string name, std::vector<SourceVertex> source, std::vector<std::uint32_t> indices, bool skinned) {
+namespace {
+
+// The place on a triangle that is nearest to p, as the shares of its corners.
+Vec3 nearestShares(const Vec3& p, const Vec3& a, const Vec3& b, const Vec3& c) {
+    const Vec3 ab = b - a, ac = c - a, ap = p - a;
+    const float d1 = dot(ab, ap), d2 = dot(ac, ap);
+    if (d1 <= 0 && d2 <= 0) return {1, 0, 0};
+    const Vec3 bp = p - b;
+    const float d3 = dot(ab, bp), d4 = dot(ac, bp);
+    if (d3 >= 0 && d4 <= d3) return {0, 1, 0};
+    const float vc = d1 * d4 - d3 * d2;
+    if (vc <= 0 && d1 >= 0 && d3 <= 0) return {1 - d1 / (d1 - d3), d1 / (d1 - d3), 0};
+    const Vec3 cp = p - c;
+    const float d5 = dot(ab, cp), d6 = dot(ac, cp);
+    if (d6 >= 0 && d5 <= d6) return {0, 0, 1};
+    const float vb = d5 * d2 - d1 * d6;
+    if (vb <= 0 && d2 >= 0 && d6 <= 0) return {1 - d2 / (d2 - d6), 0, d2 / (d2 - d6)};
+    const float va = d3 * d6 - d5 * d4;
+    if (va <= 0 && d4 - d3 >= 0 && d5 - d6 >= 0) {
+        const float w = (d4 - d3) / ((d4 - d3) + (d5 - d6));
+        return {0, 1 - w, w};
+    }
+    const float sum = va + vb + vc;
+    return sum > 0 ? Vec3{va / sum, vb / sum, vc / sum} : Vec3{1, 0, 0};
+}
+
+// How far a simplified skin strays from the full one when joints turn by about one radian. Where the two do not agree
+// on the joints, a place is off by that share of its way around the joint.
+float bendError(const MeshAsset& mesh, const unsigned int* lod, std::size_t count, const std::vector<Vec3>& pivots) {
+    std::vector<Vec4> spheres(count / 3);
+    const auto at = [&](std::size_t i) -> const Vec3& { return mesh.vertices[lod[i]].position; };
+    for (std::size_t t = 0; t < spheres.size(); ++t) {
+        const Vec3 m = (at(t * 3) + at(t * 3 + 1) + at(t * 3 + 2)) * (1.0f / 3);
+        spheres[t] = {m.x, m.y, m.z, std::max({length(at(t * 3) - m), length(at(t * 3 + 1) - m), length(at(t * 3 + 2) - m)})};
+    }
+    float worst = 0;
+    // An odd step, so that regular meshes are not only looked at in one column.
+    const std::size_t step = std::max<std::size_t>(mesh.vertices.size() / 500, 1) | 1;
+    for (std::size_t i = 0; i < mesh.vertices.size(); i += step) {
+        const Vec3 p = mesh.vertices[i].position;
+        float best = 1e30f;
+        std::size_t nearest = 0;
+        Vec3 shares{1, 0, 0};
+        for (std::size_t t = 0; t < spheres.size(); ++t) {
+            const float away = std::max(length(p - Vec3{spheres[t].x, spheres[t].y, spheres[t].z}) - spheres[t].w, 0.0f);
+            if (away * away >= best) continue;
+            const Vec3 s = nearestShares(p, at(t * 3), at(t * 3 + 1), at(t * 3 + 2));
+            const float d = lengthSquared(at(t * 3) * s.x + at(t * 3 + 1) * s.y + at(t * 3 + 2) * s.z - p);
+            if (d >= best) continue;
+            best = d;
+            nearest = t;
+            shares = s;
+        }
+        std::array<std::pair<std::size_t, float>, 16> mix{};
+        std::size_t used = 0;
+        const auto add = [&](const SkinVertex& s, float share) {
+            for (int k = 0; k < 4; ++k) {
+                if (s.weights[k] == 0) continue;
+                std::size_t n = 0;
+                while (n < used && mix[n].first != s.joints[k]) ++n;
+                if (n == used) mix[used++] = {s.joints[k], 0.0f};
+                mix[n].second += share * static_cast<float>(s.weights[k]) / 255.0f;
+            }
+        };
+        add(mesh.skin[i], 1);
+        add(mesh.skin[lod[nearest * 3]], -shares.x);
+        add(mesh.skin[lod[nearest * 3 + 1]], -shares.y);
+        add(mesh.skin[lod[nearest * 3 + 2]], -shares.z);
+        float wrong = 0;
+        float lever = 1e30f;
+        for (std::size_t n = 0; n < used; ++n) {
+            wrong += std::fabs(mix[n].second) * 0.5f;
+            if (std::fabs(mix[n].second) > 0.01f && mix[n].first < pivots.size()) lever = std::min(lever, length(p - pivots[mix[n].first]));
+        }
+        if (lever < 1e29f) worst = std::max(worst, wrong * lever);
+    }
+    return worst;
+}
+
+}  // namespace
+
+MeshAsset AssetLibrary::buildMesh(std::string name, std::vector<SourceVertex> source, std::vector<std::uint32_t> indices, const std::vector<Vec3>* pivots) {
+    const bool skinned = pivots != nullptr;
     MeshAsset mesh;
     mesh.name = std::move(name);
     if (source.empty() || indices.size() < 3) return mesh;
@@ -275,14 +360,35 @@ MeshAsset AssetLibrary::buildMesh(std::string name, std::vector<SourceVertex> so
     const float scale = meshopt_simplifyScale(positions, unique, sizeof(PackedVertex));
     std::vector<unsigned int> lod(indices.size());
     float error = 0;
+    // A straight arm can lose the rings at its elbow without looking any different, until it bends. So the weights
+    // count as part of the shape. Each joint gets a direction of its own in a small space, and a vertex is the mix.
+    constexpr std::size_t kSkinSpace = 8;
+    std::vector<float> bends;
+    const std::vector<float> bendWeights(kSkinSpace, 0.3f);
+    if (skinned) {
+        bends.resize(unique * kSkinSpace);
+        for (std::size_t i = 0; i < unique; ++i) {
+            for (int k = 0; k < 4; ++k) {
+                std::uint32_t r = (mesh.skin[i].joints[k] + 1u) * 2654435769u;
+                for (std::size_t d = 0; d < kSkinSpace; ++d) {
+                    r ^= r << 13;
+                    r ^= r >> 17;
+                    r ^= r << 5;
+                    bends[i * kSkinSpace + d] += static_cast<float>(mesh.skin[i].weights[k]) / 255.0f * ((r & 0x8000u) != 0 ? 0.35f : -0.35f);
+                }
+            }
+        }
+    }
     while (mesh.lods.size() < kMaxLods && mesh.lods.back().indexCount > 96) {
         const std::size_t target = mesh.lods.back().indexCount * 45 / 100 / 3 * 3;
         float stepError = 0;
-        const std::size_t count = meshopt_simplify(lod.data(), indices.data(), indices.size(), positions, unique,
-                                                   sizeof(PackedVertex), target, 0.25f, 0, &stepError);
+        const std::size_t count = skinned ? meshopt_simplifyWithAttributes(lod.data(), indices.data(), indices.size(), positions, unique, sizeof(PackedVertex), bends.data(), kSkinSpace * sizeof(float),
+                                                                           bendWeights.data(), kSkinSpace, nullptr, target, 0.25f, 0, &stepError)
+                                          : meshopt_simplify(lod.data(), indices.data(), indices.size(), positions, unique, sizeof(PackedVertex), target, 0.25f, 0, &stepError);
         if (count < 12 || count * 100 > static_cast<std::size_t>(mesh.lods.back().indexCount) * 85) break;
         meshopt_optimizeVertexCache(lod.data(), lod.data(), count, unique);
         error = std::max(error, stepError * scale);
+        if (skinned) error = std::max(error, bendError(mesh, lod.data(), count, *pivots));
         mesh.lods.push_back(MeshLod{static_cast<std::uint32_t>(mesh.indices.size()), static_cast<std::uint32_t>(count), error});
         mesh.indices.insert(mesh.indices.end(), lod.begin(), lod.begin() + static_cast<std::ptrdiff_t>(count));
     }
@@ -363,6 +469,34 @@ int AssetLibrary::addMesh(MeshAsset&& m) {
     meshIds_[m.name] = id;
     meshes_.push_back(std::move(m));
     return id;
+}
+
+void AssetLibrary::replaceMesh(int id, MeshAsset m) {
+    if (id <= 0 || static_cast<std::size_t>(id) >= meshes_.size()) return;
+    if (m.uvDensity == 0) m.uvDensity = measureUv(m);
+    meshes_[static_cast<std::size_t>(id)] = std::move(m);
+    if (const auto it = collision_.find(id); it != collision_.end()) {
+        oldCollision_.push_back(std::move(it->second));
+        collision_.erase(it);
+    }
+    if (std::find(changedMeshes_.begin(), changedMeshes_.end(), id) == changedMeshes_.end()) changedMeshes_.push_back(id);
+    ++meshVersion;
+}
+
+int AssetLibrary::putMesh(MeshAsset&& m) {
+    const auto it = meshIds_.find(m.name);
+    if (it == meshIds_.end() || it->second == 0) return addMesh(std::move(m));
+    const int id = it->second;
+    replaceMesh(id, std::move(m));
+    return id;
+}
+
+int AssetLibrary::putMaterial(MaterialAsset&& m) {
+    const auto it = materialIds_.find(m.name);
+    if (it == materialIds_.end() || it->second == 0) return addMaterial(std::move(m));
+    materials_[static_cast<std::size_t>(it->second)] = std::move(m);
+    ++materialVersion;
+    return it->second;
 }
 
 int AssetLibrary::addMaterial(MaterialAsset&& m) {
@@ -804,7 +938,7 @@ const CollisionMesh* AssetLibrary::collision(const std::string& name) {
 
 const Rig* AssetLibrary::rig(const std::string& name) {
     if (name.empty()) return nullptr;
-    if (const auto it = rigs_.find(name); it != rigs_.end()) return it->second.get();
+    if (const auto it = rigs_.find(name); it != rigs_.end()) return it->second != nullptr && !it->second->nodes.empty() ? it->second.get() : nullptr;
     if (models_.count(name) == 0) loadModelFile(name);
     return rigs_.try_emplace(name).first->second.get();
 }
@@ -901,7 +1035,7 @@ bool AssetLibrary::loadTextureFile(TextureAsset& t) {
 
 namespace {
 
-constexpr std::uint64_t kMeshVersion = 1;  // Raise it when buildMesh gives another result.
+constexpr std::uint64_t kMeshVersion = 2;  // Raise it when buildMesh gives another result.
 
 struct MeshHeader {
     std::uint32_t magic = 0x48534D4F;  // OMSH
@@ -991,16 +1125,35 @@ void AssetLibrary::writeMeshes(const std::string& path, std::uint64_t key, const
 }
 
 bool AssetLibrary::loadModelFile(const std::string& path) {
-    Json& prefab = models_[path];
-    prefab = Json{{"version", 1}, {"entities", Json::array()}};
+    Json prefab{{"version", 1}, {"entities", Json::array()}};
     Json& entities = prefab["entities"];
     const fs::path file = resolve(path);
     const std::string stem = fs::path(path).stem().string();
-    const auto entity = [&](int id, const std::string& name, int parent) -> Json& {
-        Json e{{"id", std::to_string(id)}, {"name", name}, {"components", Json::object()}};
-        if (parent >= 0) e["parent"] = std::to_string(parent);
+    // Ids come from the names on the way down, so an object is known again after the file was changed.
+    std::vector<std::uint64_t> ids;
+    std::unordered_set<std::uint64_t> taken;
+    const auto entity = [&](const std::string& name, int parent) -> Json& {
+        std::uint64_t id = ImportCache::hash(name.data(), name.size(), parent >= 0 ? ids[static_cast<std::size_t>(parent)] : 1);
+        while (id == 0 || !taken.insert(id).second) ++id;
+        ids.push_back(id);
+        Json e{{"id", uuidToString(id)}, {"name", parent >= 0 ? name : stem}, {"components", Json::object()}};
+        if (parent >= 0) e["parent"] = uuidToString(ids[static_cast<std::size_t>(parent)]);
         entities.push_back(std::move(e));
         return entities.back();
+    };
+    const auto finished = [&](std::vector<std::string> meshes) {
+        ModelFile& known = modelFiles_[path];
+        // What is gone from the file disappears, but keeps its place.
+        for (const std::string& old : known.meshes) {
+            if (std::find(meshes.begin(), meshes.end(), old) != meshes.end()) continue;
+            MeshAsset nothing;
+            nothing.name = old;
+            if (const auto it = meshIds_.find(old); it != meshIds_.end()) replaceMesh(it->second, std::move(nothing));
+        }
+        known.meshes = std::move(meshes);
+        known.modified = modifiedTime(file);
+        models_[path] = std::move(prefab);
+        return true;
     };
 
     if (extensionOf(path) == ".obj") {
@@ -1020,9 +1173,9 @@ bool AssetLibrary::loadModelFile(const std::string& path) {
             meshes[0].uvDensity = measureUv(meshes[0]);
             writeMeshes(path, key, meshes);
         }
-        addMesh(std::move(meshes[0]));
-        entity(0, stem, -1)["components"]["MeshRenderer"] = {{"mesh", path}, {"material", "builtin:default"}};
-        return true;
+        putMesh(std::move(meshes[0]));
+        entity("", -1)["components"]["MeshRenderer"] = {{"mesh", path}, {"material", "builtin:default"}};
+        return finished({path});
     }
 
     cgltf_options options{};
@@ -1038,6 +1191,22 @@ bool AssetLibrary::loadModelFile(const std::string& path) {
         ORANGE_ERROR("Model %s is damaged or its buffers are missing", path.c_str());
         return false;
     }
+
+    // Parts are called by their names in the file, as their numbers change when something is added. Files without
+    // good names use the numbers, which also work everywhere else.
+    const auto names = [&](const auto* list, std::size_t count, const char* kind, const char* reserved) {
+        std::vector<std::string> out;
+        std::unordered_map<std::string, int> uses;
+        for (std::size_t i = 0; i < count; ++i) ++uses[list[i].name != nullptr ? list[i].name : ""];
+        for (std::size_t i = 0; i < count; ++i) {
+            const std::string name = list[i].name != nullptr ? list[i].name : "";
+            const bool good = !name.empty() && uses[name] == 1 && name.find('#') == std::string::npos && (*kind != 0 || name.rfind(reserved, 0) != 0);
+            out.push_back(path + "#" + (good ? kind + name : reserved + std::to_string(i)));
+        }
+        return out;
+    };
+    const std::vector<std::string> meshNames = names(raw->meshes, raw->meshes_count, "", "mesh");
+    const std::vector<std::string> materialNames = names(raw->materials, raw->materials_count, "mat:", "material");
 
     const auto textureName = [&](const cgltf_texture_view& view) -> std::string {
         if (view.texture == nullptr || view.texture->image == nullptr) return {};
@@ -1055,7 +1224,7 @@ bool AssetLibrary::loadModelFile(const std::string& path) {
     for (std::size_t i = 0; i < raw->materials_count; ++i) {
         const cgltf_material& src = raw->materials[i];
         MaterialAsset m;
-        m.name = path + "#material" + std::to_string(i);
+        m.name = materialNames[i];
         const cgltf_pbr_metallic_roughness& pbr = src.pbr_metallic_roughness;
         m.baseColor = Vec4{pbr.base_color_factor[0], pbr.base_color_factor[1], pbr.base_color_factor[2], pbr.base_color_factor[3]};
         m.metallic = pbr.metallic_factor;
@@ -1067,8 +1236,13 @@ bool AssetLibrary::loadModelFile(const std::string& path) {
         m.albedoMap = textureName(pbr.base_color_texture);
         m.ormMap = textureName(pbr.metallic_roughness_texture);
         m.normalMap = textureName(src.normal_texture);
+        m.emissiveMap = m.emissiveStrength > 0 ? textureName(src.emissive_texture) : std::string();
         m.transparent = src.alpha_mode == cgltf_alpha_mode_blend;
-        addMaterial(std::move(m));
+        m.alphaCut = src.alpha_mode == cgltf_alpha_mode_mask ? std::clamp(src.alpha_cutoff, 0.01f, 1.0f) : 0.0f;
+        m.twoSided = src.double_sided != 0;
+        m.normalStrength = src.normal_texture.texture != nullptr ? src.normal_texture.scale : 1.0f;
+        if (const cgltf_texture_view& t = pbr.base_color_texture; t.has_transform && t.transform.scale[0] == t.transform.scale[1] && t.transform.scale[0] != 0) m.uvScale = t.transform.scale[0];
+        materialIds_[path + "#material" + std::to_string(i)] = putMaterial(std::move(m));
     }
 
     // Models with bones or moving parts get a rig. Everything else stays plain entities.
@@ -1099,6 +1273,12 @@ bool AssetLibrary::loadModelFile(const std::string& path) {
         }
     }
 
+    std::vector<Vec3> pivots;
+    for (std::size_t i = 0; rig != nullptr && i < rig->joints.size(); ++i) {
+        const Mat4 m = inverse(rig->joints[i].inverseBind);
+        pivots.push_back({m.m[3][0], m.m[3][1], m.m[3][2]});
+    }
+
     // Simplifying takes most of the time, so finished meshes are kept.
     std::uint64_t key = ImportCache::hash(raw->json, raw->json_size, kMeshVersion);
     for (std::size_t i = 0; i < raw->buffers_count; ++i) key = ImportCache::hash(raw->buffers[i].data, raw->buffers[i].size, key);
@@ -1108,6 +1288,16 @@ bool AssetLibrary::loadModelFile(const std::string& path) {
     std::vector<MeshAsset> built;
 
     std::vector<std::vector<int>> primitives(raw->meshes_count);
+    std::vector<std::string> parts;
+    const auto keep = [&](MeshAsset& m) {
+        std::size_t i = 0;
+        int p = 0;
+        const std::string number = m.name;
+        if (std::sscanf(number.c_str() + number.rfind("#mesh"), "#mesh%zu.%d", &i, &p) != 2 || i >= meshNames.size()) return;
+        m.name = meshNames[i] + "." + std::to_string(p);
+        parts.push_back(m.name);
+        meshIds_[number] = putMesh(std::move(m));
+    };
     if (cached) {
         for (MeshAsset& m : kept) {
             std::size_t i = 0;
@@ -1115,7 +1305,7 @@ bool AssetLibrary::loadModelFile(const std::string& path) {
             const std::string name = m.name;
             if (std::sscanf(name.c_str() + name.rfind("#mesh"), "#mesh%zu.%d", &i, &p) != 2 || i >= primitives.size()) continue;
             primitives[i].push_back(p);
-            addMesh(std::move(m));
+            keep(m);
         }
     }
     for (std::size_t i = 0; !cached && i < raw->meshes_count; ++i) {
@@ -1149,8 +1339,8 @@ bool AssetLibrary::loadModelFile(const std::string& path) {
             idx.resize(idx.size() / 3 * 3);
             if (!inRange || idx.empty()) continue;
             if (normal == nullptr) computeNormals(v, idx);
-            work.emplace_back([&built, &rig, &reach, at = work.size(), name = path + "#mesh" + std::to_string(i) + "." + std::to_string(p), v = std::move(v), idx = std::move(idx), skinned = skin != nullptr]() mutable {
-                built[at] = buildMesh(name, std::move(v), std::move(idx), skinned);
+            work.emplace_back([&built, &rig, &reach, at = work.size(), name = path + "#mesh" + std::to_string(i) + "." + std::to_string(p), v = std::move(v), idx = std::move(idx), &pivots, skinned = skin != nullptr]() mutable {
+                built[at] = buildMesh(name, std::move(v), std::move(idx), skinned ? &pivots : nullptr);
                 if (skinned) fitSkinnedBounds(built[at], *rig, reach);
                 built[at].uvDensity = measureUv(built[at]);
             });
@@ -1161,17 +1351,16 @@ bool AssetLibrary::loadModelFile(const std::string& path) {
         built.resize(work.size());
         Jobs::parallel(work.size(), [&](std::size_t i) { work[i](); });
         writeMeshes(path, key, built);
-        for (MeshAsset& m : built) addMesh(std::move(m));
+        for (MeshAsset& m : built) keep(m);
     }
 
-    int nextId = 0;
-    Json& rootEntity = entity(nextId++, stem, -1);
+    Json& rootEntity = entity("", -1);
     if (rig != nullptr) rootEntity["components"]["Animator"] = {{"rig", path}, {"clip", rig->clips.empty() ? std::string() : rig->clips[0].name}};
     const auto rendererJson = [&](std::size_t meshIndex, int p) {
         const cgltf_primitive& prim = raw->meshes[meshIndex].primitives[p];
-        return Json{{"mesh", path + "#mesh" + std::to_string(meshIndex) + "." + std::to_string(p)},
+        return Json{{"mesh", meshNames[meshIndex] + "." + std::to_string(p)},
                     {"material", prim.material != nullptr
-                                     ? path + "#material" + std::to_string(prim.material - raw->materials)
+                                     ? materialNames[static_cast<std::size_t>(prim.material - raw->materials)]
                                      : std::string("builtin:default")}};
     };
     const auto visit = [&](auto&& self, const cgltf_node& node, int parent) -> void {
@@ -1184,8 +1373,8 @@ bool AssetLibrary::loadModelFile(const std::string& path) {
             return;
         }
         if (skinnedMesh || rides) parent = 0;
-        const int id = nextId++;
-        Json& e = entity(id, node.name != nullptr ? node.name : "Node", parent);
+        const int id = static_cast<int>(entities.size());
+        Json& e = entity(node.name != nullptr ? node.name : "Node", parent);
         if (rides && !skinnedMesh) e["components"]["BoneAttachment"] = {{"bone", bone->name}};
         float local[16];
         cgltf_node_transform_local(&node, local);
@@ -1202,28 +1391,81 @@ bool AssetLibrary::loadModelFile(const std::string& path) {
                 e["components"]["MeshRenderer"] = rendererJson(mi, primitives[mi][0]);
             } else {
                 for (const int p : primitives[mi]) {
-                    entity(nextId++, "Part " + std::to_string(p), id)["components"]["MeshRenderer"] = rendererJson(mi, p);
+                    entity("Part " + std::to_string(p), id)["components"]["MeshRenderer"] = rendererJson(mi, p);
                 }
             }
+        }
+        Json& components = entities[static_cast<std::size_t>(id)]["components"];
+        if (node.light != nullptr) {
+            // The file counts in lumens, we do in watts. This is also how Blender converts.
+            const cgltf_light& l = *node.light;
+            const float watts = l.intensity / 683.0f;
+            const bool sun = l.type == cgltf_light_type_directional;
+            components["Light"] = {{"type", sun ? Light::Directional : (l.type == cgltf_light_type_spot ? Light::Spot : Light::Point)},
+                                   {"color", {l.color[0], l.color[1], l.color[2]}},
+                                   {"intensity", watts},
+                                   {"range", l.range > 0 ? l.range : std::clamp(std::sqrt(watts / 0.03f), 1.0f, 100.0f)}};
+            if (l.type == cgltf_light_type_spot) {
+                components["Light"]["innerAngle"] = l.spot_inner_cone_angle * 57.29578f;
+                components["Light"]["outerAngle"] = l.spot_outer_cone_angle * 57.29578f;
+            }
+        }
+        if (node.camera != nullptr && node.camera->type == cgltf_camera_type_perspective) {
+            // It does not take over the view by itself.
+            components["Camera"] = {{"fov", node.camera->data.perspective.yfov * 57.29578f}, {"nearPlane", std::clamp(node.camera->data.perspective.znear, 0.01f, 10.0f)}, {"primary", false}};
         }
         for (std::size_t c = 0; c < node.children_count; ++c) self(self, *node.children[c], rides ? 0 : id);
     };
     const cgltf_scene* scene = raw->scene != nullptr ? raw->scene : (raw->scenes_count > 0 ? &raw->scenes[0] : nullptr);
     for (std::size_t i = 0; scene != nullptr && i < scene->nodes_count; ++i) visit(visit, *scene->nodes[i], 0);
-    if (rig != nullptr) rigs_[path] = std::move(rig);
-    return true;
+    if (std::unique_ptr<Rig>& place = rigs_[path]; place != nullptr) {
+        // Others remember it by address.
+        const std::uint64_t version = place->version + 1;
+        *place = rig != nullptr ? std::move(*rig) : Rig{};
+        place->version = version;
+    } else {
+        place = std::move(rig);
+    }
+    // Pictures inside of the file are read again, after it changed.
+    if (modelFiles_.count(path) != 0) {
+        const std::string inside = path + "#image";
+        for (const auto& [use, id] : textureIds_) {
+            if (id != 0 && use.rfind(inside, 0) == 0) importTexture(id, use.substr(use.size() - 1));
+        }
+    }
+    return finished(std::move(parts));
+}
+
+bool AssetLibrary::isModel(const std::string& name) {
+    const std::string kind = extensionOf(name);
+    return name.find('#') == std::string::npos && (kind == ".gltf" || kind == ".glb" || kind == ".obj");
 }
 
 Json AssetLibrary::importModel(const std::string& path) {
     if (models_.count(path) == 0 && !loadModelFile(path)) {
-        models_.erase(path);
-        return Json();
+        // Broken. It is looked at again when the file changes.
+        modelFiles_[path].modified = modifiedTime(resolve(path));
+        return models_[path] = Json();
     }
     return models_[path];
 }
 
-bool AssetLibrary::pollChanges() {
+bool AssetLibrary::pollChanges(bool models) {
     bool changed = false;
+    std::vector<std::string> outdated;
+    for (auto& [name, file] : modelFiles_) {
+        if (!models) break;
+        const auto now = modifiedTime(resolve(name));
+        if (now == fs::file_time_type{} || now == file.modified) continue;
+        file.modified = now;  // Also if it cannot be read: a program may still be writing it, then it changes again.
+        outdated.push_back(name);
+    }
+    for (const std::string& name : outdated) {
+        if (!loadModelFile(name)) continue;
+        changed = true;
+        ++modelVersion;
+        ORANGE_INFO("Reloaded %s", name.c_str());
+    }
     for (MaterialAsset& m : materials_) {
         if (m.modified == fs::file_time_type{}) continue;
         const auto now = modifiedTime(resolve(m.name));

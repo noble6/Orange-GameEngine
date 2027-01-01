@@ -439,6 +439,62 @@ int Editor::selfTest() {
         select(s.roots().back());
     }
 
+    // Models stay linked to their file, which another program may write while the scene is open.
+    {
+        const Json start = s.save();
+        const std::size_t steps = undo_.size();
+        const fs::path file = root / "models" / "part.obj";
+        fs::create_directories(file.parent_path());
+        const auto write = [&](const char* width) {
+            const bool first = !fs::exists(file);
+            const auto old = first ? fs::file_time_type{} : fs::last_write_time(file);
+            std::ofstream(file) << "v 0 0 0\nv " << width << " 0 0\nv " << width << " 1 0\nv 0 1 0\nvt 0 0\nvn 0 0 1\nf 1/1/1 2/1/1 3/1/1 4/1/1\n";
+            if (!first) fs::last_write_time(file, old + std::chrono::seconds(2));
+        };
+        write("1");
+        const Vec3 here{1, 2, 3};
+        const Vec3 there{4, 5, 6};
+        instantiateAsset("models/part.obj", &here);
+        instantiateAsset("models/part.obj", &there);
+        const std::uint64_t id = s.info(primary()).uuid;
+        s.get<MeshRenderer>(primary())->material = "builtin:chrome";
+        frames(3);
+        const std::size_t placed = s.entityCount();
+        const auto width = [&] { return world_.assets.meshes()[static_cast<std::size_t>(world_.assets.mesh("models/part.obj"))].boundsMax.x; };
+        check(width() == 1 && s.info(primary()).prefab == "models/part.obj", "a model is linked to its file");
+        write("3");
+        pollTimer_ = 1;
+        frames(3);
+        check(width() == 3 && s.entityCount() == placed, "a changed model is read again");
+        const Entity second = s.findUuid(id);
+        check(second != kNoEntity && s.transform(second).position.x == 4 && s.get<MeshRenderer>(second)->material == "builtin:chrome", "what was changed in the scene stays");
+        select(second);
+        check(!applyInstance(second), "a model file is never written");
+        runAction("Undo");
+        runAction("Undo");
+        check(s.entityCount() == placed - 2, "undo placing models");
+        // Many changes in a row grow out of their place on the GPU, and the file may vanish.
+        instantiateAsset("models/part.obj", &here);
+        for (int n = 1; n < 30; n += 7) {
+            std::ofstream out(file);
+            for (int k = 0; k < n * n; ++k) out << "v " << k << " 0 0\nv " << k + 1 << " 0 0\nv " << k << " 1 0\nf " << k * 3 + 1 << " " << k * 3 + 2 << " " << k * 3 + 3 << "\n";
+            out.close();
+            fs::last_write_time(file, fs::last_write_time(file) + std::chrono::seconds(10 + n));
+            pollTimer_ = 1;
+            frames(2);
+            check(width() == static_cast<float>(n * n), "a model that grows");
+        }
+        fs::remove(file);
+        pollTimer_ = 1;
+        frames(3);
+        check(s.valid(primary()) && width() > 1, "a model whose file is gone stays until the scene is opened again");
+        s.load(start);
+        select(kNoEntity);
+        undo_.resize(std::min(steps, undo_.size()));
+        redo_.clear();
+        frames(2);
+    }
+
     // Linked prefabs: a lamp post with a lamp, placed twice.
     {
         const Json start = s.save();
@@ -778,6 +834,47 @@ int Editor::selfTest() {
     std::printf("shadow cache: %.3f%% differs, %.3f%% without it, %.1f%% is in shadow\n", wrong * 100, noise * 100, bare * 100);
     check(bare > 0.02, "the picture has shadows");
     check(wrong < noise * 1.5 + 0.001, "cached shadows match");
+
+    // A cut-out that is all holes looks like nothing at all, also to shadows and bounced light. A surface without a
+    // back can be seen from one side only, unless it is two-sided.
+    {
+        const std::vector<unsigned char> clear(16 * 16 * 4, 0);
+        std::vector<unsigned char> half(16 * 16 * 4, 255);
+        for (std::size_t i = 0; i < half.size(); i += 4) half[i + 3] = i / 4 % 16 < 8 ? 0 : 255;
+        stbi_write_png((root / "textures" / "clear.png").string().c_str(), 16, 16, 4, clear.data(), 16 * 4);
+        stbi_write_png((root / "textures" / "half.png").string().c_str(), 16, 16, 4, half.data(), 16 * 4);
+        std::ofstream(root / "models" / "sheet.obj") << "v -4 0 0\nv 4 0 0\nv 4 5 0\nv -4 5 0\nvt 0 0\nvt 1 0\nvt 1 1\nvt 0 1\nvn 0 0 1\nf 1/1/1 2/2/1 3/3/1 4/4/1\n";
+        std::ofstream(root / "materials" / "clear.mat") << R"({"albedoMap": "textures/clear.png", "alphaCut": 0.5, "twoSided": true})";
+        std::ofstream(root / "materials" / "half.mat") << R"({"albedoMap": "textures/half.png", "baseColor": [1, 0.05, 0.05, 1], "alphaCut": 0.5, "twoSided": true})";
+        std::ofstream(root / "materials" / "full.mat") << R"({"baseColor": [1, 0.05, 0.05, 1], "twoSided": true})";
+        std::ofstream(root / "materials" / "front.mat") << R"({"baseColor": [1, 0.05, 0.05, 1]})";
+        const auto look = [&](const char* material, float yaw) {
+            Entity e = kNoEntity;
+            if (material != nullptr) {
+                e = s.create("Sheet");
+                s.transform(e).position = Vec3{0, 0, 2};
+                s.transform(e).rotation = fromEuler(Vec3{0, yaw, 0});
+                s.add<MeshRenderer>(e) = {.mesh = "models/sheet.obj", .material = material};
+                s.updateTransforms();
+            }
+            frames(2);
+            world_.assets.finish();
+            frames(40);
+            const Picture p = shoot();
+            if (e != kNoEntity) s.destroy(e);
+            return p;
+        };
+        const Picture none = look(nullptr, 0);
+        const double holes = none.difference(look("materials/clear.mat", 0));
+        const double some = none.difference(look("materials/half.mat", 0));
+        const double all = none.difference(look("materials/full.mat", 0));
+        const double back = none.difference(look("materials/full.mat", 180));
+        const double single = none.difference(look("materials/front.mat", 180));
+        std::printf("cut-outs: %.3f%% differs when all holes, %.1f%% half, %.1f%% none, %.1f%% from behind, %.1f%% without a back\n", holes * 100, some * 100, all * 100, back * 100, single * 100);
+        check(holes < 0.001, "holes are holes, for shadows too");
+        check(some > all * 0.25 && some < all * 0.8, "a cut-out shows its picture");
+        check(back > all * 0.7 && single < back * 0.7, "two-sided surfaces can be seen from behind");
+    }
 
     // Fog without shadows looks the same from the air volume as from the formula. With shadows it does not.
     {

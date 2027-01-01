@@ -20,6 +20,9 @@ layout(set = 0, binding = 16, std430) readonly buffer PastPalettes { Palette pas
 #endif
 layout(location = 0) out vec4 outNow;
 layout(location = 1) out vec4 outBefore;
+#elif defined(CUT)
+layout(location = 0) out vec2 outUv;
+layout(location = 1) flat out uint outInstance;
 #else
 layout(location = 0) out vec3 outWorld;
 layout(location = 1) out vec3 outNormal;
@@ -91,7 +94,7 @@ void main() {
     outNow = g.cleanViewProj * vec4(world, 1);
     outBefore = g.previousViewProj * vec4(dot(was.row0, h), dot(was.row1, h), dot(was.row2, h), 1);
 #endif
-#ifndef DEPTH_ONLY
+#if !defined(DEPTH_ONLY) && !defined(CUT)
     vec3 n = vec3(inNormal, 1 - abs(inNormal.x) - abs(inNormal.y));
     if (n.z < 0) n.xy = (1 - abs(n.yx)) * mix(vec2(-1), vec2(1), greaterThanEqual(n.xy, vec2(0)));
 #ifdef SKINNED
@@ -108,5 +111,9 @@ void main() {
     outInstance = id;
     outLod = uint(gl_DrawID) % LOD_COUNT;
 #endif
+#endif
+#ifdef CUT
+    outUv = inUv;
+    outInstance = id;
 #endif
 }

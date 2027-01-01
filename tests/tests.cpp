@@ -593,6 +593,129 @@ void testImport() {
     CHECK(!of(player, shipped).pending && of(player, shipped).file->path.parent_path().filename() == "cache" && of(player, shipped).data == t.data);
 }
 
+// Changes the description in a .glb file, its data stays.
+void editGlb(const fs::path& file, const std::function<void(Json&)>& edit) {
+    std::ifstream in(file, std::ios::binary);
+    std::string all((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    in.close();
+    std::uint32_t size = 0;
+    std::memcpy(&size, all.data() + 12, 4);
+    Json j = Json::parse(all.substr(20, size));
+    edit(j);
+    std::string text = j.dump();
+    text.resize((text.size() + 3) / 4 * 4, ' ');
+    const std::string rest = all.substr(20 + size);
+    const std::uint32_t total = static_cast<std::uint32_t>(20 + text.size() + rest.size());
+    const std::uint32_t length = static_cast<std::uint32_t>(text.size());
+    std::string out = all.substr(0, 8);
+    out.append(reinterpret_cast<const char*>(&total), 4).append(reinterpret_cast<const char*>(&length), 4).append("JSON").append(text).append(rest);
+    const auto before = fs::last_write_time(file);
+    std::ofstream(file, std::ios::binary) << out;
+    fs::last_write_time(file, before + std::chrono::seconds(2));
+}
+
+// tests/data/import.glb comes from Blender, made by tools/make_import_test.py.
+void testBlenderImport() {
+    const TempFolder folder("blender");
+    const fs::path file = folder.path / "a.glb";
+    fs::copy_file(fs::path(ORANGE_TEST_DATA) / "import.glb", file);
+    World w;
+    AssetLibrary& assets = w.assets;
+    assets.setRoot(folder.path);
+    const Entity top = w.instantiate("a.glb", nullptr, nullptr, true);
+    CHECK(w.scene.valid(top) && w.scene.info(top).prefab == "a.glb" && w.scene.info(top).name == "a");
+    const auto of = [&](const char* name) -> Entity {
+        for (const Entity e : w.scene.pool<MeshRenderer>().entities()) {
+            for (Entity p = e; w.scene.valid(p); p = w.scene.transform(p).parent) {
+                if (w.scene.info(p).name == name) return e;
+            }
+        }
+        return kNoEntity;
+    };
+    const auto material = [&](const char* name) { return assets.materials()[static_cast<std::size_t>(assets.material(w.scene.get<MeshRenderer>(of(name))->material))]; };
+    CHECK(w.scene.valid(of("Leaf")) && w.scene.valid(of("Glow")) && w.scene.valid(of("Crate")));
+    CHECK(material("Leaf").alphaCut > 0.3f && material("Leaf").twoSided && !material("Leaf").transparent);
+    CHECK(material("Crate").alphaCut == 0);
+    CHECK(!material("Glow").emissiveMap.empty() && assets.texture(material("Glow").emissiveMap, true) != 0);
+
+    // Lights and cameras. Blender's watts come back: 300 W over the whole sphere, and a sun of strength 3.
+    int lights[3] = {};
+    for (const Light& l : w.scene.pool<Light>().data()) {
+        ++lights[l.type];
+        CHECK(l.type == Light::Directional ? near(l.intensity, 3, 0.01f) : near(l.intensity, 300 / (4 * 3.14159265f), 0.05f));
+        if (l.type == Light::Spot) CHECK(l.outerAngle > l.innerAngle && near(l.outerAngle, 22.5f, 0.1f));
+    }
+    CHECK(lights[0] == 1 && lights[1] == 1 && lights[2] == 1);
+    CHECK(w.scene.pool<Camera>().size() == 1 && near(w.scene.pool<Camera>().data()[0].fov, 32.3f, 0.1f) && !w.scene.pool<Camera>().data()[0].primary);
+
+    // Numbers keep working for scenes that were made when parts had no names.
+    const std::string leafMesh = w.scene.get<MeshRenderer>(of("Leaf"))->mesh;
+    const std::string leafMaterial = w.scene.get<MeshRenderer>(of("Leaf"))->material;
+    CHECK(leafMesh.find("#mesh") == std::string::npos && leafMaterial.find("#mat:") != std::string::npos);
+    int numbered = 0;
+    for (int i = 0; i < 8; ++i) numbered += assets.mesh("a.glb#mesh" + std::to_string(i) + ".0") == assets.mesh(leafMesh) ? 1 : 0;
+    CHECK(numbered == 1);
+
+    // The file changes: another object in front, so every number is different, the leaf twice as wide and no glow.
+    const int leafId = assets.mesh(leafMesh);
+    const float radius = assets.meshes()[static_cast<std::size_t>(leafId)].radius;
+    const Json before = *w.prefabEntities("a.glb");
+    const std::size_t clips = assets.rig("a.glb")->clips.size();
+    const Rig* rig = assets.rig("a.glb");
+    CHECK(clips == 2 && assets.collision(leafMesh) != nullptr);
+    CHECK(!assets.pollChanges() && !w.prefabsChanged());
+    editGlb(file, [](Json& j) {
+        Json extra = j["meshes"][0];
+        extra["name"] = "Extra";
+        j["meshes"].insert(j["meshes"].begin(), extra);
+        for (Json& n : j["nodes"]) {
+            if (n.contains("mesh")) n["mesh"] = n["mesh"].get<int>() + 1;
+        }
+        j["nodes"].push_back({{"name", "Extra"}, {"mesh", 0}});
+        j["scenes"][0]["nodes"].push_back(j["nodes"].size() - 1);
+        for (Json& m : j["materials"]) {
+            if (m["name"] == "Holes") m["alphaCutoff"] = 0.9;
+            m.erase("emissiveTexture");
+        }
+        j["animations"].erase(1);
+        j["meshes"].erase(0);
+        j["meshes"].insert(j["meshes"].begin(), extra);
+        for (Json& m : j["meshes"]) {
+            if (m["name"] == "Plane") m["primitives"] = extra["primitives"];
+        }
+    });
+    CHECK(!assets.pollChanges(false));
+    CHECK(assets.pollChanges() && w.prefabsChanged());
+    CHECK(assets.mesh(leafMesh) == leafId && assets.meshes()[static_cast<std::size_t>(leafId)].radius != radius);
+    CHECK(assets.materials()[static_cast<std::size_t>(assets.material(leafMaterial))].alphaCut > 0.8f && material("Glow").emissiveMap.empty());
+    CHECK(assets.rig("a.glb") == rig && rig->clips.size() == 1 && rig->version == 2);
+    w.clearPrefabCache();
+    const Json after = *w.prefabEntities("a.glb");
+    // The same objects have the same ids, whatever was added.
+    std::unordered_map<std::string, std::string> names;
+    for (const Json& e : after["entities"]) names[e["id"]] = e["name"];
+    for (const Json& e : before["entities"]) CHECK(names[e["id"]] == e["name"].get<std::string>());
+    CHECK(names.size() > before["entities"].size());
+
+    // Caught while it is being written: what was there stays, and the finished file is read.
+    std::ifstream in(file, std::ios::binary);
+    const std::string whole((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    std::ofstream(file, std::ios::binary) << whole.substr(0, whole.size() / 2);
+    fs::last_write_time(file, fs::last_write_time(file) + std::chrono::seconds(4));
+    CHECK(!assets.pollChanges() && *w.prefabEntities("a.glb") == after && !assets.meshes()[static_cast<std::size_t>(leafId)].indices.empty());
+    std::ofstream(file, std::ios::binary) << whole;
+    fs::last_write_time(file, fs::last_write_time(file) + std::chrono::seconds(8));
+    CHECK(assets.pollChanges());
+
+    // An object that is gone takes its shape with it.
+    editGlb(file, [](Json& j) {
+        for (Json& m : j["meshes"]) {
+            if (m["name"] == "Plane") m["name"] = "Petal";
+        }
+    });
+    CHECK(assets.pollChanges() && assets.meshes()[static_cast<std::size_t>(leafId)].indices.empty() && assets.collision(leafMesh) == nullptr);
+}
+
 void testHash() {
     std::vector<std::uint8_t> data(1000, 7);
     std::vector<std::uint64_t> seen;
@@ -1730,6 +1853,60 @@ void testStrangers() {
     }
     CHECK(refused == 120 && host.active() && w.players.size() == 1);
     host.leave(w);
+}
+
+// A straight arm that bends at the elbow. Seen from afar it must still bend, and the detail levels have to know how
+// far they are off.
+void testBendingLods() {
+    std::vector<SourceVertex> v;
+    std::vector<std::uint32_t> idx;
+    constexpr int kRound = 48, kRings = 40;
+    for (int r = 0; r <= kRings; ++r) {
+        for (int k = 0; k < kRound; ++k) {
+            const float a = static_cast<float>(k) / kRound * 6.2831853f;
+            SourceVertex s{};
+            const float y = 3.0f * static_cast<float>(r) / kRings;
+            s.position = {0.3f * std::cos(a), y, 0.3f * std::sin(a)};
+            s.normal = {std::cos(a), 0, std::sin(a)};
+            const float up = std::clamp((y - 1.35f) / 0.3f, 0.0f, 1.0f);
+            s.joints[1] = 1;
+            s.weights[0] = 1 - up;
+            s.weights[1] = up;
+            v.push_back(s);
+            if (r == kRings) continue;
+            const auto at = [&](int ring, int around) { return static_cast<std::uint32_t>(ring * kRound + around % kRound); };
+            idx.insert(idx.end(), {at(r, k), at(r + 1, k), at(r, k + 1), at(r, k + 1), at(r + 1, k), at(r + 1, k + 1)});
+        }
+    }
+    const std::vector<Vec3> pivots{{0, 0, 0}, {0, 1.5f, 0}};
+    const MeshAsset m = AssetLibrary::buildMesh("arm", v, idx, &pivots);
+    CHECK(m.lods.size() >= 3 && m.skin.size() == m.vertices.size());
+    // The upper half turned by a right angle around the elbow.
+    const auto bent = [&](std::uint32_t i) {
+        const Vec3 p = m.vertices[i].position;
+        const Vec3 turned{p.x - (p.y - 1.5f), 1.5f + p.x, p.z};
+        float up = 0;
+        for (int k = 0; k < 4; ++k) up += m.skin[i].joints[k] == 1 ? static_cast<float>(m.skin[i].weights[k]) / 255.0f : 0.0f;
+        return p * (1 - up) + turned * up;
+    };
+    for (const MeshLod& l : m.lods) {
+        // The corner of the elbow: some surface has to be near it on every level that claims to be close.
+        float nearest = 1e9f;
+        for (std::uint32_t i = l.firstIndex; i < l.firstIndex + l.indexCount; i += 3) {
+            const Vec3 a = bent(m.indices[i]), b = bent(m.indices[i + 1]), c = bent(m.indices[i + 2]);
+            for (int s = 0; s <= 10; ++s) {
+                for (int t = 0; s + t <= 10; ++t) {
+                    const float u = static_cast<float>(s) / 10, w = static_cast<float>(t) / 10;
+                    nearest = std::min(nearest, length(a * (1 - u - w) + b * u + c * w - Vec3{0.0f, 1.2f, 0.3f}));
+                }
+            }
+        }
+        CHECK(nearest < 0.08f + l.error * 2);
+    }
+    CHECK(m.lods[1].error < 0.03f);
+    // Simplified without knowing of joints, the same shape would be thought to be perfect.
+    const MeshAsset rigid = AssetLibrary::buildMesh("pipe", v, idx);
+    CHECK(rigid.lods.size() >= 3 && rigid.lods.back().error < 0.01f);
 }
 
 // Writing in a menu, with a paste that is longer than what fits into one tick, and the same again from a recording.
@@ -3122,7 +3299,7 @@ void testNavigation() {
     }
 }
 
-const std::pair<const char*, void (*)()> kTests[] = {{"scene", testScene}, {"prefabs", testPrefabs}, {"serialization", testSerialization}, {"physics", testPhysics}, {"characters", testCharacters}, {"mesh_colliders", testMeshColliders}, {"animation", testAnimation}, {"animation_graph", testAnimationGraph}, {"terrain", testTerrain}, {"scatter", testScatter}, {"decals", testDecals}, {"water", testWater}, {"sequence", testSequence}, {"ragdoll", testRagdoll}, {"limbs", testLimbs}, {"crowd", testCrowd}, {"body_tree", testBodyTree}, {"body_changes", testBodyChanges}, {"zones", testZones}, {"stages", testStages}, {"particles", testParticles}, {"text_field", testTextField}, {"paths", testPaths}, {"navigation_start", testNavigationStart}, {"together", testTogether}, {"lobby", testLobby}, {"strangers", testStrangers}, {"heap", testHeap}, {"tape", testTape}, {"lua_order", testLuaOrder}, {"island_game", testIslandGame}, {"navigation", testNavigation}, {"joints", testJoints}, {"audio", testAudio}, {"acoustics", testAcoustics}, {"scripts", testScripts}, {"script_budget", testScriptBudget}, {"script_kit", testScriptKit}, {"assets", testAssets}, {"textures", testTextures}, {"import", testImport}, {"import_hash", testHash}, {"jobs", testJobs},
+const std::pair<const char*, void (*)()> kTests[] = {{"scene", testScene}, {"prefabs", testPrefabs}, {"serialization", testSerialization}, {"physics", testPhysics}, {"characters", testCharacters}, {"mesh_colliders", testMeshColliders}, {"animation", testAnimation}, {"animation_graph", testAnimationGraph}, {"terrain", testTerrain}, {"scatter", testScatter}, {"decals", testDecals}, {"water", testWater}, {"sequence", testSequence}, {"ragdoll", testRagdoll}, {"limbs", testLimbs}, {"crowd", testCrowd}, {"body_tree", testBodyTree}, {"body_changes", testBodyChanges}, {"zones", testZones}, {"stages", testStages}, {"particles", testParticles}, {"text_field", testTextField}, {"bending_lods", testBendingLods}, {"paths", testPaths}, {"navigation_start", testNavigationStart}, {"together", testTogether}, {"lobby", testLobby}, {"strangers", testStrangers}, {"heap", testHeap}, {"tape", testTape}, {"lua_order", testLuaOrder}, {"island_game", testIslandGame}, {"navigation", testNavigation}, {"joints", testJoints}, {"audio", testAudio}, {"acoustics", testAcoustics}, {"scripts", testScripts}, {"script_budget", testScriptBudget}, {"script_kit", testScriptKit}, {"assets", testAssets}, {"textures", testTextures}, {"import", testImport}, {"blender_import", testBlenderImport}, {"import_hash", testHash}, {"jobs", testJobs},
                                                      {"render_graph", testRenderGraph}, {"audit", testAudit}, {"determinism", testDeterminism}, {"frame_rate", testFrameRate}};
 
 }  // namespace

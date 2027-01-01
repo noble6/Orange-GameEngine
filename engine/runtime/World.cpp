@@ -77,8 +77,13 @@ Json World::readPrefab(const std::string& file) {
         ORANGE_ERROR("%s contains itself", file.c_str());
         return Json();
     }
-    std::ifstream in(assets.resolve(file));
-    Json json = in ? Json::parse(in, nullptr, false) : Json();
+    Json json;
+    if (AssetLibrary::isModel(file)) {
+        json = assets.importModel(file);
+    } else {
+        std::ifstream in(assets.resolve(file));
+        if (in) json = Json::parse(in, nullptr, false);
+    }
     if (!json.is_object() || !json.contains("entities") || !json["entities"].is_array()) return Json();
     // Whoever uses a prefab can rely on this much, also if somebody edited the file by hand.
     Json& entities = json["entities"];
@@ -122,6 +127,7 @@ const Json* World::prefabEntities(const std::string& file) {
 }
 
 bool World::prefabsChanged() const {
+    if (models_ != assets.modelVersion) return true;
     for (const auto& [file, seen] : sourceTimes_) {
         std::error_code ec;
         const auto now = std::filesystem::last_write_time(assets.resolve(file), ec);
@@ -133,7 +139,7 @@ bool World::prefabsChanged() const {
 Entity World::instantiate(const std::string& name, const Vec3* position, const Quat* rotation, bool linked) {
     const bool prefab = std::filesystem::path(name).extension() == ".prefab";
     Entity e = kNoEntity;
-    if (linked && prefab) {
+    if (linked && (prefab || AssetLibrary::isModel(name))) {
         const Json* source = prefabEntities(name);
         if (source == nullptr) return kNoEntity;
         Json copy = *source;

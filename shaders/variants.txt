@@ -50,3 +50,11 @@ exposure.comp          exposure.comp
 lens.comp              lens.comp
 water.vert             water.vert
 water.frag             water.frag
+cut_depth.vert         mesh.vert         -DSKINNED -DDEPTH_ONLY -DCUT
+cut_shadow.vert        mesh.vert         -DSKINNED -DSHADOW -DCUT
+cut_local_shadow.vert  mesh.vert         -DSKINNED -DLOCAL_SHADOW -DCUT
+cut.frag               cut.frag
+mesh_thin.frag         mesh.frag         -DTWO_SIDED
+mesh_thin_lamps.frag   mesh.frag         -DTWO_SIDED -DLOCAL_SHADOWS
+mesh_thin_transparent.frag mesh.frag     -DTWO_SIDED -DTRANSPARENT -DLOCAL_SHADOWS
+sunview_cut.frag       sunview.frag      -DCUT

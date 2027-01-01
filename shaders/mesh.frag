@@ -18,6 +18,11 @@ vec3 heat(float t) {
 }
 
 void main() {
+#ifdef TWO_SIDED
+    vec3 normal = gl_FrontFacing ? inNormal : -inNormal;
+#else
+    vec3 normal = inNormal;
+#endif
 #ifdef OVERDRAW
     outColor = vec4(1.0 / 12.0, 0, 0, 0);
 #else
@@ -29,7 +34,7 @@ void main() {
     // From afar a field takes on the color of the ground that is drawn beyond it.
     float far = clamp(length(inWorld - g.eye.xyz) / form.w, 0, 1);
     s.albedo = mix(root * 0.6, mix(m.grassColor.rgb * inUv.y, root * 1.15, far * 0.85), smoothstep(0.0, 0.9, inUv.x));
-    s.normal = normalize(inNormal);
+    s.normal = normalize(normal);
     s.emissive = vec3(0);
     s.roughness = 0.62;
     s.metallic = 0;
@@ -37,16 +42,16 @@ void main() {
     s.alpha = 1;
 #else
     Instance inst = instances[inInstance];
-    Surface s = evaluateSurface(materials[inst.material], inWorld, inNormal, inUv);
+    Surface s = evaluateSurface(materials[inst.material], inWorld, normal, inUv);
 #ifndef TRANSPARENT
-    if (g.more.x > 0 && (inst.flags & FLAG_NO_DECALS) == 0) applyDecals(s, inWorld, inNormal, gl_FragCoord.xy);
+    if (g.more.x > 0 && (inst.flags & FLAG_NO_DECALS) == 0) applyDecals(s, inWorld, normal, gl_FragCoord.xy);
 #endif
 #endif
 #ifndef TRANSPARENT
     if (g.ao.z > 0) ao = mix(1.0, textureLod(aoMap, gl_FragCoord.xy * g.viewport.zw, 0).r, 1.0);
 #endif
     uint count;
-    vec3 color = shade(s, inNormal, inWorld, gl_FragCoord.xy, ao, count);
+    vec3 color = shade(s, normal, inWorld, gl_FragCoord.xy, ao, count);
 #ifdef GRASS
     // Leaves let light through when the sun is behind them.
     if (g.sunDirection.w > 0) {
@@ -66,7 +71,7 @@ void main() {
         case 3: color = vec3(s.roughness, s.metallic, 0); break;
         case 4: color = vec3(ao); break;
         case 5: color = heat(float(count) / 16.0) * form; break;
-        case 6: color = tint[min(cascadeFor(inWorld), 4)] * (0.3 + 0.7 * sunShadow(inWorld, normalize(inNormal))) * form; break;
+        case 6: color = tint[min(cascadeFor(inWorld), 4)] * (0.3 + 0.7 * sunShadow(inWorld, normalize(normal))) * form; break;
         case 7: color = tint[min(inLod, 4u)] * form; break;
         case 9: color = mix(skyLight(s.normal), probeLight(probeNear(inWorld, s.normal), s.normal), probeWeight(inWorld)); break;
         default: break;

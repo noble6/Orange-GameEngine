@@ -128,7 +128,7 @@ void main() {
     }
     if (g.lod.w >= 0) lod = min(uint(g.lod.w), mesh.lodCount - 1);
 
-    uint slot = (pc.argsBase + inst.mesh * LOD_COUNT + lod) * 5;
+    uint slot = (pc.argsBase + ((inst.flags & FLAG_THIN) != 0 ? g.more.y : 0) + inst.mesh * LOD_COUNT + lod) * 5;
     uint at = atomicAdd(args[slot + 1], 1);
     visible[args[slot + 4] + at] = i;
 

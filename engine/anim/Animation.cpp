@@ -130,9 +130,10 @@ void Rig::pose(int clip, float time, int fromClip, float fromTime, float blend, 
 
 const AnimationSystem::Binding& AnimationSystem::bind(const AnimGraph& graph, const Rig& rig) {
     Binding& b = bindings_[{&graph, &rig}];
-    if (b.version == graph.version) return b;
+    if (b.version == graph.version && b.rig == rig.version) return b;
     const bool fresh = b.version == 0;  // Do not repeat warnings while the graph is being edited.
     b.version = graph.version;
+    b.rig = rig.version;
     b.clips.clear();
     b.bones.clear();
     for (const AnimGraph::Layer& l : graph.layers) {

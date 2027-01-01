@@ -308,7 +308,9 @@ void Editor::drawHierarchyNode(Entity e) {
         }
         if (s.instanceOf(e) != kNoEntity) {
             ImGui::Separator();
+            const bool model = AssetLibrary::isModel(s.info(s.instanceOf(e)).prefab);
             for (const char* name : {"Open prefab", "Apply to prefab", "Revert to prefab", "Unlink from prefab"}) {
+                if (model && (name[0] == 'O' || name[0] == 'A')) continue;  // Its file is made elsewhere.
                 if (ImGui::MenuItem(name)) deferred_.push_back([this, name] { runAction(name); });
             }
         }
@@ -561,11 +563,13 @@ void Editor::drawInspector() {
         if (ImGui::BeginChild("prefab", ImVec2(0, 0), ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_AlwaysUseWindowPadding)) {
             ImGui::Text(ICON_FA_CUBES "  %s", s.info(instance).prefab.c_str());
             if (original == nullptr) ImGui::TextDisabled("%s", e == instance ? "The file is missing" : "Added to this instance");
-            const float width = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x * 3) / 4;
+            const bool model = AssetLibrary::isModel(s.info(instance).prefab);
+            const int first = model ? 2 : 0;
+            const float width = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x * static_cast<float>(3 - first)) / static_cast<float>(4 - first);
             const std::pair<const char*, const char*> buttons[] = {{"Open", "Open prefab"}, {"Apply", "Apply to prefab"}, {"Revert", "Revert to prefab"}, {"Unlink", "Unlink from prefab"}};
             const char* tips[] = {"Edit the prefab itself", "Write the changes of this instance to the prefab, all other instances follow", "Drop the changes of this instance", "Make these normal entities"};
-            for (int i = 0; i < 4; ++i) {
-                if (i > 0) ImGui::SameLine();
+            for (int i = first; i < 4; ++i) {
+                if (i > first) ImGui::SameLine();
                 if (ImGui::Button(buttons[i].first, ImVec2(width, 0))) deferred_.push_back([this, action = buttons[i].second] { runAction(action); });
                 ImGui::SetItemTooltip("%s", tips[i]);
             }
@@ -767,7 +771,7 @@ void Editor::drawMaterialEditor() {
     ImGui::EndDisabled();
     if (builtin) ImGui::TextDisabled("Built in materials are read only. Create one in Assets.");
     else if (materialDirty_) ImGui::TextColored(ImColor(kAccent), "Unsaved");
-    for (const std::string* map : {&m.albedoMap, &m.normalMap, &m.ormMap}) {
+    for (const std::string* map : {&m.albedoMap, &m.normalMap, &m.ormMap, &m.emissiveMap}) {
         if (map->empty()) continue;
         const std::uint64_t texture = app_.assetTexture(world_.assets.thumbnail(*map));
         if (texture == 0) continue;

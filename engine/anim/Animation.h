@@ -45,6 +45,7 @@ struct Rig {
         Mat4 inverseBind{};
     };
     std::string name;
+    std::uint64_t version = 1;  // Goes up when the file was read again.
     std::vector<Node> nodes;
     std::vector<Joint> joints;
     std::vector<AnimationClip> clips;
@@ -95,6 +96,7 @@ private:
     // A graph with the clips and bones of one rig looked up.
     struct Binding {
         std::uint64_t version = 0;
+        std::uint64_t rig = 0;
         std::vector<std::vector<std::vector<int>>> clips;  // By layer, state and motion.
         std::vector<std::vector<bool>> bones;              // By layer. Empty: all.
     };

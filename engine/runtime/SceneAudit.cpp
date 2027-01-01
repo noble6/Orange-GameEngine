@@ -220,7 +220,7 @@ SceneAudit auditScene(Scene& scene, AssetLibrary& assets, bool wait) {
     std::map<std::string, int> textures;  // 0 color, 1 normal, 2 other data.
     for (const auto& [name, list] : users) {
         const MaterialAsset m = assets.materials()[static_cast<std::size_t>(assets.material(name))];
-        for (const auto& [map, use] : {std::pair(m.albedoMap, 0), std::pair(m.normalMap, 1), std::pair(m.ormMap, 2)}) {
+        for (const auto& [map, use] : {std::pair(m.albedoMap, 0), std::pair(m.normalMap, 1), std::pair(m.ormMap, 2), std::pair(m.emissiveMap, 0)}) {
             if (missing(assets, map)) add(Finding::Error, "missing-file", "Missing texture: " + map, "Used by " + name + ".").entities = list;
             else if (!map.empty()) textures[map] = use;
         }

@@ -706,8 +706,9 @@ void Editor::instantiateAsset(const std::string& path, const Vec3* position, Ent
         refreshPrefabs();
         e = world_.instantiate(path, position, nullptr, true);
     } else if (type == AssetType::Model) {
-        const Json prefab = world_.assets.importModel(path);
-        if (!prefab.is_null()) e = s.loadSubtree(prefab);
+        // Linked as well: when the file changes, what was not touched here follows it.
+        refreshPrefabs();
+        e = world_.instantiate(path, position, nullptr, true);
     } else if (type == AssetType::Script) {
         e = s.create(fs::path(path).stem().string());
         s.add<Script>(e).file = path;
@@ -819,11 +820,12 @@ void Editor::buildActions() {
     add("Edit", "Deselect", "", 0, [this] { selection_.clear(); }, any);
     add("Edit", "Save selection as prefab", ICON_FA_CUBES, 0, [this] { savePrefab(primary()); }, any, true);
     const auto linked = [this] { return !playing() && world_.scene.instanceOf(primary()) != kNoEntity; };
+    const auto editable = [this, linked] { return linked() && !AssetLibrary::isModel(world_.scene.info(world_.scene.instanceOf(primary())).prefab); };
     add("Edit", "Open prefab", ICON_FA_PEN_TO_SQUARE, 0, [this] {
         const std::string file = world_.scene.info(world_.scene.instanceOf(primary())).prefab;
         guarded([this, file] { openScene(file); });
-    }, linked);
-    add("Edit", "Apply to prefab", ICON_FA_FLOPPY_DISK, 0, [this] { applyInstance(primary()); }, linked);
+    }, editable);
+    add("Edit", "Apply to prefab", ICON_FA_FLOPPY_DISK, 0, [this] { applyInstance(primary()); }, editable);
     add("Edit", "Revert to prefab", ICON_FA_ROTATE_LEFT, 0, [this] { revertInstance(primary()); }, linked);
     add("Edit", "Unlink from prefab", ICON_FA_LINK_SLASH, 0, [this] { unlinkInstance(primary()); }, linked);
 
@@ -1601,7 +1603,7 @@ RenderView Editor::frame(float dt) {
     pollTimer_ += dt;
     if (pollTimer_ > 0.5f) {
         pollTimer_ = 0;
-        world_.assets.pollChanges();
+        world_.assets.pollChanges(!playing());
         if (playing()) {
             if (world_.scripts.reloadChanged() > 0 && world_.paused && rerunOnChange_ && tape_.position() > 0) seek(seekTarget_ >= 0 ? seekTarget_ : tape_.position(), true);
         }

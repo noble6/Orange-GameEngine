@@ -173,7 +173,8 @@ private:
     enum PipelineId {
         CullPipe, HizPipe, ClusterPipe, SsaoPipe, TemporalPipe, BouncePipe, BouncePublishPipe, BloomPipe, GrassPlacePipe, AirPipe, AirSumPipe, ExposurePipe, LensPipe, ParticlePlacePipe,
         DepthPipe, SkinDepthPipe, ShadowPipe, SkinShadowPipe, LocalShadowPipe, SkinLocalShadowPipe,
-        LightingPipe, SkinLightingPipe, LampLightingPipe, SkinLampLightingPipe, VelocityPipe, SkinVelocityPipe, SunViewPipe, SkinSunViewPipe, VoxelPipe, SkinVoxelPipe, OverdrawPipe, SkyPipe, TransparentPipe, ParticlePipe, WaterPipe, MaskPipe, PostPipe, GridPipe, LinePipe,
+        LightingPipe, SkinLightingPipe, LampLightingPipe, SkinLampLightingPipe, VelocityPipe, SkinVelocityPipe, SunViewPipe, SkinSunViewPipe, VoxelPipe, SkinVoxelPipe, OverdrawPipe, SkyPipe, TransparentPipe,
+        ThinDepthPipe, ThinShadowPipe, ThinLocalShadowPipe, ThinLightingPipe, ThinLampLightingPipe, ThinVelocityPipe, ThinSunViewPipe, ThinTransparentPipe, ParticlePipe, WaterPipe, MaskPipe, PostPipe, GridPipe, LinePipe,
         GrassDepthPipe, GrassPipe, GrassLampPipe, PipelineCount
     };
     struct Frame {
@@ -238,7 +239,7 @@ private:
         bool pinned = false;
     };
     struct MaterialMaps {
-        std::array<std::uint32_t, 3> maps{};
+        std::array<std::uint32_t, 4> maps{};
         std::array<std::uint32_t, 4> maps4{};  // Materials of a terrain.
         float uvScale = 1;
         bool world = false;
@@ -282,7 +283,7 @@ private:
     void push(VkCommandBuffer cmd, const Push& data);
     void pushImages(VkCommandBuffer cmd, bool compute, std::initializer_list<std::tuple<std::uint32_t, VkImageView, VkImageLayout, VkSampler>> sampled, VkImageView storage = VK_NULL_HANDLE);
     void beginPass(VkCommandBuffer cmd, std::uint32_t width, std::uint32_t height, VkImageView color, bool clearColor, VkImageView depth, bool clearDepth, bool depthWrite, bool flip = true, float clearValue = 0.0f);
-    void drawBatches(VkCommandBuffer cmd, PipelineId rigid, PipelineId skinned, std::uint32_t firstPass, std::uint32_t passes = 1);
+    void drawBatches(VkCommandBuffer cmd, PipelineId rigid, PipelineId skinned, PipelineId thin, std::uint32_t firstPass, std::uint32_t passes = 1);
     void bindGeometry(VkCommandBuffer cmd);
     void dispatchCull(VkCommandBuffer cmd, std::uint32_t mode, std::uint32_t pass, std::uint32_t argsPass);
     std::size_t meshCapacity() const { return meshCapacity_; }
@@ -303,7 +304,11 @@ private:
         std::int32_t vertexOffset = 0;
         std::int32_t skinDelta = 0;  // Added to a vertex index to find its skin data.
         bool skinned = false;
+        std::size_t vertexRoom = 0;  // How much fits at this place.
+        std::size_t indexRoom = 0;
+        std::size_t skinRoom = 0;
     };
+    std::size_t meshWaste_ = 0;  // Bytes that belong to no mesh any more.
     std::vector<MeshSlot> meshSlots_;
     std::size_t meshCapacity_ = 256;
     std::vector<GpuImage> textures_;
@@ -321,6 +326,9 @@ private:
 
     std::vector<GpuInstance> instances_;
     std::vector<std::uint32_t> perMesh_;
+    std::vector<std::uint32_t> thinPerMesh_;  // Of those, how many have holes or two sides.
+    std::uint32_t thin_ = 0;
+    std::uint32_t passes_ = 0;
     std::vector<std::uint32_t> transparent_;
     std::uint64_t poolVersion_ = 0;
     std::uint64_t hierarchyVersion_ = 0;

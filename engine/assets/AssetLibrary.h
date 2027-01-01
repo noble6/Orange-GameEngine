@@ -97,10 +97,13 @@ struct MaterialAsset {
     std::string albedoMap;
     std::string normalMap;
     std::string ormMap;
+    std::string emissiveMap;
     float normalStrength = 1.0f;
     float uvScale = 1.0f;
     bool worldUv = false;
     bool transparent = false;
+    float alphaCut = 0;  // Above 0: nothing is drawn where the base color has less alpha.
+    bool twoSided = false;
     float grassHeight = 0;  // Grows where a terrain is painted with this material.
     float grassDensity = 0.6f;
     float grassWidth = 0.02f;
@@ -121,10 +124,13 @@ struct MaterialAsset {
         v.field("albedoMap", albedoMap, kind(FieldKind::Texture));
         v.field("normalMap", normalMap, kind(FieldKind::Texture));
         v.field("ormMap", ormMap, kind(FieldKind::Texture, "R = occlusion, G = roughness, B = metallic"));
+        v.field("emissiveMap", emissiveMap, kind(FieldKind::Texture, "Multiplied with the emissive color"));
         v.field("normalStrength", normalStrength, range(0.0f, 4.0f, 0.01f));
         v.field("uvScale", uvScale, range(0.001f, 1000.0f, 0.01f));
         v.field("worldUv", worldUv, range(0, 0, 0, "Project textures from world space, handy for scaled boxes"));
         v.field("transparent", transparent, range(0, 0, 0, "Sorted alpha blending using the base color alpha"));
+        v.field("alphaCut", alphaCut, range(0.0f, 1.0f, 0.005f, "Cuts holes where the base color has less alpha than this. For leaves and fences. 0 turns it off"));
+        v.field("twoSided", twoSided, range(0, 0, 0, "Draws the back as well. For cloth, leaves and paper"));
         v.field("grassHeight", grassHeight, range(0.0f, 4.0f, 0.005f, "In meters. Grass grows where a terrain is painted with this material"));
         v.field("grassDensity", grassDensity, range(0.0f, 1.0f, 0.005f, "1 is 192 blades per square meter"));
         v.field("grassWidth", grassWidth, range(0.005f, 0.5f, 0.0005f));
@@ -180,8 +186,15 @@ public:
     // Turns an .obj, .gltf or .glb file into prefab JSON that references its meshes and materials.
     Json importModel(const std::string& path);
 
-    // Reloads materials and textures whose files changed on disk. Returns true if anything did.
-    bool pollChanges();
+    // Models that can be loaded, by their ending.
+    static bool isModel(const std::string& name);
+
+    // Reloads materials, textures and models whose files changed on disk. Returns true if anything did. Models have
+    // to wait while a game runs, as its physics uses their shapes.
+    bool pollChanges(bool models = true);
+
+    // Another shape for a mesh. Everything that uses it follows.
+    void replaceMesh(int id, MeshAsset mesh);
 
     static bool generateFoliage(const std::string& name, MeshAsset& mesh);
     // A mesh that the engine made, unless there is one of that name.
@@ -191,16 +204,21 @@ public:
 
     std::uint64_t materialVersion = 1;
     std::uint64_t textureArrivals = 0;  // How many of those were only a picture that finished loading.
+    std::uint64_t modelVersion = 1;  // Counts model files that were read again.
     std::uint64_t meshVersion = 1;  // Counts meshes that changed in place.
 
     // Exposed for tests and tools.
-    static MeshAsset buildMesh(std::string name, std::vector<SourceVertex> vertices, std::vector<std::uint32_t> indices, bool skinned = false);
+    // For a skinned mesh, pivots says where each joint is while the mesh is at rest. Detail levels then keep what
+    // is needed to bend.
+    static MeshAsset buildMesh(std::string name, std::vector<SourceVertex> vertices, std::vector<std::uint32_t> indices, const std::vector<Vec3>* pivots = nullptr);
     static PackedVertex pack(const SourceVertex& v);
     static bool rayMesh(const MeshAsset& mesh, const Vec3& origin, const Vec3& direction, float& distance, Vec3* normal = nullptr);
 
 private:
     int addMesh(MeshAsset&& mesh);
     int addMaterial(MaterialAsset&& material);
+    int putMaterial(MaterialAsset&& material);  // Takes the place of one with the same name.
+    int putMesh(MeshAsset&& mesh);
     int addTexture(TextureAsset&& texture);
     bool loadModelFile(const std::string& path);
     bool readMeshes(const std::string& path, std::uint64_t key, std::vector<MeshAsset>& out);
@@ -225,6 +243,11 @@ private:
     std::unordered_map<std::string, int> textureIds_;
     std::unordered_map<std::string, int> materialIds_;
     std::unordered_map<std::string, Json> models_;
+    struct ModelFile {
+        std::filesystem::file_time_type modified{};
+        std::vector<std::string> meshes;
+    };
+    std::unordered_map<std::string, ModelFile> modelFiles_;
     std::unordered_map<std::string, std::unique_ptr<Rig>> rigs_;
     struct GraphFile {
         std::unique_ptr<AnimGraph> graph;
@@ -234,6 +257,7 @@ private:
     std::unordered_map<std::string, GraphFile> graphs_;
     std::uint64_t graphVersion_ = 0;
     std::unordered_map<int, std::unique_ptr<CollisionMesh>> collision_;
+    std::vector<std::unique_ptr<CollisionMesh>> oldCollision_;  // Bodies may still point to them.
 };
 
 }  // namespace orange

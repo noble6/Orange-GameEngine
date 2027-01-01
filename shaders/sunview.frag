@@ -9,8 +9,12 @@ layout(location = 3) flat in uint inInstance;
 layout(location = 0) out uvec4 outPacked;
 layout(set = 0, binding = 11) uniform sampler2D textures[];
 #include "terrain.glsl"
+#include "cut.glsl"
 void main() {
     Material m = materials[instances[inInstance].material];
+#ifdef CUT
+    if (isHole(m, inUv, 0)) discard;
+#endif
     vec3 n = normalize(gl_FrontFacing ? inNormal : -inNormal);
     // One light sample covers a large area, so use a small mip.
     vec3 albedo = flatAlbedo(m, inWorld, n, inUv, 1);

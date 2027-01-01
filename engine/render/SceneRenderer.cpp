@@ -40,6 +40,7 @@ constexpr std::uint32_t kChunk = 256;  // Instances per dirty chunk.
 constexpr std::uint32_t kClusterWords = 16 * 9 * 24 * (64 + 16);  // Lamps, then decals.
 constexpr std::uint32_t kNoDecals = 8;  // Instance flag.
 constexpr std::uint32_t kSkinned = 16;  // Only for the CPU.
+constexpr std::uint32_t kThin = 32;     // FLAG_THIN in common.glsl.
 constexpr VkFormat kHdrFormat = VK_FORMAT_B10G11R11_UFLOAT_PACK32;
 constexpr VkFormat kLdrFormat = VK_FORMAT_R8G8B8A8_UNORM;
 constexpr VkFormat kDepthFormat = VK_FORMAT_D32_SFLOAT;
@@ -330,9 +331,9 @@ bool SceneRenderer::createPipelines(std::array<VkPipeline, PipelineCount>& out) 
         VkPipelineColorBlendStateCreateInfo cb{VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO};
         cb.attachmentCount = d.color != VK_FORMAT_UNDEFINED ? 1 : 0;
         cb.pAttachments = &blend;
-        const VkDynamicState dynamics[] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
+        const VkDynamicState dynamics[] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR, VK_DYNAMIC_STATE_CULL_MODE};
         VkPipelineDynamicStateCreateInfo dy{VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO};
-        dy.dynamicStateCount = 2;
+        dy.dynamicStateCount = id == ThinTransparentPipe ? 3 : 2;
         dy.pDynamicStates = dynamics;
         VkPipelineRenderingCreateInfo ri{VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO};
         ri.colorAttachmentCount = cb.attachmentCount;
@@ -388,6 +389,15 @@ bool SceneRenderer::createPipelines(std::array<VkPipeline, PipelineCount>& out) 
     graphics(OverdrawPipe, {"skin.vert", "mesh_overdraw.frag", VertexKind::Mesh, kHdrFormat, kDepthFormat, false, VK_COMPARE_OP_ALWAYS, Blend::Add, VK_CULL_MODE_BACK_BIT});
     graphics(SkyPipe, {"fullscreen.vert", "sky.frag", VertexKind::None, kHdrFormat, kDepthFormat, false, VK_COMPARE_OP_EQUAL});
     graphics(TransparentPipe, {"skin.vert", "mesh_transparent.frag", VertexKind::Mesh, kHdrFormat, kDepthFormat, false, closer, Blend::Premultiplied, VK_CULL_MODE_BACK_BIT});
+    // Cut-outs and things with two sides. One vertex shader for rigid and skinned ones keeps this list short.
+    graphics(ThinDepthPipe, {"cut_depth.vert", "cut.frag", VertexKind::Mesh, VK_FORMAT_UNDEFINED, kDepthFormat, true, closer, Blend::Off, VK_CULL_MODE_NONE});
+    graphics(ThinShadowPipe, {"cut_shadow.vert", "cut.frag", VertexKind::Mesh, VK_FORMAT_UNDEFINED, kShadowFormat, true, VK_COMPARE_OP_LESS_OR_EQUAL, Blend::Off, VK_CULL_MODE_NONE, true});
+    graphics(ThinLocalShadowPipe, {"cut_local_shadow.vert", "cut.frag", VertexKind::Mesh, VK_FORMAT_UNDEFINED, kShadowFormat, true, VK_COMPARE_OP_LESS_OR_EQUAL, Blend::Off, VK_CULL_MODE_NONE, true});
+    graphics(ThinLightingPipe, {"skin.vert", "mesh_thin.frag", VertexKind::Mesh, kHdrFormat, kDepthFormat, false, VK_COMPARE_OP_EQUAL, Blend::Off, VK_CULL_MODE_NONE});
+    graphics(ThinLampLightingPipe, {"skin.vert", "mesh_thin_lamps.frag", VertexKind::Mesh, kHdrFormat, kDepthFormat, false, VK_COMPARE_OP_EQUAL, Blend::Off, VK_CULL_MODE_NONE});
+    graphics(ThinVelocityPipe, {"skin_velocity.vert", "velocity.frag", VertexKind::Mesh, VK_FORMAT_R16G16_SFLOAT, kDepthFormat, false, VK_COMPARE_OP_EQUAL, Blend::Off, VK_CULL_MODE_NONE});
+    graphics(ThinSunViewPipe, {"skin_sunview.vert", "sunview_cut.frag", VertexKind::Mesh, kSunViewFormat, kShadowFormat, true, VK_COMPARE_OP_LESS_OR_EQUAL, Blend::Off, VK_CULL_MODE_NONE});
+    graphics(ThinTransparentPipe, {"skin.vert", "mesh_thin_transparent.frag", VertexKind::Mesh, kHdrFormat, kDepthFormat, false, closer, Blend::Premultiplied, VK_CULL_MODE_NONE});
     graphics(WaterPipe, {"water.vert", "water.frag", VertexKind::None, kHdrFormat, kDepthFormat, false, closer, Blend::Off, VK_CULL_MODE_NONE});
     graphics(ParticlePipe, {"particle.vert", "particle.frag", VertexKind::None, kHdrFormat, kDepthFormat, false, closer, Blend::Premultiplied});
     graphics(MaskPipe, {"mask.vert", "mask.frag", VertexKind::Mesh, VK_FORMAT_R8_UNORM, VK_FORMAT_UNDEFINED, false, VK_COMPARE_OP_ALWAYS, Blend::Off, VK_CULL_MODE_NONE});
@@ -693,34 +703,67 @@ bool SceneRenderer::ensure(GpuBuffer& b, VkDeviceSize size, VkBufferUsageFlags u
 void SceneRenderer::uploadMeshes() {
     const std::vector<MeshAsset>& meshes = assets_->meshes();
     std::vector<int>& changed = assets_->changedMeshes();
+    std::vector<std::size_t> moved;  // Meshes that grew out of their place.
     if (!changed.empty()) {
         bool waited = false;
         for (const int id : changed) {
             const std::size_t i = static_cast<std::size_t>(id);
             if (i >= meshSlots_.size()) continue;  // Not up there yet.
+            const MeshAsset& m = meshes[i];
+            MeshSlot& slot = meshSlots_[i];
             if (!waited) vk_->waitIdle();  // Frames in flight still draw the old shape.
             waited = true;
-            vk_->uploadBuffer(vertices_, static_cast<VkDeviceSize>(meshSlots_[i].vertexOffset) * sizeof(PackedVertex), meshes[i].vertices.data(), meshes[i].vertices.size() * sizeof(PackedVertex));
+            slot.skinned = !m.skin.empty();
+            const std::size_t indexCount = m.indicesOf < 0 ? m.indices.size() : 0;
+            if (m.vertices.size() > slot.vertexRoom || indexCount > slot.indexRoom || m.skin.size() > slot.skinRoom) {
+                meshWaste_ += slot.vertexRoom * sizeof(PackedVertex) + slot.indexRoom * 4 + slot.skinRoom * sizeof(SkinVertex);
+                moved.push_back(i);
+                continue;
+            }
+            const auto put = [&](GpuBuffer& b, std::size_t at, const auto& data) {
+                if (!data.empty()) vk_->uploadBuffer(b, at * sizeof(data[0]), data.data(), data.size() * sizeof(data[0]));
+            };
+            put(vertices_, static_cast<std::size_t>(slot.vertexOffset), m.vertices);
+            if (!m.skin.empty()) put(skins_, static_cast<std::size_t>(slot.vertexOffset + slot.skinDelta), m.skin);
+            if (indexCount > 0) put(indices_, slot.firstIndex, m.indices);
         }
         changed.clear();
+        if (!moved.empty() && meshWaste_ > (64u << 20) && meshWaste_ * 2 > vertexCount_ * sizeof(PackedVertex) + indexCount_ * 4 + skinCount_ * sizeof(SkinVertex)) {
+            // Mostly leftovers by now: pack everything again.
+            meshSlots_.clear();
+            moved.clear();
+            vertexCount_ = indexCount_ = skinCount_ = meshWaste_ = 0;
+        }
     }
-    if (meshSlots_.size() == meshes.size()) return;
+    if (meshSlots_.size() == meshes.size() && moved.empty()) return;
     ORANGE_PROFILE("mesh upload");
     std::vector<PackedVertex> v;
     std::vector<std::uint32_t> idx;
     std::vector<SkinVertex> skin;
-    for (std::size_t i = meshSlots_.size(); i < meshes.size(); ++i) {
+    const auto place = [&](std::size_t i, bool again) {
+        const MeshAsset& m = meshes[i];
         MeshSlot slot;
         slot.firstIndex = static_cast<std::uint32_t>(indexCount_ + idx.size());
-        if (meshes[i].indicesOf >= 0) slot.firstIndex = meshSlots_[static_cast<std::size_t>(meshes[i].indicesOf)].firstIndex;
+        if (m.indicesOf >= 0) slot.firstIndex = meshSlots_[static_cast<std::size_t>(m.indicesOf)].firstIndex;
         slot.vertexOffset = static_cast<std::int32_t>(vertexCount_ + v.size());
-        slot.skinned = !meshes[i].skin.empty();
+        slot.skinned = !m.skin.empty();
         slot.skinDelta = static_cast<std::int32_t>(skinCount_ + skin.size()) - slot.vertexOffset;
-        skin.insert(skin.end(), meshes[i].skin.begin(), meshes[i].skin.end());
-        meshSlots_.push_back(slot);
-        v.insert(v.end(), meshes[i].vertices.begin(), meshes[i].vertices.end());
-        if (meshes[i].indicesOf < 0) idx.insert(idx.end(), meshes[i].indices.begin(), meshes[i].indices.end());
-    }
+        // What changed once will change again, so it gets some space to grow.
+        const auto room = [&](std::size_t n) { return again ? n + n / 2 : n; };
+        slot.vertexRoom = room(m.vertices.size());
+        slot.indexRoom = m.indicesOf < 0 ? room(m.indices.size()) : 0;
+        slot.skinRoom = room(m.skin.size());
+        const auto add = [](auto& all, const auto& own, std::size_t space) {
+            all.insert(all.end(), own.begin(), own.end());
+            all.resize(all.size() + space - own.size());
+        };
+        add(v, m.vertices, slot.vertexRoom);
+        add(skin, m.skin, slot.skinRoom);
+        if (m.indicesOf < 0) add(idx, m.indices, slot.indexRoom);
+        return slot;
+    };
+    for (const std::size_t i : moved) meshSlots_[i] = place(i, true);
+    for (std::size_t i = meshSlots_.size(); i < meshes.size(); ++i) meshSlots_.push_back(place(i, false));
     const auto append = [&](GpuBuffer& b, std::size_t used, const void* data, std::size_t bytes, VkBufferUsageFlags usage) {
         if (b.size < used + bytes) {
             GpuBuffer grown;
@@ -855,10 +898,10 @@ void SceneRenderer::syncMaterials(Frame& frame) {
             };
             const float k = m.emissiveStrength;
             const GpuMaterial value{{base.x, base.y, base.z, base.w},
-                                    {emissive.x * k, emissive.y * k, emissive.z * k, 0},
+                                    {emissive.x * k, emissive.y * k, emissive.z * k, static_cast<float>(k > 0 ? map(m.emissiveMap, true, 0) : 0u)},
                                     {m.metallic, m.roughness, m.normalStrength, m.uvScale},
-                                    {map(m.albedoMap, true, 0), map(m.normalMap, false, 1), map(m.ormMap, false, 0), m.worldUv ? 1u : 0u}, {grass.x, grass.y, grass.z, 0}};
-            materialMaps_[i].maps = {value.maps[0], value.maps[1], value.maps[2]};
+                                    {map(m.albedoMap, true, 0), map(m.normalMap, false, 1), map(m.ormMap, false, 0), m.worldUv ? 1u : 0u}, {grass.x, grass.y, grass.z, m.alphaCut}};
+            materialMaps_[i].maps = {value.maps[0], value.maps[1], value.maps[2], static_cast<std::uint32_t>(value.emissive[3])};
             materialMaps_[i].uvScale = std::fabs(m.uvScale);
             materialMaps_[i].world = m.worldUv;
             g = value;
@@ -1099,6 +1142,10 @@ void SceneRenderer::retractInstance(std::size_t slot) {
     if (g.mesh != 0xFFFFFFFFu) {
         noteMoved(slot);
         --perMesh_[g.mesh];
+        if ((g.flags & (kThin | 2u)) == kThin) {
+            --thinPerMesh_[g.mesh];
+            --thin_;
+        }
         const std::vector<MeshLod>& lods = assets_->meshes()[g.mesh].lods;
         sceneTriangles_ -= lods.empty() ? 0 : lods[0].indexCount / 3;
         if (g.flags & 2u) std::erase(transparent_, id);
@@ -1119,11 +1166,13 @@ void SceneRenderer::describeInstance(World& world, std::size_t slot) {
     const bool shown = r.visible && scene.activeInHierarchy(e);
     const int mesh = assets_->mesh(r.mesh);
     const int material = assets_->material(r.material);
-    const bool clear = assets_->materials()[static_cast<std::size_t>(material)].transparent;
+    const MaterialAsset& look = assets_->materials()[static_cast<std::size_t>(material)];
+    const bool clear = look.transparent;
+    const bool thin = look.twoSided || (look.alphaCut > 0 && !clear);
     const bool skinned = !assets_->meshes()[static_cast<std::size_t>(mesh)].skin.empty();
     g.mesh = shown ? static_cast<std::uint32_t>(mesh) : 0xFFFFFFFFu;
     g.material = static_cast<std::uint32_t>(material);
-    g.flags = (r.castShadows && !clear ? 1u : 0u) | (clear ? 2u : 0u) | (r.decals ? 0u : kNoDecals) | (skinned ? kSkinned : 0u) |
+    g.flags = (r.castShadows && !clear ? 1u : 0u) | (clear ? 2u : 0u) | (r.decals ? 0u : kNoDecals) | (skinned ? kSkinned : 0u) | (thin ? kThin : 0u) |
               static_cast<std::uint32_t>(std::clamp(r.clearView * 8.0f, 0.0f, 255.0f)) << 8;  // Bits 8 to 15, in eighths of a meter.
     g.palette = skinned ? world.animation.paletteFor(scene, e) : 0;
     writeInstance(scene, slot);
@@ -1132,7 +1181,12 @@ void SceneRenderer::describeInstance(World& world, std::size_t slot) {
     if (g.palette != 0) animatedSlots_.push_back(static_cast<std::uint32_t>(slot));
     if (clear) transparent_.push_back(static_cast<std::uint32_t>(slot));
     if (perMesh_.size() <= static_cast<std::size_t>(mesh)) perMesh_.resize(static_cast<std::size_t>(mesh) + 1, 0);
+    thinPerMesh_.resize(perMesh_.size(), 0);
     ++perMesh_[static_cast<std::size_t>(mesh)];
+    if (thin && !clear) {
+        ++thinPerMesh_[static_cast<std::size_t>(mesh)];
+        ++thin_;
+    }
     const std::vector<MeshLod>& lods = assets_->meshes()[static_cast<std::size_t>(mesh)].lods;
     sceneTriangles_ += lods.empty() ? 0 : lods[0].indexCount / 3;
 }
@@ -1141,9 +1195,11 @@ bool SceneRenderer::instancesMatch(World& world) {
     const auto state = [&] {
         std::vector<GpuInstance> list = instances_;
         for (GpuInstance& g : list) g.flags &= ~kMoved;
-        std::vector<std::vector<std::uint32_t>> lists{transparent_, animatedSlots_, skinnedSlots_, perMesh_};
+        std::vector<std::vector<std::uint32_t>> lists{transparent_, animatedSlots_, skinnedSlots_, perMesh_, thinPerMesh_};
         for (std::size_t i = 0; i < 3; ++i) std::sort(lists[i].begin(), lists[i].end());
-        while (!lists[3].empty() && lists[3].back() == 0) lists[3].pop_back();
+        for (std::size_t i = 3; i < 5; ++i) {
+            while (!lists[i].empty() && lists[i].back() == 0) lists[i].pop_back();
+        }
         return std::tuple(std::move(list), std::move(lists), sceneTriangles_);
     };
     const auto [before, lists, triangles] = state();
@@ -1200,6 +1256,8 @@ void SceneRenderer::syncInstances(World& world, Frame& frame) {
     if (rebuilt) {
         instances_.assign(pool.size(), GpuInstance{});
         perMesh_.clear();
+        thinPerMesh_.clear();
+        thin_ = 0;
         transparent_.clear();
         animatedSlots_.clear();
         skinnedSlots_.clear();
@@ -1660,6 +1718,9 @@ void SceneRenderer::fillGlobals(World& world, const RenderView& view, Frame& fra
     g.counts[2] = static_cast<std::uint32_t>(assets_->meshes().size());
     g.counts[3] = static_cast<std::uint32_t>(settings.view);
     g.more[0] = gatherDecals(world, frame);
+    // Where the draws of cut-out and two-sided objects start. They come after everything else, and only if there are any.
+    passes_ = kLocalPass + static_cast<std::uint32_t>(shadowUpdates_.size());
+    g.more[1] = thin_ > 0 ? passes_ * static_cast<std::uint32_t>(meshCapacity_) * kMaxLods : 0;
     ensure(frame.buffers[GlobalsBuffer], sizeof(GpuGlobals), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, true);
     std::memcpy(frame.buffers[GlobalsBuffer].mapped, &g, sizeof(g));
 }
@@ -1961,7 +2022,7 @@ void SceneRenderer::bindGeometry(VkCommandBuffer cmd) {
 }
 
 // Draws the culled objects of some passes. Rigid and skinned meshes use different vertex shaders.
-void SceneRenderer::drawBatches(VkCommandBuffer cmd, PipelineId rigid, PipelineId skinned, std::uint32_t firstPass, std::uint32_t passes) {
+void SceneRenderer::drawBatches(VkCommandBuffer cmd, PipelineId rigid, PipelineId skinned, PipelineId thin, std::uint32_t firstPass, std::uint32_t passes) {
     for (const bool skin : {false, true}) {
         bool bound = false;
         for (std::size_t first = 0; first < perMesh_.size();) {
@@ -1978,6 +2039,21 @@ void SceneRenderer::drawBatches(VkCommandBuffer cmd, PipelineId rigid, PipelineI
             }
             first = last;
         }
+    }
+    if (thin_ == 0) return;
+    bind(cmd, thin);
+    for (std::size_t first = 0; first < thinPerMesh_.size();) {
+        if (thinPerMesh_[first] == 0) {
+            ++first;
+            continue;
+        }
+        std::size_t last = first + 1;
+        while (last < thinPerMesh_.size() && thinPerMesh_[last] > 0) ++last;
+        for (std::uint32_t pass = passes_ + firstPass; pass < passes_ + firstPass + passes; ++pass) {
+            const VkDeviceSize offset = (static_cast<VkDeviceSize>(pass) * meshCapacity_ + first) * kMaxLods * sizeof(VkDrawIndexedIndirectCommand);
+            vkCmdDrawIndexedIndirect(cmd, shared_[DrawArgs].handle, offset, static_cast<std::uint32_t>(last - first) * kMaxLods, sizeof(VkDrawIndexedIndirectCommand));
+        }
+        first = last;
     }
 }
 
@@ -2175,8 +2251,9 @@ void SceneRenderer::render(VkCommandBuffer cmd, World& world, const RenderView& 
 
     const VkBufferUsageFlags storage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
     const VkDeviceSize instanceCapacity = std::max<VkDeviceSize>(instances_.size(), 1);
-    const std::uint32_t passes = kLocalPass + static_cast<std::uint32_t>(shadowUpdates_.size());
-    const VkDeviceSize argsBytes = static_cast<VkDeviceSize>(passes) * meshCapacity_ * kMaxLods * sizeof(VkDrawIndexedIndirectCommand);
+    const std::uint32_t passes = passes_;
+    const std::uint32_t kinds = thin_ > 0 ? 2 : 1;
+    const VkDeviceSize argsBytes = static_cast<VkDeviceSize>(passes) * kinds * meshCapacity_ * kMaxLods * sizeof(VkDrawIndexedIndirectCommand);
     ensure(shared_[Visible], instanceCapacity * kMaxLods * passes * 4, storage, false);
     ensure(shared_[DrawArgs], argsBytes, storage | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT, false);
     if (ensure(shared_[Visibility], instanceCapacity * 4, storage, false)) resetVisibility_ = true;
@@ -2191,18 +2268,19 @@ void SceneRenderer::render(VkCommandBuffer cmd, World& world, const RenderView& 
     const std::vector<MeshAsset>& meshes = assets_->meshes();
     std::uint32_t region = 0;
     stats_.meshBatches = 0;
-    for (std::uint32_t p = 0; p < passes; ++p) {
+    for (std::uint32_t p = 0; p < passes * kinds; ++p) {
         for (std::size_t m = 0; m < perMesh_.size(); ++m) {
-            if (p == 0 && perMesh_[m] > 0) ++stats_.meshBatches;
+            const std::uint32_t count = p < passes ? perMesh_[m] - thinPerMesh_[m] : thinPerMesh_[m];
+            if (p % passes == 0 && count > 0) ++stats_.meshBatches;
             for (std::size_t l = 0; l < kMaxLods; ++l) {
                 VkDrawIndexedIndirectCommand& c = args[(p * meshCapacity_ + m) * kMaxLods + l];
-                const bool used = perMesh_[m] > 0 && l < meshes[m].lods.size();
+                const bool used = count > 0 && l < meshes[m].lods.size();
                 c.indexCount = used ? meshes[m].lods[l].indexCount : 0;
                 c.instanceCount = 0;
                 c.firstIndex = used ? meshSlots_[m].firstIndex + meshes[m].lods[l].firstIndex : 0;
                 c.vertexOffset = meshSlots_[m].vertexOffset;
                 c.firstInstance = region;
-                region += perMesh_[m];
+                region += count;
             }
         }
     }
@@ -2262,7 +2340,7 @@ void SceneRenderer::render(VkCommandBuffer cmd, World& world, const RenderView& 
         beginPass(cmd, width_, height_, VK_NULL_HANDLE, false, images_[Depth].view, first, true);
         bindGeometry(cmd);
         push(cmd, Push{});
-        drawBatches(cmd, DepthPipe, SkinDepthPipe, pass);
+        drawBatches(cmd, DepthPipe, SkinDepthPipe, ThinDepthPipe, pass);
         if (!first && grassJobs_ > 0) drawGrass(GrassDepthPipe);
         vkCmdEndRendering(cmd);
     };
@@ -2359,7 +2437,7 @@ void SceneRenderer::render(VkCommandBuffer cmd, World& world, const RenderView& 
             Push p;
             p.pass = c;
             push(cmd, p);
-            drawBatches(cmd, ShadowPipe, SkinShadowPipe, 2 + c);
+            drawBatches(cmd, ShadowPipe, SkinShadowPipe, ThinShadowPipe, 2 + c);
             vkCmdEndRendering(cmd);
         }
     };
@@ -2386,7 +2464,7 @@ void SceneRenderer::render(VkCommandBuffer cmd, World& world, const RenderView& 
             Push p;
             p.pass = t;
             push(cmd, p);
-            drawBatches(cmd, LocalShadowPipe, SkinLocalShadowPipe, kLocalPass + static_cast<std::uint32_t>(u));
+            drawBatches(cmd, LocalShadowPipe, SkinLocalShadowPipe, ThinLocalShadowPipe, kLocalPass + static_cast<std::uint32_t>(u));
             vkCmdEndRendering(cmd);
         }
     };
@@ -2432,8 +2510,8 @@ void SceneRenderer::render(VkCommandBuffer cmd, World& world, const RenderView& 
         bindGeometry(cmd);
         push(cmd, Push{});
         const bool lamps = !shadowLights_.empty();
-        if (overdraw) drawBatches(cmd, OverdrawPipe, OverdrawPipe, 0, 2);
-        else drawBatches(cmd, lamps ? LampLightingPipe : LightingPipe, lamps ? SkinLampLightingPipe : SkinLightingPipe, 0, 2);
+        if (overdraw) drawBatches(cmd, OverdrawPipe, OverdrawPipe, OverdrawPipe, 0, 2);
+        else drawBatches(cmd, lamps ? LampLightingPipe : LightingPipe, lamps ? SkinLampLightingPipe : SkinLightingPipe, lamps ? ThinLampLightingPipe : ThinLightingPipe, 0, 2);
         if (!overdraw && grassJobs_ > 0) drawGrass(lamps ? GrassLampPipe : GrassPipe);
         if (!overdraw) {
             bind(cmd, SkyPipe);
@@ -2474,9 +2552,20 @@ void SceneRenderer::render(VkCommandBuffer cmd, World& world, const RenderView& 
             };
             std::vector<std::uint32_t> sorted = transparent_;
             std::sort(sorted.begin(), sorted.end(), [&](std::uint32_t a, std::uint32_t b) { return distance(a) > distance(b); });
-            bind(cmd, TransparentPipe);
             bindGeometry(cmd);
-            for (const std::uint32_t slot : sorted) drawDirect(slot, 0);
+            PipelineId bound = PipelineCount;
+            for (const std::uint32_t slot : sorted) {
+                // The far side first, as it shows through the near one.
+                const PipelineId needed = (instances_[slot].flags & kThin) != 0 ? ThinTransparentPipe : TransparentPipe;
+                if (bound != needed) bind(cmd, needed);
+                bound = needed;
+                if (needed == ThinTransparentPipe) {
+                    vkCmdSetCullMode(cmd, VK_CULL_MODE_FRONT_BIT);
+                    drawDirect(slot, 0);
+                    vkCmdSetCullMode(cmd, VK_CULL_MODE_BACK_BIT);
+                }
+                drawDirect(slot, 0);
+            }
         }
         if (particles_ > 0) {
             bind(cmd, ParticlePipe);
@@ -2499,13 +2588,13 @@ void SceneRenderer::render(VkCommandBuffer cmd, World& world, const RenderView& 
         Push p;
         p.pass = kCascades;
         push(cmd, p);
-        if (lengthSquared(bounce_.toSun) > 0.5f) drawBatches(cmd, SunViewPipe, SkinSunViewPipe, kSunViewPass);
+        if (lengthSquared(bounce_.toSun) > 0.5f) drawBatches(cmd, SunViewPipe, SkinSunViewPipe, ThinSunViewPipe, kSunViewPass);
         vkCmdEndRendering(cmd);
         beginPass(cmd, kVoxelCells * 4, kVoxelCells * 4, VK_NULL_HANDLE, false, VK_NULL_HANDLE, false, false);
         for (std::uint32_t axis = 0; axis < 3; ++axis) {
             p.mode = axis;
             push(cmd, p);
-            drawBatches(cmd, VoxelPipe, SkinVoxelPipe, kSunViewPass);
+            drawBatches(cmd, VoxelPipe, SkinVoxelPipe, SkinVoxelPipe, kSunViewPass);
         }
         vkCmdEndRendering(cmd);
         memoryBarrier(cmd, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_WRITE_BIT, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT);
@@ -2551,7 +2640,7 @@ void SceneRenderer::render(VkCommandBuffer cmd, World& world, const RenderView& 
         beginPass(cmd, width_, height_, images_[Velocity].view, true, images_[Depth].view, false, false, true, 100.0f);
         bindGeometry(cmd);
         push(cmd, Push{});
-        drawBatches(cmd, VelocityPipe, SkinVelocityPipe, kVelocityPass);
+        drawBatches(cmd, VelocityPipe, SkinVelocityPipe, ThinVelocityPipe, kVelocityPass);
         vkCmdEndRendering(cmd);
     };
     executors_["temporal"] = [&](VkCommandBuffer) {
