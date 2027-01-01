@@ -460,8 +460,11 @@ void AnimationSystem::buildPalettes(Scene& scene, AssetLibrary& assets, const Ve
         if (!slots_.empty()) {
             slots_.clear();
             palettes_.clear();
+            shaped_.clear();
+            joints_ = 0;
             ++layout_;
         }
+        buildShapes(scene, assets);
         return;
     }
     ORANGE_PROFILE("skinning palettes");
@@ -483,6 +486,8 @@ void AnimationSystem::buildPalettes(Scene& scene, AssetLibrary& assets, const Ve
             offset += s.count;
             slots_[pool.entities()[i]] = s;
         }
+        joints_ = offset;
+        shaped_.clear();
         palettes_.assign(offset, PaletteMatrix{{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0}});
         ++layout_;
     }
@@ -491,6 +496,7 @@ void AnimationSystem::buildPalettes(Scene& scene, AssetLibrary& assets, const Ve
         Entity e;
         const Rig* rig;
         std::uint32_t offset, count;
+        std::vector<Vec3>* shapes;
     };
     std::vector<Due> due;
     for (std::size_t i = 0; i < pool.size(); ++i) {
@@ -498,7 +504,7 @@ void AnimationSystem::buildPalettes(Scene& scene, AssetLibrary& assets, const Ve
         const Entity e = pool.entities()[i];
         Slot& slot = slots_[e];
         const Rig* rig = assets.rig(a.rig);
-        if (rig == nullptr || slot.count == 0) continue;
+        if (rig == nullptr || (slot.count == 0 && rig->shapes.empty())) continue;
         const Mat4& m = scene.transform(e).display;
         // Small on screen means a slower update is invisible: every second frame past 25 m, every fourth past 50 m.
         const float d2 = distanceSquared(eye, Vec3{m.m[3][0], m.m[3][1], m.m[3][2]});
@@ -507,7 +513,7 @@ void AnimationSystem::buildPalettes(Scene& scene, AssetLibrary& assets, const Ve
         if (!scene.activeInHierarchy(e)) continue;
         slot.stamp = frame_;
         ++posesBuilt_;
-        due.push_back({e, rig, slot.offset, slot.count});
+        due.push_back({e, rig, slot.offset, slot.count, &slot.shapes});
     }
     Jobs::inPieces(due.size(), 4, [&](std::size_t n) {
         thread_local std::vector<Mat4> nodes;
@@ -521,10 +527,77 @@ void AnimationSystem::buildPalettes(Scene& scene, AssetLibrary& assets, const Ve
                 for (int c = 0; c < 4; ++c) rows[r * 4 + c] = p.m[c][r];
             }
         }
+        if (d.rig->shapes.empty()) return;
+        const std::size_t first = static_cast<std::size_t>(d.rig->shapes[0].first);
+        d.shapes->resize(nodes.size() - first);
+        for (std::size_t i = first; i < nodes.size(); ++i) (*d.shapes)[i - first] = Vec3{nodes[i].m[3][0], nodes[i].m[3][1], nodes[i].m[3][2]};
     });
+    buildShapes(scene, assets);
 }
 
-std::uint32_t AnimationSystem::paletteFor(Scene& scene, Entity mesh) const {
+void AnimationSystem::buildShapes(Scene& scene, AssetLibrary& assets) {
+    const Pool<ShapeKeys>& pool = scene.pool<ShapeKeys>();
+    if (pool.size() == 0 && shaped_.empty()) return;
+    std::vector<Shaped> now;
+    const auto add = [&](Entity mesh, Entity keys) {
+        const MeshRenderer* r = scene.get<MeshRenderer>(mesh);
+        if (r == nullptr || assets.meshes()[static_cast<std::size_t>(assets.mesh(r->mesh))].shapes.names.empty()) return;
+        now.push_back({mesh, animatorOf(scene, mesh), keys});
+    };
+    for (const Entity e : pool.entities()) {
+        add(e, e);
+        for (const Entity part : scene.transform(e).children) {
+            if (scene.get<ShapeKeys>(part) == nullptr) add(part, e);
+        }
+    }
+    const auto same = [](const Shaped& a, const Shaped& b) { return a.mesh == b.mesh && a.animator == b.animator && a.keys == b.keys; };
+    if (!std::equal(now.begin(), now.end(), shaped_.begin(), shaped_.end(), same)) {
+        shaped_ = now;
+        shapedOffsets_.clear();
+        for (std::size_t i = 0; i < now.size(); ++i) shapedOffsets_[now[i].mesh] = joints_ + static_cast<std::uint32_t>(i) * kShapeBlock;
+        palettes_.resize(joints_ + now.size() * kShapeBlock);
+        ++layout_;
+    }
+    for (std::size_t i = 0; i < shaped_.size(); ++i) {
+        const Shaped& s = shaped_[i];
+        const MeshAsset& mesh = assets.meshes()[static_cast<std::size_t>(assets.mesh(scene.get<MeshRenderer>(s.mesh)->mesh))];
+        const MeshShapes& keys = mesh.shapes;
+        const ShapeKeys& own = *scene.get<ShapeKeys>(s.keys);
+        const auto slot = slots_.find(s.animator);
+        const Rig* rig = slot != slots_.end() ? assets.rig(scene.get<Animator>(s.animator)->rig) : nullptr;
+        const Rig::Shapes* moving = nullptr;
+        if (rig != nullptr && scene.get<MeshRenderer>(s.mesh)->mesh.starts_with(rig->name + "#")) {
+            for (const Rig::Shapes& m : rig->shapes) moving = m.mesh == keys.source ? &m : moving;
+        }
+        thread_local std::vector<std::pair<float, std::size_t>> used;
+        used.clear();
+        for (std::size_t k = 0; k < keys.names.size(); ++k) {
+            const auto it = std::find_if(own.values.begin(), own.values.end(), [&](const auto& v) { return v.first == keys.names[k]; });
+            float share = it != own.values.end() ? it->second : keys.rest[k];
+            if (moving != nullptr && static_cast<int>(k) < moving->count) {
+                const std::size_t node = static_cast<std::size_t>(moving->first - rig->shapes[0].first) + k / 3;
+                if (node < slot->second.shapes.size()) share += (&slot->second.shapes[node].x)[k % 3] - keys.rest[k];
+            }
+            share = std::clamp(share, 0.0f, 1.0f);
+            if (share > 0.001f) used.emplace_back(share, k);
+        }
+        // With more than fit, the smallest are left out.
+        if (used.size() > kShapePairs) std::partial_sort(used.begin(), used.begin() + kShapePairs, used.end(), std::greater<>());
+        used.resize(std::min(used.size(), kShapePairs));
+        float* rows = palettes_[joints_ + i * kShapeBlock].rows;
+        rows[0] = static_cast<float>(used.size());
+        rows[1] = !mesh.skin.empty() && slot != slots_.end() && slot->second.count > 0 ? static_cast<float>(slot->second.offset + 1) : 0.0f;
+        for (std::size_t n = 0; n < used.size(); ++n) {
+            rows[2 + n * 2] = static_cast<float>(used[n].second);
+            rows[3 + n * 2] = used[n].first;
+        }
+    }
+}
+
+std::uint32_t AnimationSystem::paletteFor(Scene& scene, Entity mesh, bool& shaped) const {
+    const auto own = shapedOffsets_.find(mesh);
+    shaped = !shaped_.empty() && own != shapedOffsets_.end();
+    if (shaped) return own->second + 1;
     const auto it = slots_.find(animatorOf(scene, mesh));
     return it != slots_.end() && it->second.count > 0 ? it->second.offset + 1 : 0;
 }
@@ -551,7 +624,7 @@ Rig readRig(const cgltf_data& data, std::vector<int>& nodeIndex, std::vector<int
     }
     for (cgltf_size i = 0; i < data.animations_count; ++i) {
         for (cgltf_size c = 0; c < data.animations[i].channels_count; ++c) {
-            if (data.animations[i].channels[c].target_node != nullptr) direct[indexOf(data.animations[i].channels[c].target_node)] = true;
+            if (data.animations[i].channels[c].target_node != nullptr && data.animations[i].channels[c].target_path != cgltf_animation_path_type_weights) direct[indexOf(data.animations[i].channels[c].target_node)] = true;
         }
     }
     const auto visit = [&](auto&& self, const cgltf_node& n, int parent) -> void {
@@ -580,6 +653,26 @@ Rig readRig(const cgltf_data& data, std::vector<int>& nodeIndex, std::vector<int
         if (data.nodes[i].parent == nullptr) visit(visit, data.nodes[i], -1);
     }
 
+    // Shape keys that move.
+    for (cgltf_size i = 0; i < data.animations_count; ++i) {
+        for (cgltf_size c = 0; c < data.animations[i].channels_count; ++c) {
+            const cgltf_animation_channel& ch = data.animations[i].channels[c];
+            if (ch.target_path != cgltf_animation_path_type_weights || ch.target_node == nullptr || ch.target_node->mesh == nullptr || ch.target_node->mesh->primitives_count == 0) continue;
+            const cgltf_mesh& mesh = *ch.target_node->mesh;
+            const int id = static_cast<int>(&mesh - data.meshes);
+            const int count = static_cast<int>(std::min<cgltf_size>(mesh.primitives[0].targets_count, 1000));
+            if (count == 0 || std::any_of(rig.shapes.begin(), rig.shapes.end(), [&](const Rig::Shapes& s) { return s.mesh == id; })) continue;
+            rig.shapes.push_back({id, static_cast<int>(rig.nodes.size()), count});
+            for (int k = 0; k < count; k += 3) {
+                Rig::Node node;
+                node.name = "shape keys " + std::to_string(id) + "." + std::to_string(k / 3);
+                node.shape = true;
+                for (int n = k; n < std::min(k + 3, count); ++n) (&node.rest.position.x)[n - k] = static_cast<cgltf_size>(n) < mesh.weights_count ? std::clamp(mesh.weights[n], 0.0f, 1.0f) : 0.0f;
+                rig.nodes.push_back(std::move(node));
+            }
+        }
+    }
+
     for (cgltf_size i = 0; i < data.skins_count; ++i) {
         const cgltf_skin& skin = data.skins[i];
         jointBase.push_back(static_cast<int>(rig.joints.size()));
@@ -604,6 +697,11 @@ Rig readRig(const cgltf_data& data, std::vector<int>& nodeIndex, std::vector<int
         for (cgltf_size c = 0; c < source.channels_count; ++c) {
             const cgltf_animation_channel& ch = source.channels[c];
             if (ch.target_node == nullptr || ch.sampler == nullptr || ch.sampler->input->count == 0) continue;
+            if (ch.target_path == cgltf_animation_path_type_weights) {
+                float end = 0;
+                cgltf_accessor_read_float(ch.sampler->input, ch.sampler->input->count - 1, &end, 1);
+                if (std::isfinite(end)) clip.duration = std::max(clip.duration, std::min(end, 3600.0f));
+            }
             const int which = ch.target_path == cgltf_animation_path_type_translation ? 0 : (ch.target_path == cgltf_animation_path_type_rotation ? 1 : (ch.target_path == cgltf_animation_path_type_scale ? 2 : -1));
             const cgltf_size needed = ch.sampler->input->count * (ch.sampler->interpolation == cgltf_interpolation_type_cubic_spline ? 3 : 1);
             if (which < 0 || ch.sampler->output->count < needed) continue;
@@ -633,6 +731,47 @@ Rig readRig(const cgltf_data& data, std::vector<int>& nodeIndex, std::vector<int
             const auto same = [&](const BonePose& a) { return std::memcmp(&a, &track.keys[0], sizeof(BonePose)) == 0; };
             if (std::all_of(track.keys.begin(), track.keys.end(), same)) track.keys.resize(1);
             clip.tracks.push_back(std::move(track));
+        }
+        for (cgltf_size c = 0; c < source.channels_count; ++c) {
+            const cgltf_animation_channel& ch = source.channels[c];
+            if (ch.target_path != cgltf_animation_path_type_weights || ch.target_node == nullptr || ch.target_node->mesh == nullptr || ch.sampler == nullptr) continue;
+            const int id = static_cast<int>(ch.target_node->mesh - data.meshes);
+            const auto shapes = std::find_if(rig.shapes.begin(), rig.shapes.end(), [&](const Rig::Shapes& s) { return s.mesh == id; });
+            if (shapes == rig.shapes.end()) continue;
+            if (std::any_of(clip.tracks.begin(), clip.tracks.end(), [&](const AnimationClip::Track& t) { return t.node == shapes->first; })) continue;
+            const bool cubic = ch.sampler->interpolation == cgltf_interpolation_type_cubic_spline;
+            const std::size_t count = static_cast<std::size_t>(shapes->count);
+            std::vector<float> times(ch.sampler->input->count);
+            std::vector<float> shares(ch.sampler->output->count * cgltf_num_components(ch.sampler->output->type));
+            cgltf_accessor_unpack_floats(ch.sampler->input, times.data(), times.size());
+            cgltf_accessor_unpack_floats(ch.sampler->output, shares.data(), shares.size());
+            if (times.empty() || shares.size() < times.size() * count * (cubic ? 3 : 1)) continue;
+            const auto share = [&](std::size_t key, std::size_t part, std::size_t k) { return shares[(cubic ? key * 3 + part : key) * count + k]; };
+            std::vector<AnimationClip::Track> tracks((count + 2) / 3);
+            for (std::size_t t = 0; t < tracks.size(); ++t) {
+                tracks[t].node = shapes->first + static_cast<int>(t);
+                tracks[t].keys.assign(keys, BonePose{});
+            }
+            std::size_t lo = 0;
+            for (std::size_t n = 0; n < keys; ++n) {
+                const float time = std::min(static_cast<float>(n) / AnimationClip::kRate, clip.duration);
+                while (lo + 1 < times.size() && times[lo + 1] <= time) ++lo;
+                const bool still = lo + 1 >= times.size() || time <= times[lo] || ch.sampler->interpolation == cgltf_interpolation_type_step;
+                const float span = still ? 1.0f : std::max(times[lo + 1] - times[lo], 1e-6f);
+                const float t = still ? 0.0f : std::clamp((time - times[lo]) / span, 0.0f, 1.0f);
+                for (std::size_t k = 0; k < count; ++k) {
+                    float v = share(lo, 1, k);
+                    if (!still && cubic) {
+                        const float t2 = t * t;
+                        const float t3 = t2 * t;
+                        v = (2 * t3 - 3 * t2 + 1) * v + (t3 - 2 * t2 + t) * span * share(lo, 2, k) + (3 * t2 - 2 * t3) * share(lo + 1, 1, k) + (t3 - t2) * span * share(lo + 1, 0, k);
+                    } else if (!still) {
+                        v = mathLerp(v, share(lo + 1, 1, k), t);
+                    }
+                    (&tracks[k / 3].keys[n].position.x)[k % 3] = std::isfinite(v) ? std::clamp(v, 0.0f, 1.0f) : 0.0f;
+                }
+            }
+            for (AnimationClip::Track& t : tracks) clip.tracks.push_back(std::move(t));
         }
         if (!clip.tracks.empty()) rig.clips.push_back(std::move(clip));
     }

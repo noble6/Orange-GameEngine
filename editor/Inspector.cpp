@@ -203,7 +203,9 @@ struct FieldEditor {
             if (const Rig* r = assets.rig(rig); r != nullptr && f.kind == FieldKind::Clip) {
                 for (const AnimationClip& c : r->clips) names.push_back(c.name);
             } else if (r != nullptr) {
-                for (const Rig::Node& node : r->nodes) names.push_back(node.name);
+                for (const Rig::Node& node : r->nodes) {
+                    if (!node.shape) names.push_back(node.name);
+                }
             }
             changed |= nameField(id(n).c_str(), v, names);
         }
@@ -239,7 +241,7 @@ struct FieldEditor {
 
 const char* componentIcon(const char* name) {
     const std::pair<const char*, const char*> icons[] = {{"MeshRenderer", ICON_FA_CUBE}, {"Light", ICON_FA_LIGHTBULB}, {"Camera", ICON_FA_VIDEO}, {"RigidBody", ICON_FA_WEIGHT_HANGING}, {"Collider", ICON_FA_VECTOR_SQUARE},
-                                                         {"CharacterController", ICON_FA_PERSON_RUNNING}, {"Script", ICON_FA_CODE}, {"AudioSource", ICON_FA_VOLUME_HIGH}, {"ParticleEmitter", ICON_FA_FIRE}, {"Animator", ICON_FA_PERSON_WALKING}, {"Player", ICON_FA_GAMEPAD}, {"Zone", ICON_FA_LAYER_GROUP}, {"Limbs", ICON_FA_SHOE_PRINTS}, {"BoneAttachment", ICON_FA_BONE}, {"Joint", ICON_FA_LINK}, {"Terrain", ICON_FA_MOUNTAIN}, {"Scatter", ICON_FA_TREE}, {"Path", ICON_FA_ROUTE}, {"Sequence", ICON_FA_FILM}, {"Water", ICON_FA_WATER}, {"Decal", ICON_FA_STAMP}, {"NavArea", ICON_FA_ROUTE}, {"NavAgent", ICON_FA_PERSON_WALKING_ARROW_RIGHT}};
+                                                         {"CharacterController", ICON_FA_PERSON_RUNNING}, {"Script", ICON_FA_CODE}, {"AudioSource", ICON_FA_VOLUME_HIGH}, {"ParticleEmitter", ICON_FA_FIRE}, {"Animator", ICON_FA_PERSON_WALKING}, {"Player", ICON_FA_GAMEPAD}, {"Zone", ICON_FA_LAYER_GROUP}, {"ShapeKeys", ICON_FA_FACE_SMILE}, {"Limbs", ICON_FA_SHOE_PRINTS}, {"BoneAttachment", ICON_FA_BONE}, {"Joint", ICON_FA_LINK}, {"Terrain", ICON_FA_MOUNTAIN}, {"Scatter", ICON_FA_TREE}, {"Path", ICON_FA_ROUTE}, {"Sequence", ICON_FA_FILM}, {"Water", ICON_FA_WATER}, {"Decal", ICON_FA_STAMP}, {"NavArea", ICON_FA_ROUTE}, {"NavAgent", ICON_FA_PERSON_WALKING_ARROW_RIGHT}};
     for (const auto& [n, icon] : icons) {
         if (std::strcmp(n, name) == 0) return icon;
     }
@@ -610,6 +612,7 @@ void Editor::drawInspector() {
                 const Snapshot before = capture({e});
                 T fresh{};
                 if constexpr (std::is_same_v<T, Script>) fresh.file = world_.scene.get<T>(e)->file;
+                if constexpr (std::is_same_v<T, ShapeKeys>) fresh = world_.assets.shapeKeys(world_.scene, e);
                 *world_.scene.get<T>(e) = fresh;
                 world_.scene.pool<T>().touch();
                 record("Reset component", before, {});
@@ -649,8 +652,12 @@ void Editor::drawInspector() {
                     const AnimationClip& clip = rig->clips[static_cast<std::size_t>(c->current)];
                     row("Preview", "Drag to scrub through the clip");
                     ImGui::SliderFloat("##time", &c->time, 0, clip.duration, "%.2f s", ImGuiSliderFlags_AlwaysClamp);
-                    ImGui::TextDisabled("%zu bones, %zu clips", rig->nodes.size(), rig->clips.size());
+                    const auto shapes = std::count_if(rig->nodes.begin(), rig->nodes.end(), [](const Rig::Node& n) { return n.shape; });
+                    ImGui::TextDisabled("%zu bones, %zu clips", rig->nodes.size() - static_cast<std::size_t>(shapes), rig->clips.size());
                 }
+            }
+            if constexpr (std::is_same_v<T, ShapeKeys>) {
+                if (c->values.empty()) ImGui::TextDisabled("This mesh has no shape keys. Models bring them along.");
             }
             if constexpr (std::is_same_v<T, Script>) {
                 if (!c->file.empty()) {
@@ -698,7 +705,8 @@ void Editor::drawInspector() {
             if (ImGui::MenuItemEx(name.c_str(), componentIcon(T::kName), nullptr, false, s.get<T>(e) == nullptr)) {
                 deferred_.push_back([this, e] {
                     const Snapshot before = capture({e});
-                    world_.scene.add<T>(e);
+                    T& fresh = world_.scene.add<T>(e);
+                    if constexpr (std::is_same_v<T, ShapeKeys>) fresh = world_.assets.shapeKeys(world_.scene, e);
                     record(std::string("Add ") + T::kName, before, {});
                 });
             }

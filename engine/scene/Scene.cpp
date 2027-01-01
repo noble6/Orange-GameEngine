@@ -314,6 +314,11 @@ void Scene::applyEntity(Entity e, const Json& json) {
         }
         T fresh{};
         JsonReader r{*c};
+        if constexpr (std::is_same_v<T, ShapeKeys>) {
+            for (const auto& [name, value] : c->items()) {
+                if (value.is_number()) fresh.values.emplace_back(name, 0.0f);
+            }
+        }
         fresh.reflect(r);
         if constexpr (std::is_same_v<T, Script>) {
             const auto p = c->find("properties");

@@ -717,6 +717,108 @@ void testBlenderImport() {
     CHECK(assets.pollChanges() && assets.meshes()[static_cast<std::size_t>(leafId)].indices.empty() && assets.collision(leafMesh) == nullptr);
 }
 
+std::string base64(const void* data, std::size_t size) {
+    static const char kLetters[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    const auto* p = static_cast<const unsigned char*>(data);
+    std::string out;
+    for (std::size_t i = 0; i < size; i += 3) {
+        const std::uint32_t v = static_cast<std::uint32_t>(p[i] << 16 | (i + 1 < size ? p[i + 1] << 8 : 0) | (i + 2 < size ? p[i + 2] : 0));
+        for (std::size_t k = 0; k < 4; ++k) out += i + k > size ? '=' : kLetters[v >> (18 - 6 * k) & 63];
+    }
+    return out;
+}
+
+void testShapeKeys() {
+    const TempFolder folder("shapes");
+    const fs::path file = folder.path / "a.glb";
+    fs::copy_file(fs::path(ORANGE_TEST_DATA) / "import.glb", file);
+    // A clip that opens the smile within a second and the other key half as far. Before, the smile rests at a quarter.
+    const float clip[] = {0, 1, 0, 0, 1, 0.5f};
+    editGlb(file, [&](Json& j) {
+        int node = 0;
+        while (j["nodes"][static_cast<std::size_t>(node)]["name"] != "Face") ++node;
+        const std::size_t buffer = j["buffers"].size();
+        const std::size_t view = j["bufferViews"].size();
+        const std::size_t accessor = j["accessors"].size();
+        j["buffers"].push_back({{"byteLength", sizeof clip}, {"uri", "data:application/octet-stream;base64," + base64(clip, sizeof clip)}});
+        j["bufferViews"].push_back({{"buffer", buffer}, {"byteLength", sizeof clip}});
+        j["accessors"].push_back({{"bufferView", view}, {"componentType", 5126}, {"count", 2}, {"type", "SCALAR"}, {"min", {0}}, {"max", {1}}});
+        j["accessors"].push_back({{"bufferView", view}, {"byteOffset", 8}, {"componentType", 5126}, {"count", 4}, {"type", "SCALAR"}});
+        j["animations"].push_back({{"name", "Laugh"}, {"samplers", {{{"input", accessor}, {"output", accessor + 1}}}}, {"channels", {{{"sampler", 0}, {"target", {{"node", node}, {"path", "weights"}}}}}}});
+    });
+    World w;
+    w.assets.setRoot(folder.path);
+    const Entity top = w.instantiate("a.glb");
+    const Entity face = w.scene.find("Face");
+    CHECK(w.scene.valid(top) && w.scene.valid(face) && w.scene.get<ShapeKeys>(face) != nullptr);
+    const MeshAsset& mesh = w.assets.meshes()[static_cast<std::size_t>(w.assets.mesh(w.scene.get<MeshRenderer>(face)->mesh))];
+    CHECK(mesh.shapes.names == std::vector<std::string>({"Smile", "Wide"}) && near(mesh.shapes.rest[0], 0.25f) && mesh.shapes.deltas.size() == 2 * mesh.vertices.size());
+    // The second key makes it 1.8 times as wide, and as it was made on top of the first one, 1.6 times as high. Culling knows how far that goes.
+    for (std::size_t i = 0; i < mesh.vertices.size(); ++i) {
+        const Vec3 d = mesh.shapes.deltas[mesh.vertices.size() + i].position;
+        CHECK(near(d.x, mesh.vertices[i].position.x * 0.8f, 0.001f) && near(d.y, mesh.vertices[i].position.y * 0.6f, 0.001f) && near(d.z, 0, 0.001f));
+        if (length(mesh.vertices[i].position + d - mesh.center) > mesh.radius) CHECK(false);
+    }
+
+    // What the GPU gets: pairs of key and share.
+    Animator& a = *w.scene.get<Animator>(top);
+    const auto shares = [&](float& smile, float& wide) {
+        w.scene.updateTransforms();
+        w.animation.buildPalettes(w.scene, w.assets, Vec3{}, 0);
+        bool shaped = false;
+        const std::uint32_t at = w.animation.paletteFor(w.scene, face, shaped);
+        CHECK(shaped && at > 0);
+        const float* rows = w.animation.palettes()[at - 1].rows;
+        CHECK(rows[1] == 0);  // It hangs below a skeleton, but has no joints itself.
+        smile = wide = 0;
+        for (int n = 0; n < static_cast<int>(rows[0]); ++n) (rows[2 + n * 2] == 0 ? smile : wide) = rows[3 + n * 2];
+    };
+    float smile = 0;
+    float wide = 0;
+    a.fade = 0;
+    a.clip = "Wave";
+    w.animation.advance(w.scene, w.assets, 0.0f);
+    shares(smile, wide);
+    CHECK(near(smile, 0.25f) && near(wide, 0));
+    a.clip = "Laugh";
+    w.animation.advance(w.scene, w.assets, 0.0f);
+    w.animation.advance(w.scene, w.assets, 0.5f);
+    shares(smile, wide);
+    CHECK(near(smile, 0.5f, 0.01f) && near(wide, 0.25f, 0.01f));
+    // What a script or the Inspector changes is added to the clip.
+    for (auto& [name, value] : w.scene.get<ShapeKeys>(face)->values) value += name == "Wide" ? 0.5f : 0.0f;
+    shares(smile, wide);
+    CHECK(near(smile, 0.5f, 0.01f) && near(wide, 0.75f, 0.01f));
+    // Halfway from one clip to another.
+    a.fade = 1;
+    a.clip = "Wave";
+    w.animation.advance(w.scene, w.assets, 0.25f);
+    shares(smile, wide);
+    CHECK(smile > 0.5f && smile < 0.74f);
+
+    // Saved and loaded, and removed.
+    Scene again;
+    CHECK(again.load(w.scene.save()) && again.save() == w.scene.save());
+    CHECK(again.get<ShapeKeys>(again.find("Face"))->values == w.scene.get<ShapeKeys>(face)->values);
+    CHECK(w.assets.shapeKeys(w.scene, face).values[0] == std::make_pair(std::string("Smile"), 0.25f));
+    w.scene.remove<ShapeKeys>(face);
+    w.animation.buildPalettes(w.scene, w.assets, Vec3{}, 0);
+    bool shaped = true;
+    w.animation.paletteFor(w.scene, face, shaped);
+    CHECK(!shaped);
+
+    // By script.
+    folder.write("s.lua", "return {update = function(self) local k = self.entity:get('ShapeKeys') k.Wide = k.Smile + 0.125 end}");
+    World scripted;
+    scripted.assets.setRoot(folder.path);
+    scripted.instantiate("a.glb");
+    const Entity other = scripted.scene.find("Face");
+    scripted.scene.add<Script>(other).file = "s.lua";
+    scripted.startPlay();
+    scripted.tick();
+    CHECK(near(scripted.scene.get<ShapeKeys>(other)->values[1].second, 0.375f));
+}
+
 // The same scene, squeezed with Draco, gives the same shapes. Damaged files are refused.
 void testCompressedModels() {
     const TempFolder folder("compressed");
@@ -3378,7 +3480,7 @@ void testNavigation() {
     }
 }
 
-const std::pair<const char*, void (*)()> kTests[] = {{"scene", testScene}, {"prefabs", testPrefabs}, {"serialization", testSerialization}, {"physics", testPhysics}, {"characters", testCharacters}, {"mesh_colliders", testMeshColliders}, {"animation", testAnimation}, {"animation_graph", testAnimationGraph}, {"terrain", testTerrain}, {"scatter", testScatter}, {"decals", testDecals}, {"water", testWater}, {"sequence", testSequence}, {"ragdoll", testRagdoll}, {"limbs", testLimbs}, {"crowd", testCrowd}, {"body_tree", testBodyTree}, {"body_changes", testBodyChanges}, {"zones", testZones}, {"stages", testStages}, {"particles", testParticles}, {"text_field", testTextField}, {"bending_lods", testBendingLods}, {"paths", testPaths}, {"navigation_start", testNavigationStart}, {"together", testTogether}, {"lobby", testLobby}, {"strangers", testStrangers}, {"heap", testHeap}, {"tape", testTape}, {"lua_order", testLuaOrder}, {"island_game", testIslandGame}, {"navigation", testNavigation}, {"joints", testJoints}, {"audio", testAudio}, {"acoustics", testAcoustics}, {"scripts", testScripts}, {"script_budget", testScriptBudget}, {"script_kit", testScriptKit}, {"assets", testAssets}, {"textures", testTextures}, {"import", testImport}, {"blender_import", testBlenderImport}, {"compressed_models", testCompressedModels}, {"import_hash", testHash}, {"jobs", testJobs},
+const std::pair<const char*, void (*)()> kTests[] = {{"scene", testScene}, {"prefabs", testPrefabs}, {"serialization", testSerialization}, {"physics", testPhysics}, {"characters", testCharacters}, {"mesh_colliders", testMeshColliders}, {"animation", testAnimation}, {"animation_graph", testAnimationGraph}, {"terrain", testTerrain}, {"scatter", testScatter}, {"decals", testDecals}, {"water", testWater}, {"sequence", testSequence}, {"ragdoll", testRagdoll}, {"limbs", testLimbs}, {"crowd", testCrowd}, {"body_tree", testBodyTree}, {"body_changes", testBodyChanges}, {"zones", testZones}, {"stages", testStages}, {"particles", testParticles}, {"text_field", testTextField}, {"bending_lods", testBendingLods}, {"paths", testPaths}, {"navigation_start", testNavigationStart}, {"together", testTogether}, {"lobby", testLobby}, {"strangers", testStrangers}, {"heap", testHeap}, {"tape", testTape}, {"lua_order", testLuaOrder}, {"island_game", testIslandGame}, {"navigation", testNavigation}, {"joints", testJoints}, {"audio", testAudio}, {"acoustics", testAcoustics}, {"scripts", testScripts}, {"script_budget", testScriptBudget}, {"script_kit", testScriptKit}, {"assets", testAssets}, {"textures", testTextures}, {"import", testImport}, {"blender_import", testBlenderImport}, {"shape_keys", testShapeKeys}, {"compressed_models", testCompressedModels}, {"import_hash", testHash}, {"jobs", testJobs},
                                                      {"render_graph", testRenderGraph}, {"audit", testAudit}, {"determinism", testDeterminism}, {"frame_rate", testFrameRate}};
 
 }  // namespace

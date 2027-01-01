@@ -38,6 +38,22 @@ struct SkinVertex {
 };
 static_assert(sizeof(SkinVertex) == 12);
 
+// What a shape key does to one vertex. The normal is in steps of 2/511, ten bits per axis.
+struct ShapeDelta {
+    Vec3 position;
+    std::uint32_t normal = 0;
+    static ShapeDelta of(const Vec3& position, const Vec3& normal);
+};
+static_assert(sizeof(ShapeDelta) == 16);
+
+// The shape keys of a mesh, in Blender's words. Elsewhere they are called blend shapes or morph targets.
+struct MeshShapes {
+    std::vector<std::string> names;
+    std::vector<float> rest;         // How much of each there is unless something else says so.
+    std::vector<ShapeDelta> deltas;  // All vertices for the first one, then for the next.
+    int source = -1;                 // Which mesh of the file this is, for its clips.
+};
+
 constexpr int kMaxLods = 5;
 
 struct MeshLod {
@@ -52,6 +68,7 @@ struct MeshAsset {
     std::vector<SkinVertex> skin;  // Empty for rigid meshes, otherwise one per vertex.
     std::vector<std::uint32_t> indices;
     std::vector<MeshLod> lods;
+    MeshShapes shapes;
     Vec3 boundsMin{};
     Vec3 boundsMax{};
     Vec3 center{};
@@ -210,7 +227,9 @@ public:
     // Exposed for tests and tools.
     // For a skinned mesh, pivots says where each joint is while the mesh is at rest. Detail levels then keep what
     // is needed to bend.
-    static MeshAsset buildMesh(std::string name, std::vector<SourceVertex> vertices, std::vector<std::uint32_t> indices, const std::vector<Vec3>* pivots = nullptr);
+    static MeshAsset buildMesh(std::string name, std::vector<SourceVertex> vertices, std::vector<std::uint32_t> indices, const std::vector<Vec3>* pivots = nullptr, const std::vector<ShapeDelta>& shapes = {});
+    // Every shape key that this entity shows, itself or through the parts of it, as a fresh component has them.
+    ShapeKeys shapeKeys(Scene& scene, Entity e);
     static PackedVertex pack(const SourceVertex& v);
     static bool rayMesh(const MeshAsset& mesh, const Vec3& origin, const Vec3& direction, float& distance, Vec3* normal = nullptr);
 

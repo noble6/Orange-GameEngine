@@ -681,10 +681,22 @@ struct NavAgent {
 };
 
 // Every component except the always present Info and Transform.
+// How much of each shape key of a mesh is shown, from 0 to 1. Clips of the model add to it. It also counts for parts
+// right below, which a mesh with several materials is made of.
+struct ShapeKeys {
+    static constexpr const char* kName = "ShapeKeys";
+    std::vector<std::pair<std::string, float>> values;  // By name, in the order of the alphabet.
+
+    template <class V>
+    void reflect(V& v) {
+        for (auto& [name, value] : values) v.field(name.c_str(), value, range(0.0f, 1.0f, 0.005f));
+    }
+};
+
 template <class... Ts>
 struct TypeList {};
 using OptionalComponents = TypeList<MeshRenderer, Light, Camera, RigidBody, Collider, CharacterController, Script,
-                                    AudioSource, ParticleEmitter, Animator, Limbs, BoneAttachment, Joint, Terrain, Scatter, Path, Decal, Water, Sequence, NavArea, NavAgent, Zone, PlayerEntity>;
+                                    AudioSource, ParticleEmitter, Animator, ShapeKeys, Limbs, BoneAttachment, Joint, Terrain, Scatter, Path, Decal, Water, Sequence, NavArea, NavAgent, Zone, PlayerEntity>;
 
 template <class Fn, class... Ts>
 void forEachType(TypeList<Ts...>, Fn&& fn) {

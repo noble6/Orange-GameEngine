@@ -67,3 +67,16 @@ Any animated character can go limp, there is nothing to set up. The parts get th
 `entity` is the character, or its model. The parts go on moving as the animation did, plus `velocity`. While it lies there, a CharacterController follows the body, so cameras and scripts on it keep working. The parts are ordinary bodies: they float, set off triggers and go to sleep.
 
 Ball joints of your own can use the same limits: Limited, Swing, the two twist angles and Friction.
+
+## Shape keys
+
+Faces, muscles and everything else that changes its form without bones. Make shape keys in Blender, and the object arrives with a **ShapeKeys** component that has a slider from 0 to 1 for each. Clips that animate shape keys play with the others, and graphs mix them like bones. The sliders are added to what the clip says, so a script can make a talking character smile:
+
+```lua
+function Script:update(dt)
+  local face = self.entity:get("ShapeKeys")
+  face.Smile = math.min(1, face.Smile + dt)
+end
+```
+
+The Sequencer can animate them too, as values of the component. An object made of several materials has one component that counts for all of its parts.

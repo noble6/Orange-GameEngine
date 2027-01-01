@@ -14,6 +14,7 @@
 #define FLAG_TRANSPARENT 2u
 #define FLAG_MOVED 4u
 #define FLAG_NO_DECALS 8u
+#define FLAG_SHAPED 64u    // Its palette starts with the shares of its shape keys.
 #define FLAG_THIN 32u      // Has holes or two sides, and is drawn on its own.
 
 struct Instance {
@@ -37,6 +38,9 @@ struct Mesh {
     int vertexOffset;
     int skinDelta;
     uint skinned;
+    int shapeDelta;    // Added to a vertex index to find what the first shape key does to it.
+    uint vertexCount;
+    uint pad0, pad1;
     Lod lods[LOD_COUNT];
 };
 

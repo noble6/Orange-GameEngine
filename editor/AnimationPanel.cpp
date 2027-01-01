@@ -60,7 +60,12 @@ bool choose(const char* id, std::string& value, const std::vector<std::string>& 
 template <class List>
 std::vector<std::string> namesOf(const List& list) {
     std::vector<std::string> out;
-    for (const auto& item : list) out.push_back(item.name);
+    for (const auto& item : list) {
+        if constexpr (requires { item.shape; }) {
+            if (item.shape) continue;  // No bone.
+        }
+        out.push_back(item.name);
+    }
     return out;
 }
 

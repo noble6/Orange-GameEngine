@@ -40,6 +40,7 @@ constexpr std::uint32_t kChunk = 256;  // Instances per dirty chunk.
 constexpr std::uint32_t kClusterWords = 16 * 9 * 24 * (64 + 16);  // Lamps, then decals.
 constexpr std::uint32_t kNoDecals = 8;  // Instance flag.
 constexpr std::uint32_t kSkinned = 16;  // Only for the CPU.
+constexpr std::uint32_t kShaped = 64;   // FLAG_SHAPED in common.glsl.
 constexpr std::uint32_t kThin = 32;     // FLAG_THIN in common.glsl.
 constexpr VkFormat kHdrFormat = VK_FORMAT_B10G11R11_UFLOAT_PACK32;
 constexpr VkFormat kLdrFormat = VK_FORMAT_R8G8B8A8_UNORM;
@@ -80,6 +81,9 @@ struct GpuMesh {
     std::int32_t vertexOffset;
     std::int32_t skinDelta;
     std::uint32_t skinned;
+    std::int32_t shapeDelta;
+    std::uint32_t vertexCount;
+    std::uint32_t pad[2];
     struct {
         std::uint32_t firstIndex, indexCount;
         float error;
@@ -461,7 +465,7 @@ bool SceneRenderer::initialize(VulkanContext& context, AssetLibrary& assets, con
     const VkShaderStageFlags all = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT;
     bindings.push_back({0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, all, nullptr});
     for (std::uint32_t b = 1; b <= 10; ++b) bindings.push_back({b, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, all, nullptr});
-    for (std::uint32_t b = 12; b <= 27; ++b) bindings.push_back({b, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, all, nullptr});
+    for (std::uint32_t b = 12; b <= 28; ++b) bindings.push_back({b, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, all, nullptr});
     bindings.push_back({11, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, kMaxTextures, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr});
     std::vector<VkDescriptorBindingFlags> flags(bindings.size(), 0);
     flags.back() = VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT;
@@ -575,6 +579,7 @@ void SceneRenderer::shutdown() {
     vk_->destroyBuffer(vertices_);
     vk_->destroyBuffer(indices_);
     vk_->destroyBuffer(skins_);
+    vk_->destroyBuffer(shapes_);
     for (GpuImage& i : images_) vk_->destroyImage(i);
     for (GpuImage& t : textures_) vk_->destroyImage(t);
     vk_ = nullptr;
@@ -713,10 +718,10 @@ void SceneRenderer::uploadMeshes() {
             MeshSlot& slot = meshSlots_[i];
             if (!waited) vk_->waitIdle();  // Frames in flight still draw the old shape.
             waited = true;
-            slot.skinned = !m.skin.empty();
+            slot.skinned = !m.skin.empty() || !m.shapes.names.empty();
             const std::size_t indexCount = m.indicesOf < 0 ? m.indices.size() : 0;
-            if (m.vertices.size() > slot.vertexRoom || indexCount > slot.indexRoom || m.skin.size() > slot.skinRoom) {
-                meshWaste_ += slot.vertexRoom * sizeof(PackedVertex) + slot.indexRoom * 4 + slot.skinRoom * sizeof(SkinVertex);
+            if (m.vertices.size() > slot.vertexRoom || indexCount > slot.indexRoom || m.skin.size() > slot.skinRoom || m.shapes.deltas.size() > slot.shapeRoom) {
+                meshWaste_ += slot.vertexRoom * sizeof(PackedVertex) + slot.indexRoom * 4 + slot.skinRoom * sizeof(SkinVertex) + slot.shapeRoom * sizeof(ShapeDelta);
                 moved.push_back(i);
                 continue;
             }
@@ -725,14 +730,15 @@ void SceneRenderer::uploadMeshes() {
             };
             put(vertices_, static_cast<std::size_t>(slot.vertexOffset), m.vertices);
             if (!m.skin.empty()) put(skins_, static_cast<std::size_t>(slot.vertexOffset + slot.skinDelta), m.skin);
+            if (!m.shapes.deltas.empty()) put(shapes_, static_cast<std::size_t>(slot.vertexOffset + slot.shapeDelta), m.shapes.deltas);
             if (indexCount > 0) put(indices_, slot.firstIndex, m.indices);
         }
         changed.clear();
-        if (!moved.empty() && meshWaste_ > (64u << 20) && meshWaste_ * 2 > vertexCount_ * sizeof(PackedVertex) + indexCount_ * 4 + skinCount_ * sizeof(SkinVertex)) {
+        if (!moved.empty() && meshWaste_ > (64u << 20) && meshWaste_ * 2 > vertexCount_ * sizeof(PackedVertex) + indexCount_ * 4 + skinCount_ * sizeof(SkinVertex) + shapeCount_ * sizeof(ShapeDelta)) {
             // Mostly leftovers by now: pack everything again.
             meshSlots_.clear();
             moved.clear();
-            vertexCount_ = indexCount_ = skinCount_ = meshWaste_ = 0;
+            vertexCount_ = indexCount_ = skinCount_ = shapeCount_ = meshWaste_ = 0;
         }
     }
     if (meshSlots_.size() == meshes.size() && moved.empty()) return;
@@ -740,25 +746,29 @@ void SceneRenderer::uploadMeshes() {
     std::vector<PackedVertex> v;
     std::vector<std::uint32_t> idx;
     std::vector<SkinVertex> skin;
+    std::vector<ShapeDelta> shapes;
     const auto place = [&](std::size_t i, bool again) {
         const MeshAsset& m = meshes[i];
         MeshSlot slot;
         slot.firstIndex = static_cast<std::uint32_t>(indexCount_ + idx.size());
         if (m.indicesOf >= 0) slot.firstIndex = meshSlots_[static_cast<std::size_t>(m.indicesOf)].firstIndex;
         slot.vertexOffset = static_cast<std::int32_t>(vertexCount_ + v.size());
-        slot.skinned = !m.skin.empty();
+        slot.skinned = !m.skin.empty() || !m.shapes.names.empty();
+        slot.shapeDelta = static_cast<std::int32_t>(shapeCount_ + shapes.size()) - slot.vertexOffset;
         slot.skinDelta = static_cast<std::int32_t>(skinCount_ + skin.size()) - slot.vertexOffset;
         // What changed once will change again, so it gets some space to grow.
         const auto room = [&](std::size_t n) { return again ? n + n / 2 : n; };
         slot.vertexRoom = room(m.vertices.size());
         slot.indexRoom = m.indicesOf < 0 ? room(m.indices.size()) : 0;
         slot.skinRoom = room(m.skin.size());
+        slot.shapeRoom = room(m.shapes.deltas.size());
         const auto add = [](auto& all, const auto& own, std::size_t space) {
             all.insert(all.end(), own.begin(), own.end());
             all.resize(all.size() + space - own.size());
         };
         add(v, m.vertices, slot.vertexRoom);
         add(skin, m.skin, slot.skinRoom);
+        add(shapes, m.shapes.deltas, slot.shapeRoom);
         if (m.indicesOf < 0) add(idx, m.indices, slot.indexRoom);
         return slot;
     };
@@ -783,6 +793,9 @@ void SceneRenderer::uploadMeshes() {
     append(indices_, indexCount_ * 4, idx.data(), idx.size() * 4, VK_BUFFER_USAGE_INDEX_BUFFER_BIT);
     if (skin.empty() && skins_.handle == VK_NULL_HANDLE) skin.push_back(SkinVertex{});  // The binding must exist.
     if (!skin.empty()) append(skins_, skinCount_ * sizeof(SkinVertex), skin.data(), skin.size() * sizeof(SkinVertex), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
+    if (shapes.empty() && shapes_.handle == VK_NULL_HANDLE) shapes.push_back(ShapeDelta{});
+    if (!shapes.empty()) append(shapes_, shapeCount_ * sizeof(ShapeDelta), shapes.data(), shapes.size() * sizeof(ShapeDelta), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
+    shapeCount_ += shapes.size();
     skinCount_ += skin.size();
     vertexCount_ += v.size();
     indexCount_ += idx.size();
@@ -925,6 +938,8 @@ void SceneRenderer::syncMaterials(Frame& frame) {
             g.vertexOffset = meshSlots_[i].vertexOffset;
             g.skinDelta = meshSlots_[i].skinDelta;
             g.skinned = meshSlots_[i].skinned ? 1 : 0;
+            g.shapeDelta = meshSlots_[i].shapeDelta;
+            g.vertexCount = static_cast<std::uint32_t>(m.vertices.size());
             for (std::size_t l = 0; l < m.lods.size(); ++l) g.lods[l] = {meshSlots_[i].firstIndex + m.lods[l].firstIndex, m.lods[l].indexCount, m.lods[l].error, l == 0 ? m.uvDensity : 0.0f};
         }
         ensure(frame.buffers[Meshes], packed.size() * sizeof(GpuMesh), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true);
@@ -1169,12 +1184,16 @@ void SceneRenderer::describeInstance(World& world, std::size_t slot) {
     const MaterialAsset& look = assets_->materials()[static_cast<std::size_t>(material)];
     const bool clear = look.transparent;
     const bool thin = look.twoSided || (look.alphaCut > 0 && !clear);
-    const bool skinned = !assets_->meshes()[static_cast<std::size_t>(mesh)].skin.empty();
+    const MeshAsset& form = assets_->meshes()[static_cast<std::size_t>(mesh)];
+    const bool skinned = !form.skin.empty() || !form.shapes.names.empty();
     g.mesh = shown ? static_cast<std::uint32_t>(mesh) : 0xFFFFFFFFu;
     g.material = static_cast<std::uint32_t>(material);
     g.flags = (r.castShadows && !clear ? 1u : 0u) | (clear ? 2u : 0u) | (r.decals ? 0u : kNoDecals) | (skinned ? kSkinned : 0u) | (thin ? kThin : 0u) |
               static_cast<std::uint32_t>(std::clamp(r.clearView * 8.0f, 0.0f, 255.0f)) << 8;  // Bits 8 to 15, in eighths of a meter.
-    g.palette = skinned ? world.animation.paletteFor(scene, e) : 0;
+    bool shaped = false;
+    g.palette = skinned ? world.animation.paletteFor(scene, e, shaped) : 0;
+    if (shaped) g.flags |= kShaped;
+    else if (form.skin.empty()) g.palette = 0;  // Nobody set its keys, and it has no joints.
     writeInstance(scene, slot);
     if (skinned) skinnedSlots_.push_back(static_cast<std::uint32_t>(slot));
     if (!shown) return;
@@ -1899,7 +1918,7 @@ void SceneRenderer::updateDescriptors(Frame& frame) {
     const VkDescriptorBufferInfo extra[] = {{skins_.handle, 0, VK_WHOLE_SIZE}, {frame.buffers[Palettes].handle, 0, VK_WHOLE_SIZE}, {frame.buffers[ShadowViews].handle, 0, VK_WHOLE_SIZE},
                                             {frame.buffers[PastRows].handle, 0, VK_WHOLE_SIZE}, {frame.buffers[PastPalettes].handle, 0, VK_WHOLE_SIZE}, {shared_[BounceCells].handle, 0, VK_WHOLE_SIZE},
                                             {frame.buffers[GrassPlan].handle, 0, VK_WHOLE_SIZE}, {frame.buffers[Ground].handle, 0, VK_WHOLE_SIZE}, {shared_[Blades].handle, 0, VK_WHOLE_SIZE}, {shared_[GrassArgs].handle, 0, VK_WHOLE_SIZE}, {shared_[Exposure].handle, 0, VK_WHOLE_SIZE}, {frame.buffers[Decals].handle, 0, VK_WHOLE_SIZE}, {frame.buffers[Waters].handle, 0, VK_WHOLE_SIZE},
-                                            {frame.buffers[ParticleBirths].handle, 0, VK_WHOLE_SIZE}, {frame.buffers[ParticleLooks].handle, 0, VK_WHOLE_SIZE}, {shared_[ParticleOrder].handle, 0, VK_WHOLE_SIZE}};
+                                            {frame.buffers[ParticleBirths].handle, 0, VK_WHOLE_SIZE}, {frame.buffers[ParticleLooks].handle, 0, VK_WHOLE_SIZE}, {shared_[ParticleOrder].handle, 0, VK_WHOLE_SIZE}, {shapes_.handle, 0, VK_WHOLE_SIZE}};
     for (std::uint32_t i = 0; i < std::size(extra); ++i) {
         VkWriteDescriptorSet w{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
         w.dstSet = frame.set;

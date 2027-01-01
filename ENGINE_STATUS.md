@@ -9,7 +9,7 @@ Linux and Vulkan 1.3. Developed on Arch based systems with RADV, tested in CI on
 | Editor | Hierarchy, Inspector, Assets, Material, Environment, Terrain, Animation graph, Sequencer, Input, Console, Profiler, Render Graph, Optimizer, project hub, undo for every edit, play in editor, going back in a play session, export |
 | Rendering | GPU culling, detail levels, clustered lights, cached sun and lamp shadows, bounced sunlight, screen reflections, temporal anti-aliasing and upscaling, dynamic resolution, light in fog, ambient occlusion, bloom, depth of field, motion blur, eye adaptation, decals, water, transparency, particles |
 | Worlds | Terrain with erosion, sculpting and painting, grass, scattered plants, paths with roads and fences, water with waves that physics uses |
-| Animation | glTF skinning, graphs with states, mixes, layers and events, cross fades, attachments to bones, feet, head and hands fitted to the world, ragdolls, sequences |
+| Animation | glTF skinning, shape keys, graphs with states, mixes, layers and events, cross fades, attachments to bones, feet, head and hands fitted to the world, ragdolls, sequences |
 | Prefabs | Linked instances with changes of their own, nesting, apply and revert |
 | Physics | Boxes, spheres, capsules, triangle meshes, terrain, joints with motors, limits and springs, triggers, sleeping, floating, character controller, rays |
 | Navigation | Walkable ground from colliders, paths, agents that avoid each other |

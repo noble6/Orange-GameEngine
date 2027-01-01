@@ -163,7 +163,14 @@ void fitSkinnedBounds(MeshAsset& mesh, const Rig& rig, const std::vector<Vec3>& 
     mesh.center = (lo + hi) * 0.5f;
     mesh.radius = 0;
     for (const Vec3& p : reach) mesh.radius = std::max(mesh.radius, length(p - mesh.center));
-    mesh.radius += skin;
+    const std::size_t count = mesh.vertices.size();
+    float moved = 0;
+    for (std::size_t i = 0; i < count && !mesh.shapes.deltas.empty(); ++i) {
+        float sum = 0;
+        for (std::size_t k = i; k < mesh.shapes.deltas.size(); k += count) sum += length(mesh.shapes.deltas[k].position);
+        moved = std::max(moved, sum);
+    }
+    mesh.radius += skin + moved;
 }
 
 }  // namespace
@@ -313,7 +320,30 @@ float bendError(const MeshAsset& mesh, const unsigned int* lod, std::size_t coun
 
 }  // namespace
 
-MeshAsset AssetLibrary::buildMesh(std::string name, std::vector<SourceVertex> source, std::vector<std::uint32_t> indices, const std::vector<Vec3>* pivots) {
+ShapeDelta ShapeDelta::of(const Vec3& position, const Vec3& normal) {
+    const auto bits = [](float v) { return static_cast<std::uint32_t>(std::lround(std::clamp(v, -2.0f, 2.0f) * 255.5f)) & 0x3FFu; };
+    return {position, bits(normal.x) | bits(normal.y) << 10 | bits(normal.z) << 20};
+}
+
+ShapeKeys AssetLibrary::shapeKeys(Scene& scene, Entity e) {
+    ShapeKeys out;
+    std::vector<Entity> places{e};
+    const std::vector<Entity>& parts = scene.transform(e).children;
+    places.insert(places.end(), parts.begin(), parts.end());
+    for (const Entity p : places) {
+        const MeshRenderer* r = scene.get<MeshRenderer>(p);
+        if (r == nullptr) continue;
+        const MeshShapes& s = meshes_[static_cast<std::size_t>(mesh(r->mesh))].shapes;
+        for (std::size_t i = 0; i < s.names.size(); ++i) {
+            const auto same = [&](const auto& v) { return v.first == s.names[i]; };
+            if (std::none_of(out.values.begin(), out.values.end(), same)) out.values.emplace_back(s.names[i], s.rest[i]);
+        }
+    }
+    std::sort(out.values.begin(), out.values.end());
+    return out;
+}
+
+MeshAsset AssetLibrary::buildMesh(std::string name, std::vector<SourceVertex> source, std::vector<std::uint32_t> indices, const std::vector<Vec3>* pivots, const std::vector<ShapeDelta>& shapes) {
     const bool skinned = pivots != nullptr;
     MeshAsset mesh;
     mesh.name = std::move(name);
@@ -343,8 +373,16 @@ MeshAsset AssetLibrary::buildMesh(std::string name, std::vector<SourceVertex> so
             skin.push_back(s);
         }
     }
-    const meshopt_Stream streams[] = {{packed.data(), sizeof(PackedVertex), sizeof(PackedVertex)}, {skin.data(), sizeof(SkinVertex), sizeof(SkinVertex)}};
-    std::size_t unique = meshopt_generateVertexRemapMulti(remap.data(), indices.data(), indices.size(), packed.size(), streams, skinned ? 2 : 1);
+    // Vertices that a shape key pulls apart are not the same, wherever they are now.
+    const std::size_t shapeCount = shapes.size() / source.size();
+    std::vector<std::uint64_t> moves(shapeCount > 0 ? source.size() : 0);
+    for (std::size_t k = 0; k < shapeCount; ++k) {
+        for (std::size_t i = 0; i < source.size(); ++i) moves[i] = ImportCache::hash(&shapes[k * source.size() + i], sizeof(ShapeDelta), moves[i]);
+    }
+    std::vector<meshopt_Stream> streams{{packed.data(), sizeof(PackedVertex), sizeof(PackedVertex)}};
+    if (skinned) streams.push_back({skin.data(), sizeof(SkinVertex), sizeof(SkinVertex)});
+    if (shapeCount > 0) streams.push_back({moves.data(), sizeof(std::uint64_t), sizeof(std::uint64_t)});
+    std::size_t unique = meshopt_generateVertexRemapMulti(remap.data(), indices.data(), indices.size(), packed.size(), streams.data(), streams.size());
     meshopt_remapIndexBuffer(indices.data(), indices.data(), indices.size(), remap.data());
     meshopt_optimizeVertexCache(indices.data(), indices.data(), indices.size(), unique);
     std::vector<unsigned int> fetch(unique);
@@ -357,6 +395,8 @@ MeshAsset AssetLibrary::buildMesh(std::string name, std::vector<SourceVertex> so
         mesh.skin.resize(unique);
         meshopt_remapVertexBuffer(mesh.skin.data(), skin.data(), skin.size(), sizeof(SkinVertex), remap.data());
     }
+    mesh.shapes.deltas.resize(shapeCount * unique);
+    for (std::size_t k = 0; k < shapeCount; ++k) meshopt_remapVertexBuffer(&mesh.shapes.deltas[k * unique], &shapes[k * source.size()], source.size(), sizeof(ShapeDelta), remap.data());
 
     mesh.lods.push_back(MeshLod{0, static_cast<std::uint32_t>(indices.size()), 0.0f});
     mesh.indices = indices;
@@ -366,11 +406,26 @@ MeshAsset AssetLibrary::buildMesh(std::string name, std::vector<SourceVertex> so
     float error = 0;
     // A straight arm can lose the rings at its elbow without looking any different, until it bends. So the weights
     // count as part of the shape. Each joint gets a direction of its own in a small space, and a vertex is the mix.
+    // The same goes for what shape keys move.
     constexpr std::size_t kSkinSpace = 8;
-    std::vector<float> bends;
-    const std::vector<float> bendWeights(kSkinSpace, 0.3f);
+    const std::size_t space = (skinned ? kSkinSpace : 0) + (shapeCount > 0 ? 3 : 0);
+    std::vector<float> bends(unique * space);
+    std::vector<float> bendWeights(space, 0.3f);
+    if (shapeCount > 0) {
+        std::fill(bendWeights.end() - 3, bendWeights.end(), 1.0f);
+        for (std::size_t k = 0; k < shapeCount; ++k) {
+            // Each on its own axis mix, so that two keys do not cancel out.
+            const float turn = static_cast<float>(k) * 2.4f;
+            for (std::size_t i = 0; i < unique; ++i) {
+                const Vec3 d = mesh.shapes.deltas[k * unique + i].position * (1.0f / std::max(scale, 1e-9f));
+                float* to = &bends[i * space + space - 3];
+                to[0] += d.x * std::cos(turn) - d.y * std::sin(turn);
+                to[1] += d.x * std::sin(turn) + d.y * std::cos(turn);
+                to[2] += k % 2 == 0 ? d.z : -d.z;
+            }
+        }
+    }
     if (skinned) {
-        bends.resize(unique * kSkinSpace);
         for (std::size_t i = 0; i < unique; ++i) {
             for (int k = 0; k < 4; ++k) {
                 std::uint32_t r = (mesh.skin[i].joints[k] + 1u) * 2654435769u;
@@ -378,7 +433,7 @@ MeshAsset AssetLibrary::buildMesh(std::string name, std::vector<SourceVertex> so
                     r ^= r << 13;
                     r ^= r >> 17;
                     r ^= r << 5;
-                    bends[i * kSkinSpace + d] += static_cast<float>(mesh.skin[i].weights[k]) / 255.0f * ((r & 0x8000u) != 0 ? 0.35f : -0.35f);
+                    bends[i * space + d] += static_cast<float>(mesh.skin[i].weights[k]) / 255.0f * ((r & 0x8000u) != 0 ? 0.35f : -0.35f);
                 }
             }
         }
@@ -386,8 +441,8 @@ MeshAsset AssetLibrary::buildMesh(std::string name, std::vector<SourceVertex> so
     while (mesh.lods.size() < kMaxLods && mesh.lods.back().indexCount > 96) {
         const std::size_t target = mesh.lods.back().indexCount * 45 / 100 / 3 * 3;
         float stepError = 0;
-        const std::size_t count = skinned ? meshopt_simplifyWithAttributes(lod.data(), indices.data(), indices.size(), positions, unique, sizeof(PackedVertex), bends.data(), kSkinSpace * sizeof(float),
-                                                                           bendWeights.data(), kSkinSpace, nullptr, target, 0.25f, 0, &stepError)
+        const std::size_t count = space > 0 ? meshopt_simplifyWithAttributes(lod.data(), indices.data(), indices.size(), positions, unique, sizeof(PackedVertex), bends.data(), space * sizeof(float),
+                                                                           bendWeights.data(), space, nullptr, target, 0.25f, 0, &stepError)
                                           : meshopt_simplify(lod.data(), indices.data(), indices.size(), positions, unique, sizeof(PackedVertex), target, 0.25f, 0, &stepError);
         if (count < 12 || count * 100 > static_cast<std::size_t>(mesh.lods.back().indexCount) * 85) break;
         meshopt_optimizeVertexCache(lod.data(), lod.data(), count, unique);
@@ -403,8 +458,10 @@ MeshAsset AssetLibrary::buildMesh(std::string name, std::vector<SourceVertex> so
         mesh.boundsMax = maxVec(mesh.boundsMax, v.position);
     }
     mesh.center = (mesh.boundsMin + mesh.boundsMax) * 0.5f;
-    for (const PackedVertex& v : mesh.vertices) {
-        mesh.radius = std::max(mesh.radius, length(v.position - mesh.center));
+    for (std::size_t i = 0; i < mesh.vertices.size(); ++i) {
+        float reach = length(mesh.vertices[i].position - mesh.center);
+        for (std::size_t k = 0; k < shapeCount; ++k) reach += length(mesh.shapes.deltas[k * unique + i].position);
+        mesh.radius = std::max(mesh.radius, reach);
     }
     return mesh;
 }
@@ -1039,7 +1096,7 @@ bool AssetLibrary::loadTextureFile(TextureAsset& t) {
 
 namespace {
 
-constexpr std::uint64_t kMeshVersion = 2;  // Raise it when buildMesh gives another result.
+constexpr std::uint64_t kMeshVersion = 3;  // Raise it when buildMesh gives another result.
 
 struct MeshHeader {
     std::uint32_t magic = 0x48534D4F;  // OMSH
@@ -1048,7 +1105,7 @@ struct MeshHeader {
     std::uint64_t count = 0;
 };
 struct MeshShape {
-    std::uint64_t name = 0, vertices = 0, skin = 0, indices = 0, lods = 0;
+    std::uint64_t name = 0, vertices = 0, skin = 0, indices = 0, lods = 0, deltas = 0;
     Vec3 boundsMin{}, boundsMax{}, center{};
     float radius = 0, uvDensity = 0;
 };
@@ -1081,7 +1138,8 @@ bool AssetLibrary::readMeshes(const std::string& path, std::uint64_t key, std::v
         for (std::uint64_t i = 0; good && i < h.count; ++i) {
             MeshShape s;
             MeshAsset m;
-            good = take(&s, sizeof s) && takeAll(m.name, s.name) && takeAll(m.vertices, s.vertices) && takeAll(m.skin, s.skin) && takeAll(m.indices, s.indices) && takeAll(m.lods, s.lods);
+            good = take(&s, sizeof s) && takeAll(m.name, s.name) && takeAll(m.vertices, s.vertices) && takeAll(m.skin, s.skin) && takeAll(m.indices, s.indices) && takeAll(m.lods, s.lods) && takeAll(m.shapes.deltas, s.deltas);
+            good = good && (s.vertices == 0 ? s.deltas == 0 : s.deltas % s.vertices == 0) && (s.skin == 0 || s.skin == s.vertices);
             // The numbers come from a file, and the GPU does not check them.
             for (const MeshLod& l : m.lods) good = good && l.firstIndex <= m.indices.size() && l.indexCount <= m.indices.size() - l.firstIndex;
             for (const std::uint32_t v : m.indices) good = good && v < m.vertices.size();
@@ -1117,13 +1175,14 @@ void AssetLibrary::writeMeshes(const std::string& path, std::uint64_t key, const
     h.count = meshes.size();
     put(&h, sizeof h);
     for (const MeshAsset& m : meshes) {
-        const MeshShape s{m.name.size(), m.vertices.size(), m.skin.size(), m.indices.size(), m.lods.size(), m.boundsMin, m.boundsMax, m.center, m.radius, m.uvDensity};
+        const MeshShape s{m.name.size(), m.vertices.size(), m.skin.size(), m.indices.size(), m.lods.size(), m.shapes.deltas.size(), m.boundsMin, m.boundsMax, m.center, m.radius, m.uvDensity};
         put(&s, sizeof s);
         put(m.name.data(), m.name.size());
         put(m.vertices.data(), m.vertices.size() * sizeof(PackedVertex));
         put(m.skin.data(), m.skin.size() * sizeof(SkinVertex));
         put(m.indices.data(), m.indices.size() * 4);
         put(m.lods.data(), m.lods.size() * sizeof(MeshLod));
+        put(m.shapes.deltas.data(), m.shapes.deltas.size() * sizeof(ShapeDelta));
     }
     if (ImportCache::write(file, {std::span<const std::byte>(bytes)})) modelBlobs_[path] = file;
 }
@@ -1313,6 +1372,13 @@ bool AssetLibrary::loadModelFile(const std::string& path) {
         const std::string number = m.name;
         if (std::sscanf(number.c_str() + number.rfind("#mesh"), "#mesh%zu.%d", &i, &p) != 2 || i >= meshNames.size()) return;
         m.name = meshNames[i] + "." + std::to_string(p);
+        const cgltf_mesh& from = raw->meshes[i];
+        const std::size_t count = m.vertices.empty() ? 0 : m.shapes.deltas.size() / m.vertices.size();
+        m.shapes.source = static_cast<int>(i);
+        for (std::size_t k = 0; k < count; ++k) {
+            m.shapes.names.push_back(k < from.target_names_count && from.target_names[k] != nullptr ? from.target_names[k] : "Key " + std::to_string(k + 1));
+            m.shapes.rest.push_back(k < from.weights_count ? std::clamp(from.weights[k], 0.0f, 1.0f) : 0.0f);
+        }
         parts.push_back(m.name);
         meshIds_[number] = putMesh(std::move(m));
     };
@@ -1357,8 +1423,22 @@ bool AssetLibrary::loadModelFile(const std::string& path) {
             idx.resize(idx.size() / 3 * 3);
             if (!inRange || idx.empty()) continue;
             if (normal == nullptr) computeNormals(v, idx);
-            work.emplace_back([&built, &rig, &reach, at = work.size(), name = path + "#mesh" + std::to_string(i) + "." + std::to_string(p), v = std::move(v), idx = std::move(idx), &pivots, skinned = skin != nullptr]() mutable {
-                built[at] = buildMesh(name, std::move(v), std::move(idx), skinned ? &pivots : nullptr);
+            // Most of the numbers are often left out, and only said to be zero.
+            std::vector<ShapeDelta> shapes;
+            for (std::size_t t = 0; t < prim.targets_count; ++t) {
+                std::vector<float> moved[2];
+                for (std::size_t a = 0; a < prim.targets[t].attributes_count; ++a) {
+                    const cgltf_attribute& from = prim.targets[t].attributes[a];
+                    const int which = from.type == cgltf_attribute_type_position ? 0 : (from.type == cgltf_attribute_type_normal ? 1 : -1);
+                    if (which < 0 || from.data->count != v.size() || from.data->type != cgltf_type_vec3) continue;
+                    moved[which].resize(v.size() * 3);
+                    if (cgltf_accessor_unpack_floats(from.data, moved[which].data(), moved[which].size()) != moved[which].size()) moved[which].clear();
+                }
+                const auto at = [&](int which, std::size_t k) { return moved[which].empty() ? Vec3{} : Vec3{moved[which][k * 3], moved[which][k * 3 + 1], moved[which][k * 3 + 2]}; };
+                for (std::size_t k = 0; k < v.size(); ++k) shapes.push_back(ShapeDelta::of(at(0, k), at(1, k)));
+            }
+            work.emplace_back([&built, &rig, &reach, at = work.size(), name = path + "#mesh" + std::to_string(i) + "." + std::to_string(p), v = std::move(v), idx = std::move(idx), shapes = std::move(shapes), &pivots, skinned = skin != nullptr]() mutable {
+                built[at] = buildMesh(name, std::move(v), std::move(idx), skinned ? &pivots : nullptr, shapes);
                 if (skinned) fitSkinnedBounds(built[at], *rig, reach);
                 built[at].uvDensity = measureUv(built[at]);
             });
@@ -1414,6 +1494,13 @@ bool AssetLibrary::loadModelFile(const std::string& path) {
             }
         }
         Json& components = entities[static_cast<std::size_t>(id)]["components"];
+        if (node.mesh != nullptr && node.mesh->primitives_count > 0 && node.mesh->primitives[0].targets_count > 0) {
+            const std::size_t mi = static_cast<std::size_t>(node.mesh - raw->meshes);
+            for (const int p : primitives[mi]) {
+                const MeshShapes& keys = meshes_[static_cast<std::size_t>(meshIds_[meshNames[mi] + "." + std::to_string(p)])].shapes;
+                for (std::size_t k = 0; k < keys.names.size(); ++k) components["ShapeKeys"][keys.names[k]] = keys.rest[k];
+            }
+        }
         if (node.light != nullptr) {
             // The file counts in lumens, we do in watts. This is also how Blender converts.
             const cgltf_light& l = *node.light;

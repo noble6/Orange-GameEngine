@@ -37,6 +37,7 @@ struct Rig {
         std::string name;
         int parent = -1;
         BonePose rest;
+        bool shape = false;  // Not a place: its position is how much there is of three shape keys.
         bool moves = false;  // Is a joint or animated, itself or through a parent.
     };
     // What the vertex shader indexes: one entry per joint of every skin in the file.
@@ -44,6 +45,13 @@ struct Rig {
         int node = 0;
         Mat4 inverseBind{};
     };
+    // Shape keys that clips animate. They are mixed like bones are.
+    struct Shapes {
+        int mesh = 0;   // In the file.
+        int first = 0;  // Node. Each holds three.
+        int count = 0;
+    };
+    std::vector<Shapes> shapes;
     std::string name;
     std::uint64_t version = 1;  // Goes up when the file was read again.
     std::vector<Node> nodes;
@@ -72,7 +80,12 @@ public:
     void prepareGraphs(Scene& scene, AssetLibrary& assets);
     void buildPalettes(Scene& scene, AssetLibrary& assets, const Vec3& eye, float lag);
     // 1 based offset of the joint matrices for a mesh under an Animator, or 0 for a rigid mesh.
-    std::uint32_t paletteFor(Scene& scene, Entity mesh) const;
+    // shaped says that it is the block of a mesh with shape keys instead, which names its joint matrices.
+    std::uint32_t paletteFor(Scene& scene, Entity mesh, bool& shaped) const;
+    std::uint32_t paletteFor(Scene& scene, Entity mesh) const {
+        bool shaped = false;
+        return paletteFor(scene, mesh, shaped);
+    }
     const std::vector<PaletteMatrix>& palettes() const { return palettes_; }
     bool boneTransform(Scene& scene, AssetLibrary& assets, Entity animator, const std::string& bone, Mat4& world);
 
@@ -119,7 +132,20 @@ private:
         std::uint32_t offset = 0;
         std::uint32_t count = 0;
         std::uint64_t stamp = 0;
+        std::vector<Vec3> shapes;  // Of every shape node of the rig.
     };
+    // Written as rows: how many pairs, the joint matrices or 0, then pairs of key and share.
+    static constexpr std::uint32_t kShapeBlock = 2;
+    static constexpr std::size_t kShapePairs = (kShapeBlock * 12 - 2) / 2;
+    struct Shaped {
+        Entity mesh = kNoEntity;
+        Entity animator = kNoEntity;
+        Entity keys = kNoEntity;
+    };
+    std::vector<Shaped> shaped_;
+    std::unordered_map<Entity, std::uint32_t> shapedOffsets_;
+    std::uint32_t joints_ = 0;
+    void buildShapes(Scene& scene, AssetLibrary& assets);
     std::vector<PaletteMatrix> palettes_;
     std::unordered_map<Entity, Slot> slots_;
     std::uint64_t frame_ = 0;

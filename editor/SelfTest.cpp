@@ -930,6 +930,41 @@ int Editor::selfTest() {
         check(back > all * 0.7 && single < back * 0.7, "two-sided surfaces can be seen from behind");
     }
 
+    // A shape key that lifts a sheet looks exactly like the sheet lifted, and half of it does not.
+    {
+        const float data[] = {-3, 0, 0, 3, 0, 0, 3, 2, 0, -3, 2, 0, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 2.5f, 0, 0, 2.5f, 0, 0, 2.5f, 0, 0, 2.5f, 0};
+        const std::uint32_t corners[] = {0, 1, 2, 2, 3, 0};
+        {
+            std::ofstream out(root / "models" / "key.bin", std::ios::binary);
+            out.write(reinterpret_cast<const char*>(data), sizeof data);
+            out.write(reinterpret_cast<const char*>(corners), sizeof corners);
+        }
+        std::ofstream(root / "models" / "key.gltf") << R"({"asset": {"version": "2.0"}, "scene": 0, "scenes": [{"nodes": [0]}], "nodes": [{"name": "Sheet", "mesh": 0}],
+            "buffers": [{"uri": "key.bin", "byteLength": 168}], "bufferViews": [{"buffer": 0, "byteLength": 168}],
+            "accessors": [{"bufferView": 0, "componentType": 5126, "count": 4, "type": "VEC3", "min": [-3, 0, 0], "max": [3, 2, 0]},
+                          {"bufferView": 0, "byteOffset": 48, "componentType": 5126, "count": 4, "type": "VEC3"},
+                          {"bufferView": 0, "byteOffset": 96, "componentType": 5126, "count": 4, "type": "VEC3", "min": [0, 2.5, 0], "max": [0, 2.5, 0]},
+                          {"bufferView": 0, "byteOffset": 144, "componentType": 5125, "count": 6, "type": "SCALAR"}],
+            "meshes": [{"name": "Sheet", "primitives": [{"attributes": {"POSITION": 0, "NORMAL": 1}, "indices": 3, "targets": [{"POSITION": 2}]}], "extras": {"targetNames": ["Lift"]}}]})";
+        const auto look = [&](float key, float up) {
+            const Entity e = world_.instantiate("models/key.gltf");
+            s.transform(e).position = Vec3{0, up, 3};
+            s.markDirty(e);
+            const Entity sheet = s.transform(e).children.at(0);
+            check(s.get<ShapeKeys>(sheet) != nullptr && s.get<ShapeKeys>(sheet)->values.size() == 1, "a model brings its shape keys");
+            s.get<ShapeKeys>(sheet)->values.at(0).second = key;
+            frames(40);
+            const Picture p = shoot();
+            s.destroy(e);
+            return p;
+        };
+        const Picture lifted = look(0, 2.5f);
+        const double whole = lifted.difference(look(1, 0));
+        const double partly = lifted.difference(look(0.5f, 0));
+        std::printf("shape keys: %.3f%% differs from the same thing moved, %.1f%% at half\n", whole * 100, partly * 100);
+        check(whole < 0.002 && partly > 0.02, "shape keys move the surface and its shadow");
+    }
+
     // Fog without shadows looks the same from the air volume as from the formula. With shadows it does not.
     {
         const Environment was = s.environment;

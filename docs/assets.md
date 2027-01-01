@@ -21,6 +21,7 @@ Or export glTF by hand, where `.glb` keeps everything in one file. Draco and mes
 * Objects with their hierarchy, names, and materials: base color, roughness, metal, normal map, occlusion, and glow as a color or a picture.
 * Cut-outs such as leaves and fences, and two-sided surfaces. Holes are holes for shadows and bounced light too. Objects that use neither cost the same as before.
 * Skeletons and their clips. Distant detail levels keep the vertices that bends need.
+* Shape keys, also called blend shapes or morph targets. The object gets a **ShapeKeys** component with a slider for each, and clips that animate them play. Up to eleven can be in use on one object at a time.
 * Lights, with the strength they have in Blender, and cameras. Switch on **primary** for the camera that the game should use.
 
 A placed model stays linked to its file. Save or export again, and the open scene follows within half a second: new objects appear, removed ones go, and everything that you changed in the scene stays, such as another material or an added script. Objects are recognized by their names, so renaming one in Blender makes it a new one. **Unlink** in the Inspector makes them normal objects. While a game runs in the editor, the new version waits until you stop.

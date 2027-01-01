@@ -297,6 +297,8 @@ private:
     GpuBuffer indices_;
     GpuBuffer skins_;
     std::size_t skinCount_ = 0;
+    GpuBuffer shapes_;
+    std::size_t shapeCount_ = 0;
     std::size_t vertexCount_ = 0;
     std::size_t indexCount_ = 0;
     struct MeshSlot {
@@ -307,6 +309,8 @@ private:
         std::size_t vertexRoom = 0;  // How much fits at this place.
         std::size_t indexRoom = 0;
         std::size_t skinRoom = 0;
+        std::int32_t shapeDelta = 0;  // Added to a vertex index to find what the first shape key does to it.
+        std::size_t shapeRoom = 0;
     };
     std::size_t meshWaste_ = 0;  // Bytes that belong to no mesh any more.
     std::vector<MeshSlot> meshSlots_;

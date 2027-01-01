@@ -10,6 +10,21 @@ struct SkinVertex { uint joints01, joints23, weights; };
 struct Palette { vec4 row0, row1, row2; };
 layout(set = 0, binding = 12, std430) readonly buffer Skins { SkinVertex skins[]; };
 layout(set = 0, binding = 13, std430) readonly buffer Palettes { Palette palettes[]; };
+struct ShapeDelta { float x, y, z; uint normal; };
+layout(set = 0, binding = 28, std430) readonly buffer Shapes { ShapeDelta shapes[]; };
+
+// Shape keys: pairs of number and share, after how many there are and where the joint matrices begin.
+#define SHAPE(table, start, place, turn) {                                                                                                            \
+    int count = int(table[start].row0.x);                                                                                                             \
+    for (int i = 0; i < count; ++i) {                                                                                                                 \
+        int at = 2 + i * 2;                                                                                                                           \
+        Palette p = table[start + at / 12];                                                                                                           \
+        vec4 row = at % 12 < 4 ? p.row0 : (at % 12 < 8 ? p.row1 : p.row2);                                                                            \
+        ShapeDelta d = shapes[gl_VertexIndex + meshes[inst.mesh].shapeDelta + int(row[at % 4]) * int(meshes[inst.mesh].vertexCount)];                 \
+        place += vec3(d.x, d.y, d.z) * row[at % 4 + 1];                                                                                               \
+        turn += vec3(ivec3(d.normal << 22, d.normal << 12, d.normal << 2) >> 22) / 255.5 * row[at % 4 + 1];                                           \
+    }                                                                                                                                                 \
+}
 #endif
 
 #ifdef VELOCITY
@@ -41,7 +56,21 @@ void main() {
 #endif
 #ifdef SKINNED
     vec4 s0 = vec4(1, 0, 0, 0), s1 = vec4(0, 1, 0, 0), s2 = vec4(0, 0, 1, 0);
+    vec3 turned = vec3(0);
+    if ((inst.flags & FLAG_SHAPED) != 0) {
+        uint first = inst.palette - 1;
+        SHAPE(palettes, first, position, turned)
+        inst.palette = uint(palettes[first].row0.y);
+#ifdef VELOCITY
+        vec3 unused = vec3(0);
+        SHAPE(pastPalettes, first, before, unused)
+#endif
+    }
+#ifdef VELOCITY
+    vec3 beforeBent = before;
+#endif
     if (inst.palette != 0) {
+        vec3 inShape = position;
         SkinVertex v = skins[gl_VertexIndex + meshes[inst.mesh].skinDelta];
         uvec4 joint = uvec4(v.joints01 & 0xFFFFu, v.joints01 >> 16, v.joints23 & 0xFFFFu, v.joints23 >> 16) + (inst.palette - 1);
         vec4 weight = unpackUnorm4x8(v.weights);
@@ -62,9 +91,9 @@ void main() {
 #endif
         }
 #ifdef VELOCITY
-        before = vec3(dot(b0, vec4(inPosition, 1)), dot(b1, vec4(inPosition, 1)), dot(b2, vec4(inPosition, 1)));
+        before = vec3(dot(b0, vec4(beforeBent, 1)), dot(b1, vec4(beforeBent, 1)), dot(b2, vec4(beforeBent, 1)));
 #endif
-        position = vec3(dot(s0, vec4(inPosition, 1)), dot(s1, vec4(inPosition, 1)), dot(s2, vec4(inPosition, 1)));
+        position = vec3(dot(s0, vec4(inShape, 1)), dot(s1, vec4(inShape, 1)), dot(s2, vec4(inShape, 1)));
     }
 #endif
     vec3 world = transformPoint(inst, position);
@@ -98,6 +127,7 @@ void main() {
     vec3 n = vec3(inNormal, 1 - abs(inNormal.x) - abs(inNormal.y));
     if (n.z < 0) n.xy = (1 - abs(n.yx)) * mix(vec2(-1), vec2(1), greaterThanEqual(n.xy, vec2(0)));
 #ifdef SKINNED
+    n += turned * length(n);
     if (inst.palette != 0) n = vec3(dot(s0.xyz, n), dot(s1.xyz, n), dot(s2.xyz, n));
 #endif
     // Cofactor matrix: correct for non uniform and mirrored scale without an inverse.
