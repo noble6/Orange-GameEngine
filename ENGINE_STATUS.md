@@ -19,7 +19,7 @@ Linux and Vulkan 1.3. Developed on Arch based systems with RADV, tested in CI on
 | Audio | Echo and muffling from the colliders, streamed Ogg Vorbis, WAV files, synthesized effects, groups, ducking, limiter |
 | Node materials | 42 kinds of nodes for patterns, pictures, time and math, pictures of every step, a shader for each graph made in the background, holes, see-through and glowing surfaces, undo, ordinary materials turned into nodes |
 | Modeling | Shapes as files: points, edges, faces, extrude, inset, bevel, loop cut, cut along a line, bridge, fill, dissolve, subdivide, smooth, mirror, drawn footprints, booleans, materials and picture placement per face, any plain mesh as a start, sculpting brushes, unwrapping, undo, collision, detail levels |
-| Assets | Blender files (through an installed Blender), glTF with Draco and meshoptimizer compression, OBJ, PNG, JPEG, TGA, import in the background with a cache, BC4, BC5 and BC7 compression, texture streaming with a memory budget |
+| Assets | Blender files (through an installed Blender), glTF with Draco and meshoptimizer compression, OBJ, PNG, JPEG, TGA, any selection or scene written as glTF for other programs, import in the background with a cache, BC4, BC5 and BC7 compression, texture streaming with a memory budget |
 | Checks | Unit tests, render tests with validation layers, editor self test, scene checks, GPU budgets |
 
 ## Not there yet

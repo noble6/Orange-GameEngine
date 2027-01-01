@@ -935,6 +935,13 @@ bool readPicture(const fs::path& path, int inside, std::vector<std::uint8_t>& ou
 
 }  // namespace
 
+bool AssetLibrary::picture(const std::string& name, std::vector<std::uint8_t>& bytes) const {
+    if (isBuiltin(name)) return false;
+    const std::size_t mark = name.find("#image");
+    if (mark != std::string::npos) return readPicture(resolve(name.substr(0, mark)), std::atoi(name.c_str() + mark + 6), bytes);
+    return readFile(resolve(name), bytes);
+}
+
 // Where jobs leave what they loaded. It outlives the library if a job is still busy.
 struct AssetLibrary::Inbox {
     struct Item {

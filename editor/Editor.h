@@ -146,6 +146,7 @@ private:
     void defaultLayout(ImGuiID dockspace);
     void handleShortcuts();
     void drawDialogs();
+    bool saveModel(const std::string& file, std::string& trouble);
     void drawPalette();
     void guarded(std::function<void()> next);  // Runs next once unsaved changes are dealt with.
     void loadSettings();
@@ -478,7 +479,7 @@ private:
 
     std::function<void()> afterGuard_;
     bool closeConfirmed_ = false;
-    enum class Dialog { None, OpenScene, SaveAs, OpenProject, Unsaved, Recover, Export, Rename, Trash, About } dialog_ = Dialog::None;
+    enum class Dialog { None, OpenScene, SaveAs, OpenProject, Unsaved, Recover, Export, SaveModel, Rename, Trash, About } dialog_ = Dialog::None;
     bool dialogOpening_ = false;
     std::string dialogText_;
     std::string dialogMessage_;

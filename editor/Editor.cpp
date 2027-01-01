@@ -12,6 +12,7 @@
 #include <fstream>
 #include <unordered_set>
 
+#include "engine/assets/GltfWriter.h"
 #include "engine/core/CpuProfiler.h"
 #include "engine/core/Log.h"
 #include "engine/runtime/IconsFontAwesome6.h"
@@ -850,6 +851,10 @@ void Editor::buildActions() {
     }, [this] { return !scenePath_.empty() && scenePath_ != project_.startScene; });
     add("File", "New project...", ICON_FA_FOLDER_PLUS, 0, [this] { guarded([this] { openHub(); }); }, {}, true);
     add("File", "Open project...", "", 0, [this, open] { guarded([this, open] { open(Dialog::OpenProject, project_.root.string()); }); });
+    add("File", "Save as model...", ICON_FA_CUBE, 0, [this, open] {
+        const std::string name = selection_.empty() ? fs::path(scenePath_).stem().string() : world_.scene.info(primary()).name;
+        open(Dialog::SaveModel, "models/" + (name.empty() ? std::string("scene") : name) + ".glb");
+    });
     add("File", "Export game...", ICON_FA_BOX_OPEN, ctrl | shift | ImGuiKey_B, [open] { open(Dialog::Export); }, idle, true);
     add("File", "Quit", ICON_FA_RIGHT_FROM_BRACKET, ctrl | ImGuiKey_Q, [this] { app_.closeRequested = true; }, {}, true);
 
@@ -1379,9 +1384,19 @@ void Editor::drawChrome() {
     }
 }
 
+// What is selected, or everything.
+bool Editor::saveModel(const std::string& file, std::string& trouble) {
+    GltfReport report;
+    trouble = writeGltf(world_.scene, world_.assets, selection_.empty() ? world_.scene.roots() : selection_, world_.assets.resolve(file), &report);
+    if (!trouble.empty()) return false;
+    ORANGE_INFO("Saved %s: %d objects, %d meshes, %zu triangles, %d materials, %d pictures, %.1f MB", file.c_str(), report.objects, report.meshes, report.triangles, report.materials, report.pictures, static_cast<double>(report.bytes) / 1048576);
+    for (const std::string& note : report.notes) ORANGE_WARN("%s: %s", file.c_str(), note.c_str());
+    return true;
+}
+
 void Editor::drawDialogs() {
     if (dialog_ == Dialog::None) return;
-    static const char* const titles[] = {"", "Open scene", "Save scene as", "Open project", "Unsaved changes", "Unsaved work was found", "Export game", "Rename", "Move to trash", "Orange Engine"};
+    static const char* const titles[] = {"", "Open scene", "Save scene as", "Open project", "Unsaved changes", "Unsaved work was found", "Export game", "Save as model", "Rename", "Move to trash", "Orange Engine"};
     const char* title = titles[static_cast<int>(dialog_)];
     if (dialogOpening_) {
         ImGui::OpenPopup(title);
@@ -1519,6 +1534,18 @@ void Editor::drawDialogs() {
             ImGui::TextDisabled("Start scene: %s", project_.startScene.c_str());
             if (accept("Export")) exportGame(dialogMessage_);
             if (!dialogMessage_.empty()) ImGui::TextWrapped("%s", dialogMessage_.c_str());
+            break;
+        }
+        case Dialog::SaveModel: {
+            ImGui::TextUnformatted(selection_.empty() ? "Everything in the scene, for Blender and other programs." : "What is selected and everything below it, for Blender and other programs.");
+            const bool enter = field("File, inside the project or with its full path", dialogText_);
+            if (accept("Save") || enter) {
+                if (fs::path(dialogText_).extension() != ".glb") dialogText_ += ".glb";
+                if (dialogMessage_ != dialogText_ && fs::exists(world_.assets.resolve(dialogText_))) dialogMessage_ = dialogText_;  // Second press confirms.
+                else if (saveModel(dialogText_, dialogMessage_)) close();
+            }
+            if (dialogMessage_ == dialogText_ && !dialogMessage_.empty()) ImGui::TextColored(ImColor(kAccent), "That file exists. Press Save again to replace it.");
+            else if (!dialogMessage_.empty()) ImGui::TextColored(ImColor(kAccent), "%s", dialogMessage_.c_str());
             break;
         }
         case Dialog::Rename: {

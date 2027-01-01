@@ -226,6 +226,8 @@ public:
 
     // Turns an .obj, .gltf or .glb file into prefab JSON that references its meshes and materials.
     Json importModel(const std::string& path);
+    // The file of a picture as it is, or of one inside a model. False for those that are computed.
+    bool picture(const std::string& name, std::vector<std::uint8_t>& bytes) const;
 
     // Models that can be loaded, by their ending.
     static bool isModel(const std::string& name);

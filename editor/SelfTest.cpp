@@ -1914,6 +1914,13 @@ int Editor::selfTest() {
         run(3);
         show("model_drawn");
         const std::string house = s.valid(block) && s.get<MeshRenderer>(block) != nullptr ? s.get<MeshRenderer>(block)->mesh : "";
+        {
+            const std::vector<Entity> picked = selection_;
+            std::string why;
+            check(saveModel("models/house.glb", why) && why.empty() && world_.assets.importModel("models/house.glb").is_object(), "save a shape as a model");
+            selection_ = picked;
+            fs::remove(root / "models" / "house.glb");
+        }
         check(AssetLibrary::isShape(house) && std::fabs(world_.assets.shape(house)->mesh.volume() - 36) < 0.01f && world_.assets.shape(house)->mesh.faces.size() == 8, "draw a footprint");
         const Entity weight = s.create("Weight");
         s.transform(weight).position = {-1, 5, 0};

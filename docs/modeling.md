@@ -68,6 +68,12 @@ Pictures lie on a shape by size: one repeat per meter of the object's own space,
 
 If an object was scaled, **Apply scale** makes the scale part of the shape and the pictures keep their size.
 
+## Out to Blender and other programs
+
+**File, Save as model** writes what is selected, or the whole scene if nothing is, as a `.glb` file: the tree of objects, meshes in full detail, materials and their pictures. Blender opens it with File, Import, glTF. What is used several times is stored once.
+
+Some things have no place in such a file, and the console names them: the nodes of a material (its plain values are written), pictures that lie in world space (they lie by the corners of the mesh instead), painted ground, bones and animations. Lights, cameras and scripts are not written.
+
 ## Good to know
 
 * Copies of an object show the same shape and change together. **Make its own** ends that.

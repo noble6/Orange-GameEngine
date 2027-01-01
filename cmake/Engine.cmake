@@ -77,6 +77,7 @@ add_library(orange_engine STATIC
     engine/assets/AssetLibrary.cpp
     engine/assets/Foliage.cpp
     engine/assets/GltfCompression.cpp
+    engine/assets/GltfWriter.cpp
     engine/assets/ImportCache.cpp
     engine/assets/MaterialGraph.cpp
     engine/assets/TextureCodec.cpp

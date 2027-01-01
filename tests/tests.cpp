@@ -23,6 +23,7 @@
 #include <thread>
 
 #include "engine/geometry/Sculpt.h"
+#include "engine/assets/GltfWriter.h"
 #include "engine/assets/ImportCache.h"
 #include "engine/core/Jobs.h"
 #include "engine/core/Log.h"
@@ -620,6 +621,95 @@ void editGlb(const fs::path& file, const std::function<void(Json&)>& edit) {
 }
 
 // tests/data/import.glb comes from Blender, made by tools/make_import_test.py.
+// What is written as a model comes back as the same one.
+void testModelExport() {
+    const TempFolder folder("export");
+    fs::create_directories(folder.path / "materials");
+    std::vector<std::uint8_t> pixels(8 * 8 * 4, 255);
+    for (std::size_t i = 0; i < pixels.size(); i += 4) pixels[i] = static_cast<std::uint8_t>(i);
+    stbi_write_png((folder.path / "spots.png").string().c_str(), 8, 8, 4, pixels.data(), 32);
+    stbi_write_tga((folder.path / "rough.tga").string().c_str(), 8, 8, 4, pixels.data());
+    folder.write("materials/spots.mat", R"({"baseColor": [0.5, 0.25, 1, 1], "roughness": 0.3, "albedoMap": "spots.png", "ormMap": "rough.tga", "uvScale": 2, "alphaCut": 0.5, "twoSided": true})");
+    folder.write("materials/lamp.mat", R"({"emissive": [2, 1, 0], "emissiveStrength": 5})");
+    ShapeAsset shape;
+    PolyRecipe recipe;
+    recipe.kind = PolyRecipe::Stairs;
+    shape.mesh = make(recipe);
+    shape.mesh.faces[0].slot = 1;
+    shape.materials = {"materials/lamp.mat"};
+    CHECK(shape.write(folder.path / "steps.shape"));
+    World w;
+    w.assets.setRoot(folder.path);
+    Scene& s = w.scene;
+    const Entity top = s.create("Top");
+    s.transform(top).position = Vec3{1, 2, 3};
+    s.transform(top).rotation = fromEuler(Vec3{0, 30, 0});
+    s.transform(top).scale = Vec3{2, 2, 2};
+    const Entity steps = s.create("Steps");
+    s.setParent(steps, top);
+    s.transform(steps).position = Vec3{1, 0, 0};
+    s.add<MeshRenderer>(steps) = MeshRenderer{"steps.shape", "materials/spots.mat"};
+    for (int i = 0; i < 3; ++i) {
+        const Entity ball = s.create("Ball " + std::to_string(i));
+        s.setParent(ball, steps);
+        s.transform(ball).position = Vec3{0, static_cast<float>(i), 4};
+        s.add<MeshRenderer>(ball) = MeshRenderer{"builtin:sphere", "materials/lamp.mat"};
+    }
+    const Entity hidden = s.create("Hidden");
+    s.add<MeshRenderer>(hidden).visible = false;
+    w.frame(0.01f);
+    const auto measure = [](World& of) {
+        of.scene.updateTransforms();
+        Vec3 lo{1e9f, 1e9f, 1e9f}, hi{-1e9f, -1e9f, -1e9f}, middle{};
+        std::size_t triangles = 0;
+        float normals = 0;
+        for (const Entity e : of.scene.pool<MeshRenderer>().entities()) {
+            if (!of.scene.get<MeshRenderer>(e)->visible) continue;
+            const MeshAsset& m = of.assets.meshes()[static_cast<std::size_t>(of.assets.mesh(of.scene.get<MeshRenderer>(e)->mesh))];
+            triangles += m.lods[0].indexCount / 3;
+            for (std::size_t i = 0; i < m.lods[0].indexCount; ++i) {
+                const PackedVertex& v = m.vertices[m.indices[m.lods[0].firstIndex + i]];
+                const Vec3 p = transformPoint(of.scene.transform(e).world, v.position);
+                lo = minVec(lo, p);
+                hi = maxVec(hi, p);
+                middle = middle + p * 0.001f;
+                // How far the normals agree with the face, which is turned the right way then.
+                const Vec2 n{static_cast<float>(v.normal[0]) / 32767.0f, static_cast<float>(v.normal[1]) / 32767.0f};
+                const float z = 1 - std::fabs(n.x) - std::fabs(n.y);
+                const float fold = std::max(-z, 0.0f);
+                const auto corner = [&](std::size_t k) { return m.vertices[m.indices[m.lods[0].firstIndex + i / 3 * 3 + k]].position; };
+                normals += dot(normalizedOrZero(Vec3{n.x + (n.x >= 0 ? -fold : fold), n.y + (n.y >= 0 ? -fold : fold), z}), normalizedOrZero(cross(corner(1) - corner(0), corner(2) - corner(0))));
+            }
+        }
+        return std::make_tuple(lo, hi, middle, triangles, normals);
+    };
+    GltfReport report;
+    CHECK(writeGltf(s, w.assets, {hidden}, folder.path / "none.glb") != "" && !fs::exists(folder.path / "none.glb"));
+    const std::string trouble = writeGltf(s, w.assets, {top, steps, hidden}, folder.path / "out.glb", &report);
+    CHECK(trouble.empty() && report.objects == 5 && report.meshes == 3 && report.materials == 2 && report.pictures == 2 && report.notes.empty());
+    World back;
+    back.assets.setRoot(folder.path);
+    const Entity copy = back.instantiate("out.glb");
+    CHECK(back.scene.valid(copy) && back.scene.find("Ball 2") != kNoEntity && back.scene.find("Hidden") == kNoEntity);
+    const auto [lo, hi, middle, triangles, normals] = measure(w);
+    const auto [lo2, hi2, middle2, triangles2, normals2] = measure(back);
+    CHECK(triangles == triangles2 && triangles == report.triangles && length(lo - lo2) < 1e-4f && length(hi - hi2) < 1e-4f && length(middle - middle2) < 1e-3f && near(normals, normals2, 1) && normals > 0.95f * 3 * static_cast<float>(triangles));
+    int spots = 0;
+    int lamps = 0;
+    for (const MaterialAsset& m : back.assets.materials()) {
+        if (m.name.ends_with("mat:spots")) {
+            ++spots;
+            CHECK(near(m.baseColor.y, 0.25f) && near(m.roughness, 0.3f) && near(m.uvScale, 2) && near(m.alphaCut, 0.5f) && m.twoSided);
+            CHECK(back.assets.texture(m.albedoMap, true) != 0 && back.assets.texture(m.ormMap, false) != 0);
+        }
+        if (m.name.ends_with("mat:lamp")) {
+            ++lamps;
+            CHECK(near(m.emissive.x * m.emissiveStrength, 10, 0.001f) && near(m.emissive.y * m.emissiveStrength, 5, 0.001f));
+        }
+    }
+    CHECK(spots == 1 && lamps == 1);
+}
+
 void testBlenderImport() {
     const TempFolder folder("blender");
     const fs::path file = folder.path / "a.glb";
@@ -4590,7 +4680,7 @@ void testNavigation() {
 }
 
 const std::pair<const char*, void (*)()> kTests[] = {{"scene", testScene}, {"prefabs", testPrefabs}, {"serialization", testSerialization}, {"physics", testPhysics}, {"characters", testCharacters}, {"mesh_colliders", testMeshColliders}, {"animation", testAnimation}, {"animation_graph", testAnimationGraph}, {"terrain", testTerrain}, {"scatter", testScatter}, {"decals", testDecals}, {"water", testWater}, {"sequence", testSequence}, {"ragdoll", testRagdoll}, {"limbs", testLimbs}, {"crowd", testCrowd}, {"body_tree", testBodyTree}, {"body_changes", testBodyChanges}, {"zones", testZones}, {"stages", testStages}, {"particles", testParticles},
-    {"material_graph", testMaterialGraph}, {"sculpting", testSculpting}, {"flow", testFlow}, {"unwrapping", testUnwrapping}, {"text_field", testTextField}, {"bending_lods", testBendingLods}, {"shapes", testShapes}, {"paths", testPaths}, {"navigation_start", testNavigationStart}, {"together", testTogether}, {"prediction", testPrediction}, {"lobby", testLobby}, {"strangers", testStrangers}, {"heap", testHeap}, {"tape", testTape}, {"world_state", testWorldState}, {"lua_order", testLuaOrder}, {"island_game", testIslandGame}, {"navigation", testNavigation}, {"joints", testJoints}, {"audio", testAudio}, {"acoustics", testAcoustics}, {"scripts", testScripts}, {"script_budget", testScriptBudget}, {"script_kit", testScriptKit}, {"assets", testAssets}, {"textures", testTextures}, {"import", testImport}, {"blender_import", testBlenderImport}, {"shape_keys", testShapeKeys}, {"compressed_models", testCompressedModels}, {"import_hash", testHash}, {"jobs", testJobs},
+    {"material_graph", testMaterialGraph}, {"sculpting", testSculpting}, {"flow", testFlow}, {"unwrapping", testUnwrapping}, {"text_field", testTextField}, {"bending_lods", testBendingLods}, {"shapes", testShapes}, {"paths", testPaths}, {"navigation_start", testNavigationStart}, {"together", testTogether}, {"prediction", testPrediction}, {"lobby", testLobby}, {"strangers", testStrangers}, {"heap", testHeap}, {"tape", testTape}, {"world_state", testWorldState}, {"lua_order", testLuaOrder}, {"island_game", testIslandGame}, {"navigation", testNavigation}, {"joints", testJoints}, {"audio", testAudio}, {"acoustics", testAcoustics}, {"scripts", testScripts}, {"script_budget", testScriptBudget}, {"script_kit", testScriptKit}, {"assets", testAssets}, {"textures", testTextures}, {"import", testImport}, {"blender_import", testBlenderImport}, {"model_export", testModelExport}, {"shape_keys", testShapeKeys}, {"compressed_models", testCompressedModels}, {"import_hash", testHash}, {"jobs", testJobs},
                                                      {"render_graph", testRenderGraph}, {"audit", testAudit}, {"determinism", testDeterminism}, {"frame_rate", testFrameRate}};
 
 }  // namespace
