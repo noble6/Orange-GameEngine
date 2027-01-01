@@ -38,6 +38,9 @@ layout(location = 1) out vec4 outBefore;
 #elif defined(CUT)
 layout(location = 0) out vec2 outUv;
 layout(location = 1) flat out uint outInstance;
+#ifdef NODES
+layout(location = 2) out vec3 outWorld;
+#endif
 #else
 layout(location = 0) out vec3 outWorld;
 layout(location = 1) out vec3 outNormal;
@@ -145,5 +148,8 @@ void main() {
 #ifdef CUT
     outUv = inUv;
     outInstance = id;
+#ifdef NODES
+    outWorld = world;
+#endif
 #endif
 }

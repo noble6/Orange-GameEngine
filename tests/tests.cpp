@@ -2668,6 +2668,132 @@ void testParticles() {
     }
 }
 
+// Materials made of nodes: what a program works out, what it leaves out, and what it refuses.
+void testMaterialGraph() {
+    for (const NodeKind& k : nodeKinds()) CHECK(nodeKind(k.name) == &k);
+    MaterialGraph graph;
+    const int end = graph.add("surface", {400, 0});
+    const auto color = [&](const MaterialProgram& p, GraphPoint at = {}) { return p.run(at, {}).color; };
+
+    // Nothing but numbers: no steps at all.
+    const int mix = graph.add("mix", {});
+    graph.find(mix)->values[0] = {1, 0, 0, 0};
+    graph.find(mix)->values[1] = {0, 0, 1, 0};
+    graph.find(mix)->values[2] = {0.25f, 0, 0, 0};
+    CHECK(graph.connect(mix, 0, end, 0));
+    MaterialProgram p = compileGraph(graph);
+    CHECK(p.trouble.empty() && p.steps == 0 && near(p.rest.color.x, 0.75f, 1e-5f) && near(p.rest.color.z, 0.25f, 1e-5f));
+
+    // The same pattern twice is worked out once.
+    const int noise = graph.add("noise", {});
+    CHECK(graph.connect(noise, 0, mix, 2) && graph.connect(noise, 0, end, 2));
+    p = compileGraph(graph);
+    const int once = p.steps;
+    const int again = graph.add("noise", {});
+    CHECK(graph.connect(again, 0, end, 2) && compileGraph(graph).steps == once);
+    float low = 1, high = 0;
+    for (int i = 0; i < 2000; ++i) {
+        GraphPoint at;
+        at.place = {static_cast<float>(i) * 0.37f, static_cast<float>(i % 7), static_cast<float>(i % 13) * -0.7f};
+        const GraphSurface s = p.run(at, {});
+        CHECK(near(s.color.z, s.roughness, 1e-5f) && near(s.color.x, 1 - s.roughness, 1e-5f));
+        low = std::min(low, s.roughness);
+        high = std::max(high, s.roughness);
+    }
+    CHECK(low >= 0 && low < 0.25f && high <= 1 && high > 0.75f);
+
+    // No circles, and one link into each input.
+    const int a = graph.add("add", {}), b = graph.add("add", {});
+    CHECK(graph.connect(a, 0, b, 0) && !graph.connect(b, 0, a, 0) && !graph.connect(a, 0, a, 1) && !graph.connect(a, 3, b, 0) && !graph.connect(a, 0, b, 9));
+    CHECK(graph.connect(noise, 0, b, 0) && graph.into(b, 0)->from == noise);
+
+    // Saved and read again it is the same.
+    const Json saved = graph.save();
+    MaterialGraph copy;
+    std::string trouble;
+    CHECK(copy.load(saved, &trouble) && copy.save() == saved && compileGraph(copy).words == compileGraph(graph).words);
+    graph.remove(noise);
+    CHECK(graph.find(noise) == nullptr && graph.into(b, 0) == nullptr);
+
+    // Bricks: a gap is as wide across as along.
+    MaterialGraph wall;
+    const int out = wall.add("surface", {});
+    const int bricks = wall.add("bricks", {});
+    wall.find(bricks)->values[1] = {2, 4, 0, 0};
+    wall.connect(bricks, 0, out, 0);
+    p = compileGraph(wall);
+    const auto brick = [&](float u, float v) {
+        GraphPoint at;
+        at.uv = {u, v};
+        return color(p, at).x;
+    };
+    CHECK(brick(0.25f, 0.125f) == 1 && brick(0.001f, 0.125f) == 0 && brick(0.25f, 0.001f) == 0 && brick(0.001f, 0.375f) == 1 && brick(0.251f, 0.375f) == 0);
+    CHECK(brick(0.02f, 0.125f) == 1 && brick(0.25f, 0.02f) == 1 && brick(0.008f, 0.125f) == 0 && brick(0.25f, 0.008f) == 0);
+
+    // Alpha has a program of its own, with only what it needs. Up to four pictures.
+    MaterialGraph holes;
+    const int surface = holes.add("surface", {});
+    const int cells = holes.add("cells", {});
+    holes.connect(cells, 0, surface, 4);
+    int last = holes.add("picture", {});
+    holes.find(last)->picture = "p0.png";
+    for (int i = 1; i < 4; ++i) {
+        const int next = holes.add("picture", {});
+        holes.find(next)->picture = "p" + std::to_string(i) + ".png";
+        const int times = holes.add("multiply", {});
+        holes.connect(last, 0, times, 0);
+        holes.connect(next, 0, times, 1);
+        last = times;
+    }
+    holes.connect(last, 0, surface, 0);
+    p = compileGraph(holes);
+    CHECK(p.trouble.empty() && p.pictures.size() == 4 && p.colorPicture == 0 && !p.alpha.empty() && p.alpha.size() < p.words.size());
+    GraphPoint at;
+    at.place = {0.3f, 0.2f, 0.9f};
+    CHECK(p.run(p.alpha, at, {}).alpha == p.run(at, {}).alpha && p.run(at, {}).alpha > 0);
+    const int fifth = holes.add("picture", {});
+    holes.find(fifth)->picture = "p4.png";
+    holes.connect(fifth, 1, surface, 1);
+    CHECK(!compileGraph(holes).trouble.empty() && compileGraph(holes).words.empty());
+
+    // Too long, too wide, and no end.
+    MaterialGraph tower;
+    const int top = tower.add("surface", {});
+    int step = tower.add("uv", {});
+    for (int i = 0; i < 120; ++i) {
+        const int next = tower.add(i % 2 == 0 ? "sine" : "multiply", {});
+        if (i % 2 == 1) tower.find(next)->values[1] = {1.5f, 1.5f, 1.5f, 0};
+        tower.connect(step, 0, next, 0);
+        step = next;
+    }
+    tower.connect(step, 0, top, 0);
+    CHECK(!compileGraph(tower).trouble.empty());
+    CHECK(!compileGraph(MaterialGraph{}).trouble.empty());
+
+    // Random graphs: no crash, no numbers that are none, and damaged files are read as far as possible.
+    std::mt19937 random(7);
+    int worked = 0;
+    for (int round = 0; round < 400; ++round) {
+        MaterialGraph g;
+        g.add("surface", {});
+        for (int i = 0; i < 14; ++i) g.add(nodeKinds()[1 + random() % (nodeKinds().size() - 1)].name, {});
+        for (int i = 0; i < 40; ++i) g.connect(1 + static_cast<int>(random() % 15), static_cast<int>(random() % 3), 1 + static_cast<int>(random() % 15), static_cast<int>(random() % 7));
+        const MaterialProgram q = compileGraph(g);
+        if (!q.trouble.empty()) continue;
+        ++worked;
+        for (const auto& w : q.words) CHECK(&w != q.words.data() || w[0] <= 96);
+        const GraphSurface s = q.average();
+        CHECK(std::isfinite(s.color.x) && std::isfinite(s.roughness) && s.roughness >= 0 && s.roughness <= 1);
+        std::string text = g.save().dump();
+        for (int i = 0; i < 3; ++i) text[random() % text.size()] = static_cast<char>(' ' + random() % 90);
+        const Json broken = Json::parse(text, nullptr, false);
+        MaterialGraph read;
+        if (!broken.is_discarded()) read.load(broken);
+        compileGraph(read);
+    }
+    CHECK(worked > 300);
+}
+
 // Stages follow each other strictly, and every block of each is done once.
 void testStages() {
     for (int round = 0; round < 200; ++round) {
@@ -3772,7 +3898,8 @@ void testNavigation() {
     }
 }
 
-const std::pair<const char*, void (*)()> kTests[] = {{"scene", testScene}, {"prefabs", testPrefabs}, {"serialization", testSerialization}, {"physics", testPhysics}, {"characters", testCharacters}, {"mesh_colliders", testMeshColliders}, {"animation", testAnimation}, {"animation_graph", testAnimationGraph}, {"terrain", testTerrain}, {"scatter", testScatter}, {"decals", testDecals}, {"water", testWater}, {"sequence", testSequence}, {"ragdoll", testRagdoll}, {"limbs", testLimbs}, {"crowd", testCrowd}, {"body_tree", testBodyTree}, {"body_changes", testBodyChanges}, {"zones", testZones}, {"stages", testStages}, {"particles", testParticles}, {"text_field", testTextField}, {"bending_lods", testBendingLods}, {"shapes", testShapes}, {"paths", testPaths}, {"navigation_start", testNavigationStart}, {"together", testTogether}, {"lobby", testLobby}, {"strangers", testStrangers}, {"heap", testHeap}, {"tape", testTape}, {"lua_order", testLuaOrder}, {"island_game", testIslandGame}, {"navigation", testNavigation}, {"joints", testJoints}, {"audio", testAudio}, {"acoustics", testAcoustics}, {"scripts", testScripts}, {"script_budget", testScriptBudget}, {"script_kit", testScriptKit}, {"assets", testAssets}, {"textures", testTextures}, {"import", testImport}, {"blender_import", testBlenderImport}, {"shape_keys", testShapeKeys}, {"compressed_models", testCompressedModels}, {"import_hash", testHash}, {"jobs", testJobs},
+const std::pair<const char*, void (*)()> kTests[] = {{"scene", testScene}, {"prefabs", testPrefabs}, {"serialization", testSerialization}, {"physics", testPhysics}, {"characters", testCharacters}, {"mesh_colliders", testMeshColliders}, {"animation", testAnimation}, {"animation_graph", testAnimationGraph}, {"terrain", testTerrain}, {"scatter", testScatter}, {"decals", testDecals}, {"water", testWater}, {"sequence", testSequence}, {"ragdoll", testRagdoll}, {"limbs", testLimbs}, {"crowd", testCrowd}, {"body_tree", testBodyTree}, {"body_changes", testBodyChanges}, {"zones", testZones}, {"stages", testStages}, {"particles", testParticles},
+    {"material_graph", testMaterialGraph}, {"text_field", testTextField}, {"bending_lods", testBendingLods}, {"shapes", testShapes}, {"paths", testPaths}, {"navigation_start", testNavigationStart}, {"together", testTogether}, {"lobby", testLobby}, {"strangers", testStrangers}, {"heap", testHeap}, {"tape", testTape}, {"lua_order", testLuaOrder}, {"island_game", testIslandGame}, {"navigation", testNavigation}, {"joints", testJoints}, {"audio", testAudio}, {"acoustics", testAcoustics}, {"scripts", testScripts}, {"script_budget", testScriptBudget}, {"script_kit", testScriptKit}, {"assets", testAssets}, {"textures", testTextures}, {"import", testImport}, {"blender_import", testBlenderImport}, {"shape_keys", testShapeKeys}, {"compressed_models", testCompressedModels}, {"import_hash", testHash}, {"jobs", testJobs},
                                                      {"render_graph", testRenderGraph}, {"audit", testAudit}, {"determinism", testDeterminism}, {"frame_rate", testFrameRate}};
 
 }  // namespace

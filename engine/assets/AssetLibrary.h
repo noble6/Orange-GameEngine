@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "engine/anim/Animation.h"
+#include "engine/assets/MaterialGraph.h"
 #include "engine/assets/TextureCodec.h"
 #include "engine/geometry/PolyMesh.h"
 #include "engine/physics/CollisionMesh.h"
@@ -131,6 +132,9 @@ struct MaterialAsset {
     bool terrain = false;
     int weights = 0;
     int layers[4] = {0, 0, 0, 0};
+    MaterialGraph graph;  // Made of nodes, if there are any. Set it with setGraph().
+    std::shared_ptr<const MaterialProgram> program;
+    void setGraph(MaterialGraph g);
     std::filesystem::file_time_type modified{};
 
     template <class V>
@@ -212,6 +216,7 @@ public:
     std::vector<int>& changedTextures() { return changedTextures_; }
 
     void touchMaterials() { ++materialVersion; }
+    void setMaterialGraph(int material, MaterialGraph graph);
     bool saveMaterial(const std::string& name);
 
     // Turns an .obj, .gltf or .glb file into prefab JSON that references its meshes and materials.

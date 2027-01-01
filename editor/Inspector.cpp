@@ -748,7 +748,9 @@ void Editor::drawEnvironment() {
 bool Editor::assetPicker(const char* id, std::string& value, FieldKind kind) { return assetField(id, value, kind, world_.assets); }
 
 void Editor::drawMaterialEditor() {
+    materialFocused_ = false;
     if (!beginPanel("Material", materialDirty_ ? ImGuiWindowFlags_UnsavedDocument : 0)) return;
+    materialFocused_ = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
     if (materialName_.empty()) {
         if (const MeshRenderer* m = world_.scene.get<MeshRenderer>(primary()); m != nullptr) materialName_ = m->material;
     }
@@ -763,19 +765,23 @@ void Editor::drawMaterialEditor() {
         ImGui::End();
         return;
     }
+    watchMaterial();
+    if (ImGui::GetActiveID() != materialEditing_) materialEditing_ = 0;
     const int id = world_.assets.material(materialName_);
     MaterialAsset& m = world_.assets.materials()[static_cast<std::size_t>(id)];
     const bool builtin = materialName_.rfind("builtin:", 0) == 0;
+    if (ImGui::Button(m.graph.empty() ? ICON_FA_DIAGRAM_PROJECT "  Nodes" : ICON_FA_DIAGRAM_PROJECT "  Edit nodes", ImVec2(-1, 0))) showPanel("Nodes");
+    if (!m.graph.empty()) ImGui::TextWrapped("Made of nodes. Of these settings, those about sides, holes and blending still count.");
     ImGui::Separator();
     ImGui::BeginDisabled(builtin);
     FieldEditor f{world_.assets};
     m.reflect(f);
     if (f.changed) {
         world_.assets.touchMaterials();
-        materialDirty_ = true;
+        materialEdited();
     }
     ImGui::Spacing();
-    if (ImGui::Button(ICON_FA_FLOPPY_DISK "  Save material", ImVec2(-1, 0)) && world_.assets.saveMaterial(materialName_)) materialDirty_ = false;
+    if (ImGui::Button(ICON_FA_FLOPPY_DISK "  Save material", ImVec2(-1, 0))) saveMaterial();
     ImGui::EndDisabled();
     if (builtin) ImGui::TextDisabled("Built in materials are read only. Create one in Assets.");
     else if (materialDirty_) ImGui::TextColored(ImColor(kAccent), "Unsaved");

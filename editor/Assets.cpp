@@ -103,7 +103,7 @@ void Editor::openAsset(const fs::path& path) {
         }); break;
         case AssetType::Material:
             materialName_ = name;
-            showPanel("Material");
+            showPanel(world_.assets.materials()[static_cast<std::size_t>(world_.assets.material(name))].graph.empty() ? "Material" : "Nodes");
             break;
         case AssetType::Animation:
             if (openGraph(name)) showPanel("Animation");
@@ -266,8 +266,16 @@ void Editor::drawAssets() {
                     // A small lit ball in the material's color.
                     const MaterialAsset& m = world_.assets.materials()[static_cast<std::size_t>(world_.assets.material(name))];
                     const float r = assetSize_ * 0.36f;
-                    const bool glows = m.emissiveStrength > 0;
-                    const Vec3 base = glows ? m.emissive : Vec3{m.baseColor.x, m.baseColor.y, m.baseColor.z};
+                    bool glows = m.emissiveStrength > 0;
+                    Vec3 base = glows ? m.emissive : Vec3{m.baseColor.x, m.baseColor.y, m.baseColor.z};
+                    if (m.program != nullptr && m.program->trouble.empty()) {
+                        auto& [program, average] = nodeAverages_[name];
+                        if (program != m.program) average = (program = m.program)->average();
+                        const auto screen = [](float f) { return std::pow(std::clamp(f, 0.0f, 1.0f), 1 / 2.2f); };
+                        glows = std::max({average.glow.x, average.glow.y, average.glow.z}) > 0.5f;
+                        const Vec3& mean = glows ? average.glow : average.color;
+                        base = {screen(mean.x), screen(mean.y), screen(mean.z)};
+                    }
                     for (int k = 0; k < 14; ++k) {
                         const float t = static_cast<float>(k) / 13;
                         const float light = glows ? 0.75f + 0.5f * t : 0.28f + 0.85f * t;

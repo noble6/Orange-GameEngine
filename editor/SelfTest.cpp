@@ -932,6 +932,110 @@ int Editor::selfTest() {
         check(holes < 0.001, "holes are holes, for shadows too");
         check(some > all * 0.25 && some < all * 0.8, "a cut-out shows its picture");
         check(back > all * 0.7 && single < back * 0.7, "two-sided surfaces can be seen from behind");
+
+        // Materials made of nodes: the GPU gets what the CPU gets, with a shader of its own and without. The CPU paints a
+        // picture of it that an ordinary material shows.
+        RenderSettings& settings = app_.renderer.settings;
+        const DebugView view = settings.view;
+        settings.view = DebugView::Albedo;
+        std::mt19937 random(11);
+        double worst = 0, slow = 0, blank = 1;
+        for (int round = 0; round < 16; ++round) {
+            MaterialGraph g;
+            const int surface = g.add("surface", {});
+            const int uv = g.add("uv", {});
+            const int clamp = g.add("clamp", {});
+            g.connect(clamp, 0, surface, 0);
+            std::vector<int> ids{uv};
+            std::vector<const char*> kinds;
+            for (const NodeKind& k : nodeKinds()) {
+                const std::string name = k.name;
+                if (!k.out.empty() && !k.in.empty() && k.picture == 0 && name != "facing" && name != "time" && name != "scroll" && name != "height" && name != "project") kinds.push_back(k.name);
+            }
+            // Each kind comes up at least twice.
+            for (int i = 0; i < 5; ++i) {
+                const int id = g.add(kinds[static_cast<std::size_t>(round * 5 + i) % kinds.size()], {});
+                const NodeKind& k = *g.find(id)->kind;
+                for (int pin = 0; pin < static_cast<int>(k.in.size()); ++pin) {
+                    if (k.in[static_cast<std::size_t>(pin)].rest > NodePin::Color) g.connect(uv, 0, id, pin);
+                    else if (pin == 0 || random() % 3 == 0) g.connect(ids[random() % ids.size()], 0, id, pin);
+                }
+                ids.push_back(id);
+            }
+            const int both = g.add("mix", {});
+            g.connect(ids[ids.size() - 1], 0, both, 0);
+            g.connect(ids[ids.size() - 2], 0, both, 1);
+            g.connect(both, 0, clamp, 0);
+            const MaterialProgram program = compileGraph(g);
+            check(program.trouble.empty(), "a graph of patterns works");
+            constexpr int kSide = 1024;
+            std::vector<unsigned char> painted(kSide * kSide * 4, 255);
+            for (int y = 0; y < kSide; ++y) {
+                for (int x = 0; x < kSide; ++x) {
+                    GraphPoint point;
+                    point.uv = {(static_cast<float>(x) + 0.5f) / kSide, (static_cast<float>(y) + 0.5f) / kSide};
+                    const Vec3 c = program.run(point, {}).color;
+                    for (int k = 0; k < 3; ++k) {
+                        const float f = k == 0 ? c.x : (k == 1 ? c.y : c.z);
+                        painted[static_cast<std::size_t>((y * kSide + x) * 4 + k)] = static_cast<unsigned char>((f <= 0.0031308f ? f * 12.92f : 1.055f * std::pow(f, 1 / 2.4f) - 0.055f) * 255 + 0.5f);
+                    }
+                }
+            }
+            const std::string name = "painted" + std::to_string(round);
+            stbi_write_png((root / "textures" / (name + ".png")).string().c_str(), kSide, kSide, 4, painted.data(), kSide * 4);
+            std::ofstream(root / "materials" / (name + ".mat")) << R"({"albedoMap": "textures/)" << name << R"(.png", "baseColor": [1, 1, 1, 1]})";
+            std::ofstream(root / "materials" / ("nodes" + std::to_string(round) + ".mat")) << Json{{"graph", g.save()}}.dump();
+            const Picture cpu = look(("materials/" + name + ".mat").c_str(), 0);
+            const Picture gpu = look(("materials/nodes" + std::to_string(round) + ".mat").c_str(), 0);
+            settings.linkNodes = false;
+            const Picture read = look(("materials/nodes" + std::to_string(round) + ".mat").c_str(), 0);
+            settings.linkNodes = true;
+            const double off = cpu.difference(gpu, 32);
+            if (off > 0.02) {
+                std::printf("graph %d: %.3f%% differs: %s\n", round, off * 100, g.save().dump().c_str());
+                if (const char* folder = std::getenv("ORANGE_TEST_SHOTS")) {
+                    stbi_write_png((std::string(folder) + "/graph_cpu.png").c_str(), cpu.w, cpu.h, 3, cpu.rgb.data(), cpu.w * 3);
+                    stbi_write_png((std::string(folder) + "/graph_gpu.png").c_str(), gpu.w, gpu.h, 3, gpu.rgb.data(), gpu.w * 3);
+                }
+            }
+            worst = std::max(worst, off);
+            slow = std::max(slow, gpu.difference(read, 4));
+            blank = std::min(blank, none.difference(gpu));
+        }
+        settings.view = view;
+        std::printf("nodes: %.3f%% differs from the CPU, %.3f%% without a shader of their own, %.1f%% is covered\n", worst * 100, slow * 100, blank * 100);
+        check(worst < 0.02 && blank > 0.1, "nodes look as they should");
+        check(slow < 0.001, "shaders made of nodes do what their steps say");
+
+        // An ordinary material that is turned into nodes stays as it was.
+        std::vector<unsigned char> tiles(64 * 64 * 4, 255), rough(64 * 64 * 4, 255), bumps(64 * 64 * 4, 255);
+        for (std::size_t i = 0; i < 64 * 64; ++i) {
+            const bool edge = i % 64 < 6 || i / 64 < 6;
+            tiles[i * 4] = edge ? 60 : 200;
+            tiles[i * 4 + 1] = static_cast<unsigned char>(i % 64 * 4);
+            rough[i * 4 + 1] = edge ? 240 : 90;
+            rough[i * 4 + 2] = i / 64 < 32 ? 255 : 0;
+            bumps[i * 4] = edge ? 190 : 128;
+            bumps[i * 4 + 1] = 128;
+        }
+        stbi_write_png((root / "textures" / "tiles.png").string().c_str(), 64, 64, 4, tiles.data(), 64 * 4);
+        stbi_write_png((root / "textures" / "rough.png").string().c_str(), 64, 64, 4, rough.data(), 64 * 4);
+        stbi_write_png((root / "textures" / "bumps.png").string().c_str(), 64, 64, 4, bumps.data(), 64 * 4);
+        const char* const plain = R"({"albedoMap": "textures/tiles.png", "ormMap": "textures/rough.png", "normalMap": "textures/bumps.png", "baseColor": [0.9, 0.7, 0.5, 1], "roughness": 0.8, "metallic": 0.5, "uvScale": 3, "emissive": [0.1, 0.4, 1], "emissiveStrength": 0.2})";
+        std::ofstream(root / "materials" / "turned.mat") << plain;
+        const Picture ordinary = look("materials/turned.mat", 0);
+        if (const char* folder = std::getenv("ORANGE_TEST_SHOTS")) stbi_write_png((std::string(folder) + "/nodes_ordinary.png").c_str(), ordinary.w, ordinary.h, 3, ordinary.rgb.data(), ordinary.w * 3);
+        materialName_ = "materials/turned.mat";
+        makeNodes();
+        const MaterialAsset& turned = world_.assets.materials()[static_cast<std::size_t>(world_.assets.material(materialName_))];
+        check(turned.graph.nodes.size() > 8 && turned.program != nullptr && turned.program->trouble.empty(), "turn a material into nodes");
+        const Picture after = look("materials/turned.mat", 0);
+        const double apart = ordinary.difference(after, 12);
+        std::printf("turned into nodes: %.3f%% differs\n", apart * 100);
+        check(apart < 0.01, "it stays as it was");
+        if (const char* folder = std::getenv("ORANGE_TEST_SHOTS")) stbi_write_png((std::string(folder) + "/nodes_turned.png").c_str(), after.w, after.h, 3, after.rgb.data(), after.w * 3);
+        saveMaterial();
+        materialName_.clear();
     }
 
     // A shape key that lifts a sheet looks exactly like the sheet lifted, and half of it does not.
@@ -1802,6 +1906,130 @@ int Editor::selfTest() {
         check(world_.assets.shape("shapes/house.shape")->save() == kept && dirtyShapes_.empty(), "opening without saving forgets that");
         mouse = ImVec2(-1, -1);
         run(2);
+        openScene("scenes/main.scene");
+    }
+
+    // Nodes, by hand.
+    {
+        newScene();
+        frames(3);
+        std::ofstream(root / "materials" / "hand.mat") << "{}";
+        ImGuiIO& io = ImGui::GetIO();
+        ImVec2 mouse(-1, -1);
+        const auto run = [&](int n) {
+            for (int i = 0; i < n; ++i) {
+                io.AddMousePosEvent(mouse.x, mouse.y);
+                frames(1);
+            }
+        };
+        const auto press = [&](bool down, int which = 0) {
+            io.AddMouseButtonEvent(which, down);
+            run(2);
+        };
+        const auto key = [&](ImGuiKey k, ImGuiKey with = ImGuiKey_None) {
+            if (with != ImGuiKey_None) io.AddKeyEvent(with, true);
+            io.AddKeyEvent(k, true);
+            run(2);
+            io.AddKeyEvent(k, false);
+            if (with != ImGuiKey_None) io.AddKeyEvent(with, false);
+            run(2);
+        };
+        const Entity box = createEntity("Box", [&](Entity e) { s.add<MeshRenderer>(e).material = "materials/hand.mat"; });
+        select(box);
+        materialName_.clear();
+        runAction("Reset layout");
+        showPanel("Nodes");
+        run(6);
+        check(materialName_ == "materials/hand.mat", "the nodes panel shows the material of the selected object");
+        makeNodes();
+        run(3);
+        const auto graph = [&]() -> const MaterialGraph& { return world_.assets.materials()[static_cast<std::size_t>(world_.assets.material("materials/hand.mat"))].graph; };
+        const auto place = [&](float x, float y) { return ImVec2(nodesOrigin_.x + nodesPan_.x + x * nodesZoom_, nodesOrigin_.y + nodesPan_.y + y * nodesZoom_); };
+        const auto input = [&](int node, int pin) {
+            const MaterialGraph::Node& n = *graph().find(node);
+            return place(n.at.x, n.at.y + 28 + (static_cast<float>(pin + static_cast<int>(n.kind->out.size())) + 0.5f) * 20);
+        };
+        const auto output = [&](int node, int pin) {
+            const MaterialGraph::Node& n = *graph().find(node);
+            return place(n.at.x + 156, n.at.y + 28 + (static_cast<float>(pin) + 0.5f) * 20);
+        };
+        check(graph().nodes.size() == 1 && materialUndo_.size() == 1, "make it of nodes");
+        const int surface = graph().nodes[0].id;
+        // Room to the left of it.
+        nodesZoom_ = 1;
+        nodesPan_ = ImVec2(-100, 20);
+        mouse = place(130, 60);
+        run(2);
+        press(true, 1);
+        press(false, 1);
+        run(2);
+        io.AddInputCharactersUTF8("noise");
+        run(3);
+        key(ImGuiKey_Enter);
+        check(graph().nodes.size() == 2 && graph().nodes[1].kind == nodeKind("noise"), "add a node by its name");
+        const int pattern = graph().nodes.size() == 2 ? graph().nodes[1].id : surface;
+        // Pull a wire.
+        mouse = output(pattern, 0);
+        run(2);
+        press(true);
+        mouse = input(surface, 2);
+        run(3);
+        press(false);
+        check(graph().into(surface, 2) != nullptr && graph().into(surface, 2)->from == pattern, "connect two nodes");
+        // Take it off and let go in the open. That offers a list, which is closed.
+        mouse = input(surface, 2);
+        run(2);
+        press(true);
+        mouse = place(700, 90);
+        run(3);
+        check(graph().into(surface, 2) == nullptr, "take a wire off");
+        press(false);
+        io.AddInputCharactersUTF8("ramp");
+        run(3);
+        key(ImGuiKey_Enter);
+        check(graph().nodes.size() == 3 && graph().links.size() == 1 && graph().links[0].from == pattern, "let go in the open to add what comes next");
+        // Turn a number, as one step.
+        const std::size_t steps = materialUndo_.size();
+        const float was = graph().find(pattern)->values[1].x;
+        mouse = ImVec2(input(pattern, 1).x + 130, input(pattern, 1).y);
+        run(2);
+        press(true);
+        for (int i = 0; i < 10; ++i) {
+            mouse.x += 6;
+            run(1);
+        }
+        press(false);
+        check(graph().find(pattern)->values[1].x > was && materialUndo_.size() == steps + 1, "drag a number");
+        show("nodes_hand");
+        key(ImGuiKey_Z, ImGuiMod_Ctrl);
+        check(graph().find(pattern)->values[1].x == was, "undo that");
+        key(ImGuiKey_Z, ImGuiMod_Ctrl);
+        key(ImGuiKey_Z, ImGuiMod_Ctrl);
+        check(graph().nodes.size() == 2 && graph().links.size() == 1 && s.valid(box), "undo means the material here");
+        // Move one, copy it, and delete the copy.
+        const Vec2 from = graph().find(pattern)->at;
+        mouse = place(from.x + 60, from.y + 10);
+        run(2);
+        press(true);
+        mouse = ImVec2(mouse.x + 30, mouse.y + 20);
+        run(3);
+        press(false);
+        check(graph().find(pattern)->at.x > from.x + 20 && nodesPicked_ == std::vector<int>{pattern}, "move a node");
+        key(ImGuiKey_D, ImGuiMod_Ctrl);
+        check(graph().nodes.size() == 3, "copy a node");
+        key(ImGuiKey_Delete);
+        check(graph().nodes.size() == 2 && graph().find(pattern) != nullptr && s.valid(box), "delete a node");
+        key(ImGuiKey_S, ImGuiMod_Ctrl);
+        const Json kept = graph().save();
+        check(!materialDirty_, "save a material");
+        std::ifstream written(root / "materials" / "hand.mat");
+        const Json read = Json::parse(written, nullptr, false);
+        MaterialGraph again;
+        check(read.is_object() && read.contains("graph") && again.load(read["graph"]) && again.save() == kept, "its file has the nodes");
+        mouse = ImVec2(-1, -1);
+        run(2);
+        panels_["Nodes"] = false;
+        materialName_.clear();
         openScene("scenes/main.scene");
     }
 

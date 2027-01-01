@@ -58,3 +58,15 @@ mesh_thin.frag         mesh.frag         -DTWO_SIDED
 mesh_thin_lamps.frag   mesh.frag         -DTWO_SIDED -DLOCAL_SHADOWS
 mesh_thin_transparent.frag mesh.frag     -DTWO_SIDED -DTRANSPARENT -DLOCAL_SHADOWS
 sunview_cut.frag       sunview.frag      -DCUT
+# Materials made of nodes. The link_ ones are not optimized: GraphLinker.cpp fills in the steps of a graph.
+nodes_depth.vert       mesh.vert         -DSKINNED -DDEPTH_ONLY -DCUT -DNODES
+nodes_shadow.vert      mesh.vert         -DSKINNED -DSHADOW -DCUT -DNODES
+nodes_local_shadow.vert mesh.vert        -DSKINNED -DLOCAL_SHADOW -DCUT -DNODES
+nodes_cut.frag         cut.frag          -DNODES
+nodes.frag             mesh.frag         -DTWO_SIDED -DNODES
+nodes_lamps.frag       mesh.frag         -DTWO_SIDED -DNODES -DLOCAL_SHADOWS
+nodes_transparent.frag mesh.frag         -DTWO_SIDED -DNODES -DTRANSPARENT -DLOCAL_SHADOWS
+link_cut.frag          cut.frag          -DNODES -DLINKED -O0
+link.frag              mesh.frag         -DTWO_SIDED -DNODES -DLINKED -O0
+link_lamps.frag        mesh.frag         -DTWO_SIDED -DNODES -DLINKED -DLOCAL_SHADOWS -O0
+link_transparent.frag  mesh.frag         -DTWO_SIDED -DNODES -DLINKED -DTRANSPARENT -DLOCAL_SHADOWS -O0

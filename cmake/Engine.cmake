@@ -78,6 +78,7 @@ add_library(orange_engine STATIC
     engine/assets/Foliage.cpp
     engine/assets/GltfCompression.cpp
     engine/assets/ImportCache.cpp
+    engine/assets/MaterialGraph.cpp
     engine/assets/TextureCodec.cpp
     engine/assets/Primitives.cpp
     engine/anim/Animation.cpp
@@ -111,6 +112,7 @@ add_library(orange_engine STATIC
     engine/script/ScriptEngine.cpp engine/script/ScriptMemory.cpp
     engine/graphics/RenderGraph.cpp
     engine/render/VulkanContext.cpp
+    engine/render/GraphLinker.cpp
     engine/render/SceneRenderer.cpp
     engine/render/TextureStreaming.cpp
     engine/runtime/Input.cpp

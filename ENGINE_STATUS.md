@@ -17,6 +17,7 @@ Linux and Vulkan 1.3. Developed on Arch based systems with RADV, tested in CI on
 | Large worlds | Zones that come and go with the camera and keep their state |
 | Playing together | Up to 8 players by exchanging input only, joining late, adapting to the connection |
 | Audio | Echo and muffling from the colliders, streamed Ogg Vorbis, WAV files, synthesized effects, groups, ducking, limiter |
+| Node materials | 42 kinds of nodes for patterns, pictures, time and math, pictures of every step, a shader for each graph made in the background, holes, see-through and glowing surfaces, undo, ordinary materials turned into nodes |
 | Modeling | Shapes as files: points, edges, faces, extrude, inset, bevel, loop cut, cut along a line, bridge, fill, dissolve, subdivide, smooth, mirror, drawn footprints, booleans, materials and picture placement per face, any plain mesh as a start, undo, collision, detail levels |
 | Assets | Blender files (through an installed Blender), glTF with Draco and meshoptimizer compression, OBJ, PNG, JPEG, TGA, import in the background with a cache, BC4, BC5 and BC7 compression, texture streaming with a memory budget |
 | Checks | Unit tests, render tests with validation layers, editor self test, scene checks, GPU budgets |
@@ -24,7 +25,7 @@ Linux and Vulkan 1.3. Developed on Arch based systems with RADV, tested in CI on
 ## Not there yet
 
 * Windows and macOS builds
-* Node based material editor and visual scripting. Materials are parameter files, logic is Lua
+* Visual scripting. Logic is Lua
 * Light that bounces from lamps, and more than one bounce in detail. Ray tracing hardware is not used
 * Worlds whose entities do not fit into memory. Zones save the work, and textures are streamed
 * Prediction for fast games over slow connections, encryption, finding other players

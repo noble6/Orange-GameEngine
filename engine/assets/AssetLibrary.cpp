@@ -1172,12 +1172,29 @@ bool AssetLibrary::loadMaterialFile(MaterialAsset& m) {
         if (!json.is_object()) throw std::runtime_error("expected a JSON object");
         JsonReader r{json};
         m.reflect(r);
+        if (const auto it = json.find("graph"); it != json.end()) {
+            MaterialGraph graph;
+            std::string trouble;
+            if (!graph.load(*it, &trouble)) ORANGE_WARN("Material %s: cannot read %s", m.name.c_str(), trouble.c_str());
+            m.setGraph(std::move(graph));
+            if (m.program != nullptr && !m.program->trouble.empty()) ORANGE_ERROR("Material %s: %s", m.name.c_str(), m.program->trouble.c_str());
+        }
         m.modified = modifiedTime(path);
         return true;
     } catch (const std::exception& e) {
         ORANGE_ERROR("Material %s: %s", m.name.c_str(), e.what());
         return false;
     }
+}
+
+void MaterialAsset::setGraph(MaterialGraph g) {
+    graph = std::move(g);
+    program = graph.empty() ? nullptr : std::make_shared<const MaterialProgram>(compileGraph(graph));
+}
+
+void AssetLibrary::setMaterialGraph(int material, MaterialGraph graph) {
+    materials_[static_cast<std::size_t>(material)].setGraph(std::move(graph));
+    ++materialVersion;
 }
 
 bool AssetLibrary::saveMaterial(const std::string& name) {
@@ -1187,6 +1204,7 @@ bool AssetLibrary::saveMaterial(const std::string& name) {
     Json json;
     JsonWriter w{json};
     m.reflect(w);
+    if (!m.graph.empty()) json["graph"] = m.graph.save();
     std::ofstream out(resolve(name));
     out << json.dump(2) << '\n';
     if (!out.flush()) {

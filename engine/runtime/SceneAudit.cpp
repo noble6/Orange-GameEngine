@@ -198,7 +198,9 @@ SceneAudit auditScene(Scene& scene, AssetLibrary& assets, bool wait) {
         if (list.empty()) {
             Json j;
             JsonWriter w{j};
-            assets.materials()[static_cast<std::size_t>(assets.material(name))].reflect(w);
+            MaterialAsset& m = assets.materials()[static_cast<std::size_t>(assets.material(name))];
+            m.reflect(w);
+            if (!m.graph.empty()) j["graph"] = m.graph.save();
             same[j.dump()].push_back(name);
         }
         list.push_back(renderers.entities()[i]);
@@ -220,7 +222,14 @@ SceneAudit auditScene(Scene& scene, AssetLibrary& assets, bool wait) {
     std::map<std::string, int> textures;  // 0 color, 1 normal, 2 other data.
     for (const auto& [name, list] : users) {
         const MaterialAsset m = assets.materials()[static_cast<std::size_t>(assets.material(name))];
-        for (const auto& [map, use] : {std::pair(m.albedoMap, 0), std::pair(m.normalMap, 1), std::pair(m.ormMap, 2), std::pair(m.emissiveMap, 0)}) {
+        std::vector<std::pair<std::string, int>> maps{{m.albedoMap, 0}, {m.normalMap, 1}, {m.ormMap, 2}, {m.emissiveMap, 0}};
+        if (m.program != nullptr) {  // Then the others do not count.
+            maps.clear();
+            for (const MaterialProgram::Picture& p : m.program->pictures) maps.emplace_back(p.name, p.normal ? 1 : 0);
+            if (!m.program->trouble.empty()) add(Finding::Error, "material-graph", "Nodes do not work: " + name, m.program->trouble + ". The material is shown in plain colors.").entities = list;
+            else if (m.program->weight > 120) add(Finding::Hint, "material-graph", name + " takes " + number(m.program->weight) + " steps per pixel", "Noise with much detail and cells cost the most. A picture of the same pattern would be faster.").entities = list;
+        }
+        for (const auto& [map, use] : maps) {
             if (missing(assets, map)) add(Finding::Error, "missing-file", "Missing texture: " + map, "Used by " + name + ".").entities = list;
             else if (!map.empty()) textures[map] = use;
         }

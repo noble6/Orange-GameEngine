@@ -1,8 +1,10 @@
 #pragma once
 
 #include <array>
+#include <condition_variable>
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -24,7 +26,10 @@ struct GpuStats {
 enum class DebugView { Lit, Albedo, Normals, Material, Occlusion, Lights, Cascades, Lods, Overdraw, Bounce, Count };
 extern const char* const kDebugViewNames[static_cast<int>(DebugView::Count)];
 
+struct PipelineDesc;
+
 struct RenderSettings {
+    bool linkNodes = true;         // Makes a shader for each graph of nodes. Without, its steps are read one by one.
     bool shadows = true;
     bool ambientOcclusion = true;
     bool bounceLight = true;       // Light that surfaces pass on to each other, from probes around the camera.
@@ -169,13 +174,43 @@ public:
 
 private:
     enum ImageId { Depth, HiZ, Shadow, ShadowAtlas, AoRaw, Ao, Hdr, Bloom, Selection, Ldr, Velocity, Resolved, History, SunView, SunViewDepth, BounceVolume, AirNow, AirPast, AirSum, Behind, Lens, LensHalf, LensMotion, LensSoft, ImageCount };
-    enum BufferId { Instances, Meshes, Materials, Lights, Visible, DrawArgs, Visibility, Clusters, Stats, BounceCells, Exposure, Decals, Waters, Blades, GrassArgs, GrassPlan, Ground, GrassArgsTemplate, Particles, ParticleOrder, ParticleBirths, ParticleLooks, Palettes, ShadowViews, PastRows, PastPalettes, Lines, ArgsTemplate, StatsReadback, GlobalsBuffer, BufferCount };
+    enum BufferId { Instances, Meshes, Materials, Lights, Visible, DrawArgs, Visibility, Clusters, Stats, BounceCells, Exposure, Decals, Waters, Blades, GrassArgs, GrassPlan, Ground, GrassArgsTemplate, Particles, ParticleOrder, ParticleBirths, ParticleLooks, Programs, Palettes, ShadowViews, PastRows, PastPalettes, Lines, ArgsTemplate, StatsReadback, GlobalsBuffer, BufferCount };
     enum PipelineId {
         CullPipe, HizPipe, ClusterPipe, SsaoPipe, TemporalPipe, BouncePipe, BouncePublishPipe, BloomPipe, GrassPlacePipe, AirPipe, AirSumPipe, ExposurePipe, LensPipe, ParticlePlacePipe,
         DepthPipe, SkinDepthPipe, ShadowPipe, SkinShadowPipe, LocalShadowPipe, SkinLocalShadowPipe,
         LightingPipe, SkinLightingPipe, LampLightingPipe, SkinLampLightingPipe, VelocityPipe, SkinVelocityPipe, SunViewPipe, SkinSunViewPipe, VoxelPipe, SkinVoxelPipe, OverdrawPipe, SkyPipe, TransparentPipe,
-        ThinDepthPipe, ThinShadowPipe, ThinLocalShadowPipe, ThinLightingPipe, ThinLampLightingPipe, ThinVelocityPipe, ThinSunViewPipe, ThinTransparentPipe, ParticlePipe, WaterPipe, MaskPipe, PostPipe, GridPipe, LinePipe,
+        ThinDepthPipe, ThinShadowPipe, ThinLocalShadowPipe, ThinLightingPipe, ThinLampLightingPipe, ThinVelocityPipe, ThinSunViewPipe, ThinTransparentPipe,
+        NodesDepthPipe, NodesShadowPipe, NodesLocalShadowPipe, NodesLightingPipe, NodesLampLightingPipe, NodesTransparentPipe, ParticlePipe, WaterPipe, MaskPipe, PostPipe, GridPipe, LinePipe,
         GrassDepthPipe, GrassPipe, GrassLampPipe, PipelineCount
+    };
+    static constexpr int kNodePipes = 6;  // From NodesDepthPipe on.
+    // A shader made for one graph.
+    struct GraphShader {
+        std::string key;
+        std::vector<MaterialProgram::Word> words, alpha;
+        std::array<VkPipeline, kNodePipes> pipes{};
+        std::uint32_t asked = 0;
+        int building = 0;
+        std::uint64_t seen = 0;
+    };
+    struct GraphInbox {
+        struct Item {
+            int shader, pipe;
+            std::uint32_t round;
+            VkPipeline pipeline;
+        };
+        std::mutex mutex;
+        std::condition_variable idle;
+        std::vector<Item> done;
+        int working = 0;
+    };
+    // What the GPU takes for a mesh of its own, see nodeRow().
+    struct NodeRow {
+        enum Kind { Solid, TwoSided, Holes };
+        std::uint32_t mesh;
+        int shader;
+        Kind kind;
+        std::uint32_t count;
     };
     struct Frame {
         GpuBuffer buffers[BufferCount];  // Host visible, one set per frame in flight.
@@ -191,6 +226,7 @@ private:
         bool pixelsPending = false;
         std::uint64_t materialVersion = 0;
         std::size_t meshCount = 0;
+        std::uint64_t nodeRowsVersion = 0;
         std::uint64_t meshVersion = 0;
         std::uint64_t screenPixels = 0;
         const void* groundOf = nullptr;
@@ -208,6 +244,13 @@ private:
         RenderResourceState state = RenderResourceState::Undefined;
         VkImageLayout layout = VK_IMAGE_LAYOUT_UNDEFINED;
     };
+    struct GpuMaterial {
+        float baseColor[4];
+        float emissive[4];
+        float params[4];
+        std::uint32_t maps[4];
+        float grassColor[4];
+    };
     struct GpuInstance {
         float rows[12];
         std::uint32_t mesh;
@@ -217,7 +260,15 @@ private:
     };
 
     bool createPipelines(std::array<VkPipeline, PipelineCount>& out);
-    VkShaderModule loadShader(const std::string& name);
+    std::vector<std::uint32_t> readShader(const std::string& name) const;
+    VkShaderModule makeShader(const std::vector<std::uint32_t>& code) const;
+    VkPipeline makeGraphics(const PipelineDesc& desc, VkShaderModule vert, VkShaderModule frag) const;
+    static PipelineDesc nodesPipeline(int which);
+    int graphShader(const MaterialProgram& program);
+    void buildGraphShader(int id, std::uint32_t pipes);
+    void collectGraphShaders(bool wait);
+    void dropGraphShaders();
+    VkPipeline nodesPipe(int shader, int which) const;
     void createTargets();
     void createShadowMap();
     bool ensure(GpuBuffer& buffer, VkDeviceSize size, VkBufferUsageFlags usage, bool host, bool readback = false);
@@ -245,6 +296,7 @@ private:
         bool world = false;
         bool terrain = false;
     };
+    void packProgram(const MaterialProgram& program, const MaterialAsset& m, GpuMaterial& g, MaterialMaps& maps, std::vector<MaterialProgram::Word>& programs);
     struct StreamInbox;
     void readWishes(const Frame& frame);
     void streamTextures(VkCommandBuffer cmd);
@@ -255,6 +307,8 @@ private:
     std::vector<MaterialMaps> materialMaps_;
     std::shared_ptr<StreamInbox> streamInbox_;
     void syncInstances(World& world, Frame& frame);
+    std::uint32_t nodeRow(std::uint32_t mesh, int shader, NodeRow::Kind kind);
+    std::uint32_t meshOf(std::uint32_t row) const;
     void writeInstance(Scene& scene, std::size_t slot);
     void fillGlobals(World& world, const RenderView& view, Frame& frame);
     void gatherLights(World& world, Frame& frame);
@@ -283,7 +337,7 @@ private:
     void push(VkCommandBuffer cmd, const Push& data);
     void pushImages(VkCommandBuffer cmd, bool compute, std::initializer_list<std::tuple<std::uint32_t, VkImageView, VkImageLayout, VkSampler>> sampled, VkImageView storage = VK_NULL_HANDLE);
     void beginPass(VkCommandBuffer cmd, std::uint32_t width, std::uint32_t height, VkImageView color, bool clearColor, VkImageView depth, bool clearDepth, bool depthWrite, bool flip = true, float clearValue = 0.0f);
-    void drawBatches(VkCommandBuffer cmd, PipelineId rigid, PipelineId skinned, PipelineId thin, std::uint32_t firstPass, std::uint32_t passes = 1);
+    void drawBatches(VkCommandBuffer cmd, PipelineId rigid, PipelineId skinned, PipelineId thin, std::uint32_t firstPass, std::uint32_t passes = 1, int nodes = -1);
     void bindGeometry(VkCommandBuffer cmd);
     void dispatchCull(VkCommandBuffer cmd, std::uint32_t mode, std::uint32_t pass, std::uint32_t argsPass);
     std::size_t meshCapacity() const { return meshCapacity_; }
@@ -332,6 +386,13 @@ private:
     std::vector<std::uint32_t> perMesh_;
     std::vector<std::uint32_t> thinPerMesh_;  // Of those, how many have holes or two sides.
     std::uint32_t thin_ = 0;
+    std::vector<NodeRow> nodeRows_;
+    std::uint64_t nodeRowsVersion_ = 1;
+    std::vector<int> materialShaders_;  // For each material, -1 if it is not made of nodes.
+    std::vector<GraphShader> graphShaders_;
+    std::unordered_map<std::string, int> graphShaderIds_;
+    std::shared_ptr<GraphInbox> graphInbox_;
+    std::uint32_t graphRound_ = 0;
     std::uint32_t passes_ = 0;
     std::vector<std::uint32_t> transparent_;
     std::uint64_t poolVersion_ = 0;

@@ -1,22 +1,11 @@
 #extension GL_EXT_nonuniform_qualifier : require
 layout(set = 0, binding = 11) uniform sampler2D textures[];
 layout(set = 1, binding = 1) uniform sampler2D aoMap;
+#include "normal.glsl"
 #include "shadows.glsl"
 #include "air.glsl"
 
 const float PI = 3.14159265;
-
-vec3 perturbNormal(vec3 n, vec3 world, vec2 uv, vec3 t) {
-    vec3 dp1 = dFdx(world), dp2 = dFdy(world);
-    vec2 du1 = dFdx(uv), du2 = dFdy(uv);
-    vec3 p2 = cross(dp2, n), p1 = cross(n, dp1);
-    vec3 T = p2 * du1.x + p1 * du2.x;
-    vec3 B = p2 * du1.y + p1 * du2.y;
-    float m = max(dot(T, T), dot(B, B));
-    if (m < 1e-20) return n;
-    float k = inversesqrt(m);
-    return normalize(T * (k * t.x) - B * (k * t.y) + n * t.z);
-}
 
 vec3 brdf(vec3 n, vec3 v, vec3 l, vec3 albedo, vec3 f0, float rough) {
     vec3 h = normalize(v + l);

@@ -2,6 +2,17 @@
 #include "common.glsl"
 #include "lighting.glsl"
 #include "decals.glsl"
+#ifdef NODES
+#include "graph.glsl"
+
+Surface graphSurface(Material m, Instance inst, vec3 world, vec3 normal, vec2 uv) {
+    vec3 n = normalize(normal);
+    graphResult = GraphResult(m.baseColor.rgb, m.emissive.rgb, n, m.params.x, m.params.y, m.baseColor.a, m.grassColor.z);
+    runGraph(uint(m.grassColor.x), inst, world, n, uv);
+    GraphResult r = graphResult;
+    return Surface(r.color, r.normal, r.glow, r.metallic, clamp(r.roughness, 0.045, 1), r.alpha, r.shade);
+}
+#endif
 #ifdef GRASS
 #include "grass.glsl"
 #endif
@@ -42,7 +53,11 @@ void main() {
     s.alpha = 1;
 #else
     Instance inst = instances[inInstance];
+#ifdef NODES
+    Surface s = graphSurface(materials[inst.material], inst, inWorld, normal, inUv);
+#else
     Surface s = evaluateSurface(materials[inst.material], inWorld, normal, inUv);
+#endif
 #ifndef TRANSPARENT
     if (g.more.x > 0 && (inst.flags & FLAG_NO_DECALS) == 0) applyDecals(s, inWorld, normal, gl_FragCoord.xy);
 #endif

@@ -272,6 +272,27 @@ private:
     void modelActions();
     void drawModel();    // ModelPanel.cpp
 
+    // NodePanel.cpp
+    struct Wire {
+        int node = 0, pin = 0;
+        bool output = false;
+    };
+    void drawNodes();
+    void drawNodeCanvas(const MaterialGraph& graph, const ImVec2& size, std::function<bool(MaterialGraph&)>& change);
+    void drawNodeDetails(const MaterialAsset& m, std::function<bool(MaterialGraph&)>& change);
+    const std::vector<ImU32>& nodeView(const MaterialGraph& graph, int node);
+    bool editNodes(const std::function<bool(MaterialGraph&)>& change);
+    int addNode(const std::string& kind, Vec2 at);
+    void makeNodes();
+    void deleteNodes();
+    void duplicateNodes();
+    bool nodesShortcut(const std::string& action);
+    Json materialState(int id) const;
+    void watchMaterial();
+    void materialEdited();
+    void materialStep(std::vector<Json>& from, std::vector<Json>& to);
+    void saveMaterial();
+
     // AnimationPanel.cpp
     void drawAnimation();
     bool openGraph(const std::string& name);
@@ -500,6 +521,24 @@ private:
     std::string selectedAsset_;
     std::string materialName_;
     bool materialDirty_ = false;
+    std::string materialWatched_;  // Whose steps these are.
+    Json materialLast_;
+    std::vector<Json> materialUndo_, materialRedo_;
+    unsigned materialEditing_ = 0;  // The widget that is changing it.
+    bool materialFocused_ = false;
+    bool nodesFocused_ = false;
+    std::vector<int> nodesPicked_;
+    std::map<int, std::vector<ImU32>> nodeViews_;
+    std::map<std::string, std::pair<std::shared_ptr<const MaterialProgram>, GraphSurface>> nodeAverages_;  // For the balls in Assets.
+    int nodeViewsLoading_ = 0;
+    bool nodesPictures_ = true;
+    bool nodesFit_ = true;
+    bool nodesDrag_ = false, nodesMoved_ = false, nodesBox_ = false;
+    ImVec2 nodesOrigin_{}, nodesPan_{}, nodesBoxStart_{}, nodesAddAt_{};
+    float nodesZoom_ = 1;
+    Wire nodesWire_;  // Being pulled.
+    Wire nodesTurn_;  // A number being dragged.
+    std::string nodesSearch_;
 
     bool sculpting_ = true;
     TerrainBrush brush_;

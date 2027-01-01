@@ -93,6 +93,7 @@ void Editor::defaultPanels() {
     panels_["Render Graph"] = false;
     panels_["Script"] = false;
     panels_["Animation"] = false;
+    panels_["Nodes"] = false;
     panels_["Sequencer"] = false;
 }
 
@@ -1104,7 +1105,7 @@ void Editor::handleShortcuts() {
         if (!ImGui::IsKeyChordPressed(a.shortcut, a.repeat ? ImGuiInputFlags_Repeat : ImGuiInputFlags_None)) continue;
         // Ctrl+S inside the script editor saves the script.
         if (a.name == "Save scene" && io.WantTextInput && scriptText_ != scriptSaved_ && runAction("Save script")) return;
-        if (!io.WantTextInput && graphShortcut(a.name)) return;
+        if (!io.WantTextInput && (graphShortcut(a.name) || nodesShortcut(a.name))) return;
         if (!a.enabled || a.enabled()) perform(a);
         return;
     }
@@ -1193,7 +1194,7 @@ void Editor::defaultLayout(ImGuiID dockspace) {
     for (const char* name : {"Viewport", "Script", "Render Graph"}) ImGui::DockBuilderDockWindow(name, center);
     ImGui::DockBuilderDockWindow("Hierarchy", left);
     for (const char* name : {"Inspector", "Model", "Material", "Terrain", "Environment", "Render Settings", "Input"}) ImGui::DockBuilderDockWindow(name, right);
-    for (const char* name : {"Assets", "Console", "Animation", "Sequencer", "Profiler", "Optimizer", "Sound"}) ImGui::DockBuilderDockWindow(name, bottom);
+    for (const char* name : {"Assets", "Console", "Animation", "Nodes", "Sequencer", "Profiler", "Optimizer", "Sound"}) ImGui::DockBuilderDockWindow(name, bottom);
     ImGui::DockBuilderFinish(dockspace);
 }
 
@@ -1202,7 +1203,7 @@ bool Editor::beginPanel(const char* name, ImGuiWindowFlags flags) {
     if (!open) return false;
     if (focusPanel_ == name) ImGui::SetNextWindowFocus();
     // A panel that a saved layout does not know yet joins the one it belongs with.
-    const bool low = std::string(name) == "Animation" || std::string(name) == "Sequencer" || std::string(name) == "Profiler" || std::string(name) == "Optimizer" || std::string(name) == "Sound";
+    const bool low = std::string(name) == "Animation" || std::string(name) == "Nodes" || std::string(name) == "Sequencer" || std::string(name) == "Profiler" || std::string(name) == "Optimizer" || std::string(name) == "Sound";
     if (const ImGuiWindow* beside = ImGui::FindWindowByName(low ? "Assets" : "Inspector"); beside != nullptr && beside->DockId != 0) ImGui::SetNextWindowDockID(beside->DockId, ImGuiCond_FirstUseEver);
     const bool visible = ImGui::Begin(name, &open, flags | ImGuiWindowFlags_NoCollapse);
     if (visible) {
@@ -1675,6 +1676,7 @@ RenderView Editor::frame(float dt) {
     drawEnvironment();
     drawMaterialEditor();
     drawAnimation();
+    drawNodes();
     drawSequencer(dt);
     drawTerrain();
     drawModel();
