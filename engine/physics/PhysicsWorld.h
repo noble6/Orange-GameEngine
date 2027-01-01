@@ -12,6 +12,7 @@
 namespace orange {
 
 class AssetLibrary;
+struct ParticleSurface;
 
 struct RayHit {
     Entity entity = kNoEntity;
@@ -52,6 +53,9 @@ public:
     bool raycast(const Vec3& origin, const Vec3& direction, float maxDistance, RayHit& hit, Entity ignore = kNoEntity) const;
     // For sound: only what stands still or is moved on purpose counts, not characters and loose things.
     float wallDistance(const Vec3& origin, const Vec3& direction, float maxDistance) const;
+    // For particles: the flat piece that a ray meets, of things that stand still or are moved on purpose. It is
+    // the whole side of a box, and of anything else as much as lies flat. Known ones are not measured again.
+    bool surface(const Vec3& origin, const Vec3& direction, float maxDistance, const std::vector<ParticleSurface>* known, ParticleSurface& out) const;
     // Nothing solid between two points, except right at the second one, where a sound may sit in its own box.
     bool openBetween(const Vec3& a, const Vec3& b) const;
     void overlapSphere(const Vec3& center, float radius, std::vector<Entity>& out) const;

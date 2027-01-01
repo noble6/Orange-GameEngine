@@ -343,7 +343,7 @@ void World::simulate() {
     limbs.update(scene, assets, physics, animation, kTick);
     {
         ORANGE_PROFILE("particles");
-        particles.update(scene, kTick);
+        particles.update(scene, kTick, &physics);
     }
     for (std::size_t i = 0; i < scene.pool<Decal>().size(); ++i) {
         Decal& d = scene.pool<Decal>().data()[i];

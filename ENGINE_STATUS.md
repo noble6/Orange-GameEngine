@@ -28,7 +28,6 @@ Linux and Vulkan 1.3. Developed on Arch based systems with RADV, tested in CI on
 * Light that bounces from lamps, and more than one bounce in detail. Ray tracing hardware is not used
 * Worlds whose entities do not fit into memory. Zones save the work, and textures are streamed
 * Prediction for fast games over slow connections, encryption, finding other players
-* Particles that collide with the world
 * Sculpting, unwrapping by hand and rigging. Those are for Blender, whose files open directly
 
 ## The original prototype

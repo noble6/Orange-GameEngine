@@ -1,5 +1,7 @@
 #include "engine/physics/PhysicsWorld.h"
 
+#include "engine/fx/ParticleSystem.h"
+
 #include <algorithm>
 #include <bit>
 #include <limits>
@@ -1817,6 +1819,76 @@ float PhysicsWorld::wallDistance(const Vec3& origin, const Vec3& direction, floa
         return best;
     });
     return best;
+}
+
+bool PhysicsWorld::surface(const Vec3& origin, const Vec3& direction, float maxDistance, const std::vector<ParticleSurface>* known, ParticleSurface& out) const {
+    float best = maxDistance;
+    int last = -1;
+    RayHit found;
+    tree_.ray(origin, direction, maxDistance, [&](int i) {
+        const Body& b = bodies_[static_cast<std::size_t>(i)];
+        RayHit hit;
+        if (!b.trigger && !b.character && b.type != RigidBody::Dynamic && rayBody(b, origin, direction, best, hit) && (hit.distance < best || (hit.distance == best && i > last))) {
+            best = hit.distance;
+            last = i;
+            found = hit;
+        }
+        return best;
+    });
+    if (last < 0 || dot(found.normal, direction) >= 0) return false;
+    const Body& b = bodies_[static_cast<std::size_t>(last)];
+    out.normal = found.normal;
+    if (b.mesh == nullptr && b.shape == Collider::Box) {
+        const Vec3 n = rotate(conjugate(b.rotation), found.normal);
+        const int axis = std::fabs(n.x) > 0.7f ? 0 : std::fabs(n.y) > 0.7f ? 1 : 2;
+        const auto side = [&](int i) { return Vec3{i == 0 ? 1.0f : 0.0f, i == 1 ? 1.0f : 0.0f, i == 2 ? 1.0f : 0.0f}; };
+        out.center = b.position + found.normal * component(b.half, axis);
+        out.u = rotate(b.rotation, side((axis + 1) % 3));
+        out.halfU = component(b.half, (axis + 1) % 3);
+        out.halfV = component(b.half, (axis + 2) % 3);
+    } else {
+        for (std::size_t i = 0; known != nullptr && i < known->size(); ++i) {
+            const ParticleSurface& k = (*known)[i];
+            const Vec3 off = found.point - k.center;
+            if (dot(k.normal, found.normal) < 0.999f || std::fabs(dot(k.normal, off)) > 0.03f || std::fabs(dot(off, k.u)) > k.halfU || std::fabs(dot(off, cross(k.normal, k.u))) > k.halfV) continue;
+            out = k;
+            return true;
+        }
+        // Feel the way from here to all four sides, in steps that grow as long as it stays flat.
+        const Quat inv = conjugate(b.rotation);
+        const Vec3 local = rotate(inv, found.normal);
+        out.u = normalizedOrZero(rotate(b.rotation, cross(std::fabs(local.y) > 0.7f ? Vec3{0, 0, 1} : Vec3{0, 1, 0}, local)));
+        const Vec3 v = cross(found.normal, out.u);
+        const auto flat = [&](float x, float y) {
+            RayHit hit;
+            return rayBody(b, found.point + out.u * x + v * y + found.normal * 0.1f, found.normal * -1.0f, 0.2f, hit) && std::fabs(hit.distance - 0.1f) < 0.03f;
+        };
+        constexpr float kLeast = 0.1f;
+        constexpr float kMost = 40;
+        float reach[4] = {kLeast, kLeast, kLeast, kLeast};  // To +u, +v, -u and -v.
+        float stride[4] = {0.25f, 0.25f, 0.25f, 0.25f};
+        for (int round = 0; round < 18; ++round) {
+            for (int side = 0; side < 4; ++side) {
+                if (stride[side] < 0.01f || reach[side] >= kMost) continue;
+                const float sign = side < 2 ? 1.0f : -1.0f;
+                const float hi = reach[side % 2 == 0 ? 1 : 0];
+                const float lo = -reach[side % 2 == 0 ? 3 : 2];
+                bool open = true;
+                for (int k = 0; k < 10 && open; ++k) {
+                    const float along = mathLerp(lo, hi, static_cast<float>(k % 5) * 0.245f + 0.01f);
+                    const float away = sign * (reach[side] + stride[side] * (k < 5 ? 1.0f : 0.5f));
+                    open = side % 2 == 0 ? flat(away, along) : flat(along, away);
+                }
+                if (open) reach[side] += stride[side];
+                stride[side] *= open ? 2.0f : 0.4f;
+            }
+        }
+        out.center = found.point + out.u * ((reach[0] - reach[2]) * 0.5f) + v * ((reach[1] - reach[3]) * 0.5f);
+        out.halfU = (reach[0] + reach[2]) * 0.5f;
+        out.halfV = (reach[1] + reach[3]) * 0.5f;
+    }
+    out.distance = dot(out.normal, out.center);
+    return true;
 }
 
 bool PhysicsWorld::openBetween(const Vec3& a, const Vec3& b) const {

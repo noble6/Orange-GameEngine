@@ -13,7 +13,21 @@ Speed, spread, lifetime, gravity and drag belong to the moment of birth: change 
 
 **Additive** is for fire, sparks and light. Without it a particle covers what is behind it, as smoke does, and all of them are sorted by distance on the GPU. One emitter can have 262,144 at a time, and a scene can show 1,048,576. Beyond that the emitters that were made last show fewer.
 
-They do not collide with anything. For a few things that bounce, use rigid bodies.
+## Bouncing
+
+With **Collide** particles bounce off colliders while the game runs. **Bounce** is the speed that is left after a hit, 0 lets them stay where they land, and **Grip** is what they lose along the surface.
+
+This needs no state either. Each emitter has 32 guides that fly ahead on the same paths and note which flat pieces of the world are in the way, a few guides in every tick. A birth keeps the pieces that were known at that moment, and when a particle meets one of them follows from the formula of its flight. What that means:
+
+* Only things that stand still or are moved on purpose count, not characters and loose bodies. What is already in the air does not notice a door that opens later.
+* An emitter knows up to 16 flat pieces. Sides of boxes and flat parts of meshes are exact, hilly ground and round things are approximated, and something small that no guide meets is missed.
+* A particle bounces up to 7 times, then it stays.
+
+For a few things that have to push others, use rigid bodies.
+
+Measured in 1920 x 1080 on a Core i9-10900K and a Radeon RX 6600, 6 emitters with 900,000 sparks above a house with mesh colliders: placing them takes 0.14 ms of GPU time without and 0.70 ms with bouncing. The guides take 0.15 ms of CPU time per tick.
+
+## Cost
 
 Measured in 1920 x 1080 on a Core i9-10900K and a Radeon RX 6600, 12 emitters in an otherwise nearly empty scene, median of the whole frame:
 

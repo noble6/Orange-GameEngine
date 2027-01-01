@@ -11,8 +11,12 @@ struct Birth {
     vec4 cone;    // Speed, cosine of the spread, radius, lifetime.
     vec4 motion;  // Gravity, drag, jitter of speed and lifetime.
     uint first, count, seed, look;
+    uint surfaces;  // Where they start among the looks, times 32, and how many there are.
+    float bounce, grip, keep;
 };
-struct Look { vec4 start, end, size; };  // size: start, end, glow, 1 if additive.
+// size: start, end, glow, 1 if additive. Surfaces are in the same list: the plane, the center and half of one side, the
+// direction of that side and half of the other one.
+struct Look { vec4 start, end, size; };
 struct Particle { vec4 positionSize; vec4 color; };
 layout(set = 0, binding = 10, std430) writeonly buffer Particles { Particle particles[]; };
 layout(set = 0, binding = 25, std430) readonly buffer Births { Birth births[]; };
@@ -33,6 +37,71 @@ float random() {
     return float(state >> 8) / 16777216.0;
 }
 vec3 turned(vec4 q, vec3 v) { return v + 2 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
+
+// From here on as in ParticleSystem.cpp, where it is explained.
+vec2 carried(float k, float t) {
+    float kt = k * t;
+    if (kt < 1e-2) return vec2(t * (1 - kt * (0.5 - kt / 6)), 0.5 * t * t * (1 - kt / 3));
+    float gone = (1 - exp(-kt)) / k;
+    return vec2(gone, (t - gone) / k);
+}
+
+float meets(float height, float speed, float fall, float k, float end) {
+    float t = 0;
+    if (k * speed + fall > 0) {
+        if (fall <= 0) return -1;
+        vec2 c = carried(k, end);
+        if (height + speed * c.x - fall * c.y >= 0) return -1;
+        t = min(end, (speed + sqrt(speed * speed + 2 * fall * height)) / fall);
+        float gone = carried(k, t).x;
+        if (speed * (1 - k * gone) - fall * gone >= 0) t = end;
+    } else if (speed >= 0) {
+        return -1;
+    }
+    for (int i = 0; i < 6; ++i) {
+        vec2 c = carried(k, t);
+        float slope = speed * (1 - k * c.x) - fall * c.x;
+        if (slope >= 0) return -1;
+        t = max(0, t - (height + speed * c.x - fall * c.y) / slope);
+        if (t > end * 2) return -1;
+    }
+    return t <= end ? t : -1;
+}
+
+vec3 fly(vec3 p, vec3 v, float t, Birth b) {
+    float k = b.motion.y;
+    float gravity = b.motion.x;
+    uint start = b.surfaces / 32;
+    uint count = b.surfaces % 32;
+    for (int bounces = 0; count > 0 && bounces < 8; ++bounces) {
+        float first = t;
+        int which = -1;
+        for (uint i = 0; i < count; ++i) {
+            Look s = looks[start + i];
+            float height = dot(s.start.xyz, p) - s.start.w - b.keep;
+            if (height < -b.keep - 0.01) continue;
+            float hit = meets(max(height, 0), dot(s.start.xyz, v), s.start.y * gravity, k, first);
+            if (hit < 0) continue;
+            vec2 c = carried(k, hit);
+            vec3 off = p + v * c.x - vec3(0, gravity * c.y, 0) - s.end.xyz;
+            if (abs(dot(off, s.size.xyz)) > s.end.w || abs(dot(off, cross(s.start.xyz, s.size.xyz))) > s.size.w) continue;
+            first = hit;
+            which = int(i);
+        }
+        if (which < 0) break;
+        vec3 n = looks[start + which].start.xyz;
+        vec2 c = carried(k, first);
+        p += v * c.x - vec3(0, gravity * c.y, 0);
+        v = v * (1 - k * c.x) - vec3(0, gravity * c.x, 0);
+        float into = min(dot(v, n), 0);
+        t -= first;
+        float back = -into * b.bounce;
+        if (back < n.y * gravity * 0.04 || bounces == 7) return p;
+        v = (v - n * into) * (1 - b.grip) + n * back;
+    }
+    vec2 c = carried(k, t);
+    return p + v * c.x - vec3(0, gravity * c.y, 0);
+}
 
 // Fills in particle id and returns its key for sorting, or kNone if there is nothing to see.
 uint place(uint id) {
@@ -58,13 +127,7 @@ uint place(uint id) {
     float speed = b.cone.x * (1 - b.motion.z * random());
     vec3 p = b.originAge.xyz - b.travelStep.xyz * early + turned(b.turn, vec3(outward * cos(around), 0, outward * sin(around)));
     vec3 v = turned(b.turn, vec3(r * cos(a), z, r * sin(a))) * speed;
-    float k = b.motion.y;
-    if (k * t > 1e-3) {
-        float gone = (1 - exp(-k * t)) / k;
-        p += v * gone - vec3(0, b.motion.x * (t - gone) / k, 0);
-    } else {
-        p += v * t - vec3(0, 0.5 * b.motion.x * t * t, 0);
-    }
+    p = fly(p, v, t, b);
     Look look = looks[b.look];
     float aged = t / life;
     float size = mix(look.size.x, look.size.y, aged);

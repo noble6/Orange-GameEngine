@@ -1293,6 +1293,45 @@ int Editor::selfTest() {
         const double back = redness(-9, 180);
         std::printf("smoke: %u particles, %.0f%% red from the blue side, %.0f%% from the red side\n", app_.renderer.stats().particles, front * 100, back * 100);
         check(app_.renderer.stats().particles > 10000 && enough && front < 0.02 && back > 0.98, "smoke is sorted by distance");
+
+        // Above a floor that cannot be seen, looking only at what is below it. Nothing may get there.
+        s.clear();
+        const Entity ground = s.create("Ground");
+        s.add<Collider>(ground).size = {30, 1, 30};
+        const Entity eye = s.create("Eye");
+        s.add<Camera>(eye);
+        s.transform(eye).position = Vec3{0, -4.5f, 14};
+        const Entity rain = s.create("Rain");
+        s.transform(rain).position = Vec3{0, 2, 0};
+        ParticleEmitter& p = s.add<ParticleEmitter>(rain);
+        p.rate = 7000;
+        p.lifetime = 2;
+        p.gravity = 10;
+        p.spread = 80;
+        p.sizeStart = p.sizeEnd = 0.25f;
+        p.additive = false;
+        p.glow = 1;
+        p.colorStart = p.colorEnd = Vec4{1, 0, 0, 1};
+        const auto below = [&](bool collide) {
+            s.get<ParticleEmitter>(s.find("Rain"))->collide = collide;
+            play();
+            frames(120);
+            const Picture seen = shoot();
+            show(collide ? "rain_bounce" : "rain_fall");
+            stop();
+            double red = 0;
+            for (int y = seen.h * 30 / 100; y < seen.h * 60 / 100; ++y) {
+                for (int x = seen.w * 16 / 100; x < seen.w * 70 / 100; ++x) {
+                    const std::size_t i = static_cast<std::size_t>((y * seen.w + x) * 3);
+                    red += seen.rgb[i] > seen.rgb[i + 2] + 25;  // The sky is blue.
+                }
+            }
+            return red;
+        };
+        const double falling = below(false);
+        const double bouncing = below(true);
+        std::printf("rain: %.0f pixels below the ground without collisions, %.0f with\n", falling, bouncing);
+        check(falling > 1000 && bouncing == 0, "particles bounce off the ground");
         camera.position = home;
         camera.yaw = yaw;
         camera.pitch = pitch;

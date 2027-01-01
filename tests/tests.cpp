@@ -2619,6 +2619,53 @@ void testParticles() {
     p.burst = 1e9f;
     burst();
     CHECK(w.particles.count() == ParticleSystem::kMaxPerEmitter);
+
+    // They bounce off boxes and off a mesh, and fall past the edge of a table.
+    for (const bool mesh : {false, true}) {
+        World v;
+        Scene& t = v.scene;
+        const auto box = [&](const Vec3& at, const Vec3& size) {
+            const Entity b = t.create("Box");
+            t.transform(b).position = at;
+            t.transform(b).scale = size;
+            t.add<MeshRenderer>(b).mesh = "builtin:cube";
+            t.add<Collider>(b).shape = mesh ? Collider::Mesh : Collider::Box;
+        };
+        box({0, -0.5f, 0}, {40, 1, 40});
+        box({0, 0.95f, 0}, {2, 0.1f, 2});  // A table.
+        box({4, 2, 0}, {0.2f, 4, 20});     // A wall.
+        const Entity fountain = t.create("Fountain");
+        t.transform(fountain).position = {0, 1.5f, 0};
+        ParticleEmitter& q = t.add<ParticleEmitter>(fountain);
+        q.rate = 3000;
+        q.lifetime = 3;
+        q.speed = 5;
+        q.spread = 60;
+        q.gravity = 10;
+        q.sizeStart = 0;
+        q.collide = true;
+        v.startPlay(1);
+        for (int i = 0; i < 200; ++i) v.tick();
+        v.particles.write(t, 0, births, looks, ordered);
+        std::size_t all = 0, through = 0, onTable = 0, onFloor = 0, behind = 0, inside = 0;
+        for (const ParticleBirth& b : births) {
+            CHECK(b.surfaces % 32 >= 3 && b.surfaces % 32 <= ParticleSystem::kMaxSurfaces);
+            for (std::uint32_t i = 0; i < b.count; ++i) {
+                Vec3 at;
+                float aged = 0;
+                if (!ParticleSystem::place(b, i, at, aged, &looks)) continue;
+                ++all;
+                through += at.y < -0.01f;
+                behind += at.x > 3.95f && at.y < 3.9f;
+                inside += std::fabs(at.x) < 0.98f && std::fabs(at.z) < 0.98f && at.y > 0.91f && at.y < 0.98f;
+                onTable += std::fabs(at.x) < 1 && std::fabs(at.z) < 1 && std::fabs(at.y - 1) < 0.01f;
+                onFloor += std::fabs(at.y) < 0.01f;
+            }
+        }
+        std::printf("bouncing off %s: %zu alive, %zu through the floor, %zu behind the wall, %zu in the table, %zu rest on it, %zu on the floor\n", mesh ? "meshes" : "boxes", all, through, behind, inside, onTable, onFloor);
+        CHECK(all > 5000 && through * 200 <= all && behind * 200 <= all && inside * 200 <= all && onTable > 20 && onFloor > 500);
+        v.stopPlay();
+    }
 }
 
 // Stages follow each other strictly, and every block of each is done once.

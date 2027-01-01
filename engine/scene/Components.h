@@ -317,6 +317,9 @@ struct ParticleEmitter {
     Vec4 colorEnd{1.0f, 0.1f, 0.0f, 0.0f};
     float glow = 3.0f;
     bool additive = true;
+    bool collide = false;
+    float bounce = 0.4f;
+    float grip = 0.2f;
 
     template <class V>
     void reflect(V& v) {
@@ -338,6 +341,9 @@ struct ParticleEmitter {
         v.field("colorEnd", colorEnd, kind(FieldKind::Color));
         v.field("glow", glow, range(0.0f, 100.0f, 0.05f));
         v.field("additive", additive);
+        v.field("collide", collide, tooltip("Bounce off colliders that stand still. While playing"));
+        v.field("bounce", bounce, range(0.0f, 1.0f, 0.01f, "Speed that is left after hitting something. 0 = stay there"));
+        v.field("grip", grip, range(0.0f, 1.0f, 0.01f, "Speed along a surface that is lost with each hit"));
     }
 };
 
