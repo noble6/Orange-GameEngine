@@ -62,6 +62,9 @@ public:
         scene.prefabs = [this](const std::string& file) { return prefabEntities(file); };
     }
 
+    // For a game: zones are packed up while the file is read, and only what is near is ever there. The editor and whoever
+    // needs all of a scene uses scene.loadFile.
+    bool loadScene(const std::string& path);
     void startPlay(unsigned seed = 1234);
     void stopPlay(bool keepMusic = false);
     void frame(float dt);  // Real time: runs as many ticks as needed.

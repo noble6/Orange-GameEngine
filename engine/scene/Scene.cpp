@@ -6,6 +6,7 @@
 #include <fstream>
 #include <random>
 
+#include "engine/core/Jobs.h"
 #include "engine/core/Log.h"
 
 namespace orange {
@@ -505,6 +506,113 @@ bool Scene::saveFile(const std::string& path) {
     return true;
 }
 
+namespace {
+
+// Cuts the text of a scene file into that of its entities, without understanding more of it than it has to.
+class SceneCutter {
+public:
+    std::vector<std::string> entities;  // Complete ones, to be taken by whoever reads them.
+    std::string rest;                   // The file without them.
+    bool good = true;
+
+    void add(const char* p, const char* end) {
+        const char* from = p;  // What is not kept anywhere yet.
+        const auto keep = [&](const char* to) {
+            if (depth_ >= 2 && inList_) entity_.append(from, to);
+            else if (!inList_) rest.append(from, to);
+            from = to;
+        };
+        for (; p < end; ++p) {
+            const char c = *p;
+            if (text_) {
+                if (escaped_) escaped_ = false;
+                else if (c == '\\') escaped_ = true;
+                else if (c == '"') {
+                    text_ = false;
+                    if (depth_ == 1 && !inList_) key_ = word_;
+                    continue;
+                }
+                if (depth_ == 1 && word_.size() < 16) word_ += c;
+                continue;
+            }
+            switch (c) {
+                case '"':
+                    text_ = true;
+                    word_.clear();
+                    good = good && !(inList_ && depth_ == 1);
+                    break;
+                case '[':
+                    if (depth_ == 1 && !inList_ && key_ == "entities") {
+                        keep(p + 1);
+                        inList_ = true;
+                    } else {
+                        ++depth_;
+                    }
+                    break;
+                case '{':
+                    if (inList_ && depth_ == 1) from = p;
+                    ++depth_;
+                    break;
+                case ']':
+                    if (inList_ && depth_ == 1) {
+                        from = p;
+                        inList_ = false;
+                        key_.clear();
+                    } else {
+                        --depth_;
+                    }
+                    break;
+                case '}':
+                    if (inList_ && depth_ == 2) {
+                        keep(p + 1);
+                        entities.push_back(std::move(entity_));
+                        entity_.clear();
+                    }
+                    --depth_;
+                    break;
+                case ' ': case '\n': case '\t': case '\r': case ',': break;
+                default: good = good && !(inList_ && depth_ == 1);
+            }
+        }
+        keep(end);
+    }
+
+private:
+    int depth_ = 0;
+    bool text_ = false;
+    bool escaped_ = false;
+    bool inList_ = false;
+    std::string word_, key_, entity_;
+};
+
+// A whole file, on all cores if it is a large one.
+Json readScene(std::istream& in) {
+    std::string text;
+    std::vector<char> block(1 << 20);
+    while (in) {
+        in.read(block.data(), static_cast<std::streamsize>(block.size()));
+        text.append(block.data(), static_cast<std::size_t>(in.gcount()));
+    }
+    if (text.size() > std::size_t{1} << 20) {
+        SceneCutter cutter;
+        cutter.add(text.data(), text.data() + text.size());
+        Json whole = Json::parse(cutter.rest, nullptr, false);
+        if (cutter.good && whole.is_object() && whole.contains("entities")) {
+            Json list = Json::array();
+            auto& items = list.get_ref<Json::array_t&>();
+            items.resize(cutter.entities.size());
+            Jobs::inPieces(items.size(), 64, [&](std::size_t i) { items[i] = Json::parse(cutter.entities[i], nullptr, false); });
+            if (std::none_of(items.begin(), items.end(), [](const Json& i) { return i.is_discarded(); })) {
+                whole["entities"] = std::move(list);
+                return whole;
+            }
+        }
+    }
+    return Json::parse(text);  // Says what is wrong and where.
+}
+
+}  // namespace
+
 bool Scene::loadFile(const std::string& path) {
     std::ifstream in(path);
     if (!in) {
@@ -513,7 +621,7 @@ bool Scene::loadFile(const std::string& path) {
     }
     std::string error;
     try {
-        if (load(unpackPrefabs(Json::parse(in), prefabs), &error)) {
+        if (load(unpackPrefabs(readScene(in), prefabs), &error)) {
             return true;
         }
     } catch (const std::exception& e) {
@@ -521,6 +629,60 @@ bool Scene::loadFile(const std::string& path) {
     }
     ORANGE_ERROR("Cannot load scene %s: %s", path.c_str(), error.c_str());
     return false;
+}
+
+bool Scene::loadPieces(const std::string& path, const std::function<void(const std::vector<Entity>&)>& piece) {
+    constexpr std::size_t kPiece = 4096;
+    std::ifstream in(path, std::ios::binary);
+    if (!in) return false;
+    clear();
+    environment = Environment{};
+    SceneCutter cutter;
+    std::uint64_t place = 0;
+    std::vector<Entity> fresh;
+    const auto take = [&]() -> bool {
+        if (cutter.entities.empty()) return true;
+        std::vector<Json> items(cutter.entities.size());
+        Jobs::inPieces(items.size(), 64, [&](std::size_t i) { items[i] = Json::parse(cutter.entities[i], nullptr, false); });
+        cutter.entities.clear();
+        bool packed = false;
+        for (const Json& item : items) {
+            if (!item.is_object()) return false;
+            packed = packed || (item.contains("prefab") && !item.contains("components"));
+        }
+        if (packed) items = unpackPrefabs(Json{{"entities", std::move(items)}}, prefabs)["entities"].get<std::vector<Json>>();
+        fresh.clear();
+        for (const Json& item : items) {
+            ++place;
+            const std::string named = textOr(item, "parent", "");
+            const Entity parent = named.empty() ? kNoEntity : findUuid(uuidFromString(named));
+            // Parents come first in what the editor writes. The rest is for loadFile.
+            if (item.contains("packed") || (!named.empty() && !valid(parent))) return false;
+            const Entity e = loadEntity(item, true, place * 0x9E3779B97F4A7C15ull);
+            if (valid(parent)) {
+                roots_.pop_back();
+                transform(e).parent = parent;
+                transform(parent).children.push_back(e);
+            }
+            fresh.push_back(e);
+        }
+        piece(fresh);
+        return true;
+    };
+    std::vector<char> block(1 << 20);
+    while (in && cutter.good) {
+        in.read(block.data(), static_cast<std::streamsize>(block.size()));
+        cutter.add(block.data(), block.data() + in.gcount());
+        if (cutter.entities.size() >= kPiece && !take()) return false;
+    }
+    const Json rest = Json::parse(cutter.rest, nullptr, false);
+    if (!cutter.good || !rest.is_object() || !rest.contains("entities") || !take()) return false;
+    if (const auto env = rest.find("environment"); env != rest.end()) {
+        JsonReader r{*env};
+        environment.reflect(r);
+    }
+    updateTransforms();
+    return true;
 }
 
 }  // namespace orange

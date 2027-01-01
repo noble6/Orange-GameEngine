@@ -36,3 +36,17 @@ Measured with 39,803 entities in 200 blocks, 1,600 of them walking characters, d
 | Entities at a time | 39,803 | about 4,400 |
 
 The fast version also shows less: beyond the distance there is nothing. Choose it so that fog or hills hide the border.
+
+## Worlds with a million things
+
+A game reads its scene a few thousand entities at a time and packs every zone as soon as it is complete. So what is far away is never in memory as a whole, and a packed entity takes about 30 bytes instead of 700. Measured on the same computer, with boxes in rooms in houses, every second one with a collider and every tenth a body:
+
+| | 104,401 entities, all read first | 104,401 | 1,044,001 |
+| --- | --- | --- | --- |
+| Memory at most | 666 MB | 33 MB | 76 MB |
+| Reading the file | 1.3 s | 1.6 s | 9.8 s |
+| Starting | 693 ms | 7 ms | 7 ms |
+| Tick | 0.54 ms | 0.51 ms | 1.32 ms |
+| Longest tick of 600 | 34.9 ms | 2.7 ms | 1.7 ms |
+
+This needs nothing from you, but a few things need all of a scene at once: the editor, a **NavArea**, hosting and recording from the command line, and a scene file that was not written by the editor and names children before their parents. Then all of it is read first, and zones are packed after that.

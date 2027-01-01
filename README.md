@@ -35,7 +35,7 @@ A game engine and editor for Linux, written in C++20 and Vulkan, that treats per
 * **Physics:** on all cores with the same result each time, terrain, boxes, spheres, capsules and triangle meshes, joints with motors, limits, springs and breaking force, triggers, character controller, ray casts
 * **Scripts of nodes:** steps joined by wires, for those who do not write code. They become Lua, call Lua and are called by it, and light up with their values while the game runs, see [docs/script-nodes.md](docs/script-nodes.md)
 * **Scripting:** Lua 5.4 with properties in the Inspector
-* **Large worlds:** zones that are packed up while the camera is far away and come back as they were, in portions, without separate level files
+* **Large worlds:** zones that are packed up while the camera is far away and come back as they were, in portions, without separate level files. A world of a million entities runs in 80 MB
 * **Playing together:** up to 8 people, without network code in the scripts. Only input travels, as every machine computes the same world. Own keys act at once also over slow connections: a guest runs ahead and corrects itself
 * **Audio:** echo and muffling measured from the level itself, streamed Ogg Vorbis music, WAV files and synthesized effects, groups with ducking, Doppler shift, mixer panel
 * **Node materials:** rust, bricks, lava or a shield from patterns, pictures and math, with a picture on every node and its cost in plain numbers, see [docs/materials.md](docs/materials.md)

@@ -3654,6 +3654,48 @@ void testHeap() {
 }
 
 // A walk along houses that are only there while the camera is near.
+// Whatever goes into a packer comes out the same, down to the type of each number.
+void testJsonPacker() {
+    std::mt19937 rng(4);
+    const auto any = [&](const auto& self, int depth) -> Json {
+        static const char* const names[] = {"position", "rotation", "Transform", "id", "x", "", "a name with \"quotes\" and \xC3\xA4"};
+        switch (rng() % (depth > 0 ? 12 : 9)) {
+            case 0: return nullptr;
+            case 1: return rng() % 2 == 0;
+            case 2: return static_cast<std::int64_t>(rng()) * (rng() % 2 == 0 ? 1 : -1) * (rng() % 2 == 0 ? 1 : 1000000000ll);
+            case 3: return std::numeric_limits<std::uint64_t>::max() - rng() % 3;
+            case 4: return static_cast<double>(static_cast<float>(rng()) * 0.001f);
+            case 5: return static_cast<double>(rng()) / 3.0;
+            case 6: return rng() % 2 == 0 ? -0.0 : 1e300;
+            case 7: return names[rng() % std::size(names)];
+            case 8: return rng() % 2 == 0 ? uuidToString(rng() * 77777777777ull) : std::string(rng() % 300, static_cast<char>('a' + rng() % 20));
+            case 9: {
+                Json list = Json::array();
+                for (std::uint32_t i = rng() % 5; i > 0; --i) list.push_back(rng() % 2 == 0 ? Json(static_cast<double>(static_cast<float>(i) * 0.1f)) : self(self, depth - 1));
+                return list;
+            }
+            default: {
+                Json o = Json::object();
+                for (std::uint32_t i = rng() % 5; i > 0; --i) o[names[rng() % std::size(names)]] = self(self, depth - 1);
+                return o;
+            }
+        }
+    };
+    JsonPacker packer;
+    std::vector<std::pair<Json, std::vector<std::uint8_t>>> all;
+    for (int i = 0; i < 4000; ++i) {
+        Json j = any(any, 5);
+        std::vector<std::uint8_t> bytes = packer.pack(j);
+        all.emplace_back(std::move(j), std::move(bytes));
+    }
+    bool same = true;
+    for (const auto& [json, bytes] : all) {
+        const Json back = packer.unpack(bytes);
+        same = same && back == json && back.dump() == json.dump() && back.type() == json.type();
+    }
+    CHECK(same && packer.shared() > 20);
+}
+
 void testZones() {
     const TempFolder folder("zones");
     fs::create_directories(folder.path / "scripts");
@@ -3735,6 +3777,80 @@ return D)");
     };
     const std::uint64_t once = walk(true);
     CHECK(once != 0 && once == walk(false));
+}
+
+// A large scene is packed while it is read. What is there afterwards is the same as if all of it had been there once.
+void testLargeScene() {
+    const TempFolder folder("large");
+    const std::string file = (folder.path / "world.scene").string();
+    std::size_t all = 0;
+    Entity far = kNoEntity;
+    {
+        Scene s;
+        s.seedUuids(4);
+        s.environment.fogDensity = 0.0123f;
+        const Entity city = s.create("City");
+        for (int z = 0; z < 300; ++z) {
+            const Entity house = s.create("House " + std::to_string(z), z % 3 == 0 ? city : kNoEntity);
+            s.add<Zone>(house).distance = 50;
+            s.transform(house).position = Vec3{static_cast<float>(z % 20) * 40, 0, static_cast<float>(z / 20) * 40};
+            for (int k = 0; k < 30; ++k) {
+                const Entity wall = s.create("Wall", house);
+                s.transform(wall).position = Vec3{static_cast<float>(k % 6) * 1.5f, static_cast<float>(k / 6), 0};
+                s.add<MeshRenderer>(wall);
+                s.add<Collider>(wall);
+                if (k % 5 == 0) s.add<RigidBody>(s.create("Loose", wall));
+            }
+            far = house;
+        }
+        // The camera comes last.
+        const Entity eye = s.create("Eye");
+        s.add<Camera>(eye);
+        s.transform(eye).position = Vec3{200, 2, 200};
+        for (const Entity e : s.pool<Transform>().entities()) s.markDirty(e);
+        s.updateTransforms();
+        all = s.entityCount();
+        CHECK(s.saveFile(file));
+    }
+    CHECK(far != kNoEntity);
+    World whole;
+    whole.assets.setRoot(folder.path);
+    CHECK(whole.scene.loadFile(file));
+    World lean;
+    lean.assets.setRoot(folder.path);
+    CHECK(lean.loadScene("world.scene"));
+    CHECK(whole.scene.entityCount() == all && lean.scene.entityCount() < all / 5 && lean.scene.environment.fogDensity == whole.scene.environment.fogDensity);
+    whole.startPlay(1);
+    lean.startPlay(1);
+    const auto listed = [](World& w) {
+        std::map<std::string, std::string> out;
+        const Json json = w.scene.save();
+        for (const Json& e : json["entities"]) out[e["id"].get<std::string>()] = e.dump();
+        return out;
+    };
+    bool same = true;
+    std::size_t most = 0;
+    for (int i = 0; i < 400; ++i) {
+        for (World* w : {&whole, &lean}) {
+            const Entity eye = w->scene.find("Eye");
+            w->scene.transform(eye).position = Vec3{static_cast<float>(i) * 2, 2, static_cast<float>(i)};
+            w->scene.markDirty(eye);
+            w->tick();
+        }
+        most = std::max(most, lean.scene.entityCount());
+        if (i % 40 == 0) same = same && listed(whole) == listed(lean);
+        same = same && whole.scene.entityCount() == lean.scene.entityCount() && whole.zones.packedEntities() == lean.zones.packedEntities() && whole.physics.stats().bodies == lean.physics.stats().bodies;
+    }
+    CHECK(same && most < all / 5);
+    std::printf("  %zu entities, at most %zu at a time, %zu kB packed\n", all, most, lean.zones.packedBytes() / 1024);
+    // A file in another order is read as a whole instead.
+    Json json;
+    std::ifstream(file) >> json;
+    std::reverse(json["entities"].begin(), json["entities"].end());
+    std::ofstream(folder.path / "other.scene") << json;
+    CHECK(lean.loadScene("other.scene") && lean.scene.entityCount() == all);
+    folder.write("broken.scene", "{\"entities\": [{\"components\": {\"Zone\": {}}}, 7");
+    CHECK(!lean.loadScene("broken.scene"));
 }
 
 // Bodies follow the scene piece by piece. The result has to be that of a world that starts with the scene as it is.
@@ -4679,7 +4795,7 @@ void testNavigation() {
     }
 }
 
-const std::pair<const char*, void (*)()> kTests[] = {{"scene", testScene}, {"prefabs", testPrefabs}, {"serialization", testSerialization}, {"physics", testPhysics}, {"characters", testCharacters}, {"mesh_colliders", testMeshColliders}, {"animation", testAnimation}, {"animation_graph", testAnimationGraph}, {"terrain", testTerrain}, {"scatter", testScatter}, {"decals", testDecals}, {"water", testWater}, {"sequence", testSequence}, {"ragdoll", testRagdoll}, {"limbs", testLimbs}, {"crowd", testCrowd}, {"body_tree", testBodyTree}, {"body_changes", testBodyChanges}, {"zones", testZones}, {"stages", testStages}, {"particles", testParticles},
+const std::pair<const char*, void (*)()> kTests[] = {{"scene", testScene}, {"prefabs", testPrefabs}, {"serialization", testSerialization}, {"physics", testPhysics}, {"characters", testCharacters}, {"mesh_colliders", testMeshColliders}, {"animation", testAnimation}, {"animation_graph", testAnimationGraph}, {"terrain", testTerrain}, {"scatter", testScatter}, {"decals", testDecals}, {"water", testWater}, {"sequence", testSequence}, {"ragdoll", testRagdoll}, {"limbs", testLimbs}, {"crowd", testCrowd}, {"body_tree", testBodyTree}, {"body_changes", testBodyChanges}, {"zones", testZones}, {"large_scene", testLargeScene}, {"json_packer", testJsonPacker}, {"stages", testStages}, {"particles", testParticles},
     {"material_graph", testMaterialGraph}, {"sculpting", testSculpting}, {"flow", testFlow}, {"unwrapping", testUnwrapping}, {"text_field", testTextField}, {"bending_lods", testBendingLods}, {"shapes", testShapes}, {"paths", testPaths}, {"navigation_start", testNavigationStart}, {"together", testTogether}, {"prediction", testPrediction}, {"lobby", testLobby}, {"strangers", testStrangers}, {"heap", testHeap}, {"tape", testTape}, {"world_state", testWorldState}, {"lua_order", testLuaOrder}, {"island_game", testIslandGame}, {"navigation", testNavigation}, {"joints", testJoints}, {"audio", testAudio}, {"acoustics", testAcoustics}, {"scripts", testScripts}, {"script_budget", testScriptBudget}, {"script_kit", testScriptKit}, {"assets", testAssets}, {"textures", testTextures}, {"import", testImport}, {"blender_import", testBlenderImport}, {"model_export", testModelExport}, {"shape_keys", testShapeKeys}, {"compressed_models", testCompressedModels}, {"import_hash", testHash}, {"jobs", testJobs},
                                                      {"render_graph", testRenderGraph}, {"audit", testAudit}, {"determinism", testDeterminism}, {"frame_rate", testFrameRate}};
 

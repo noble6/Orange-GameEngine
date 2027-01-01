@@ -70,6 +70,7 @@ target_compile_options(orange_draco PRIVATE -w)
 
 # ---- Engine ----------------------------------------------------------------------------------------
 add_library(orange_engine STATIC
+    engine/core/JsonPacker.cpp
     engine/core/Log.cpp
     engine/core/Jobs.cpp
     engine/scene/Scene.cpp

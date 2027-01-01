@@ -1,5 +1,6 @@
 #pragma once
 
+#include <functional>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -184,6 +185,10 @@ public:
     bool load(const Json& json, std::string* error = nullptr);
     bool saveFile(const std::string& path);
     bool loadFile(const std::string& path);
+    // The same for large files, a few thousand entities at a time. piece gets each lot, in the order of the file, and may
+    // destroy any of them again. False if the file is not as the editor writes it, or has to be read as a whole. Then
+    // nobody has been told, and loadFile may still work.
+    bool loadPieces(const std::string& path, const std::function<void(const std::vector<Entity>&)>& piece);
     Entity duplicate(Entity e);
 
     Environment environment;

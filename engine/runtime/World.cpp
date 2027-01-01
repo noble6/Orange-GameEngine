@@ -29,6 +29,7 @@ void World::startPlay(unsigned seed) {
     scene.seedUuids(seed);
     scene.updateTransforms();
     particles.clear();
+    zones.arrive(*this);
     // Before physics and navigation look at what is there. In the editor all of it has long been made.
     terrains.sync(scene, assets);
     shapes.sync(scene, assets);
@@ -374,12 +375,43 @@ const std::vector<FoundGame>& World::findGames(const std::vector<int>& ports) {
     return finder_->look(content_, ports);
 }
 
+namespace {
+
+// Whether a file has one of these words in it, without taking all of it into memory.
+std::vector<bool> mentions(const std::string& file, const std::vector<std::string>& words) {
+    std::vector<bool> found(words.size());
+    std::ifstream in(file, std::ios::binary);
+    std::string part;
+    std::vector<char> more(1 << 20);
+    while (in) {
+        in.read(more.data(), static_cast<std::streamsize>(more.size()));
+        if (part.size() > 64) part.erase(0, part.size() - 64);  // A word may lie across two parts.
+        part.append(more.data(), static_cast<std::size_t>(in.gcount()));
+        for (std::size_t i = 0; i < words.size(); ++i) found[i] = found[i] || part.find(words[i]) != std::string::npos;
+    }
+    return found;
+}
+
+}  // namespace
+
+bool World::loadScene(const std::string& path) {
+    const std::string file = assets.resolve(path).string();
+    zones.clear();
+    // Navigation has to see all of the ground once.
+    const std::vector<bool> has = mentions(file, {"\"Zone\"", "\"NavArea\""});
+    if (has[0] && !has[1]) {
+        if (scene.loadPieces(file, [this](const std::vector<Entity>& fresh) { zones.take(*this, fresh); })) return true;
+        zones.clear();
+    }
+    return scene.loadFile(file);
+}
+
 void World::changeScene() {
     if (nextScene_.empty() || guessing_) return;
     const std::string path = std::move(nextScene_);
     nextScene_.clear();
     stopPlay(true);
-    if (scene.loadFile(assets.resolve(path).string())) startPlay(seed_);
+    if (loadScene(path)) startPlay(seed_);
     else quitRequested = true;
 }
 

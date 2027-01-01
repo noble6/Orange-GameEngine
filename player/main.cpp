@@ -290,6 +290,8 @@ int main(int argc, char** argv) {
         world.audio.setRoot(project.root);
         world.audio.load(project.audio);
         if (!o.replay.empty()) return tape.load(o.replay);
+        // A recording and the others who play along need the whole scene.
+        if (!o.audit && o.record.empty() && o.host == 0 && o.join.empty() && o.overrides.empty()) return world.loadScene(project.startScene);
         return world.scene.loadFile(world.assets.resolve(project.startScene).string()) && applyOverrides(world, o.overrides);
     };
 
