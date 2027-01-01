@@ -495,6 +495,60 @@ int Editor::selfTest() {
         frames(2);
     }
 
+    // .blend files are converted by Blender, for which a small program stands in here. To test with the real one,
+    // name a .blend file in ORANGE_TEST_BLEND.
+    {
+        const Json start = s.save();
+        const std::size_t steps = undo_.size();
+        const char* real = std::getenv("ORANGE_TEST_BLEND");
+        const fs::path file = root / "models" / "thing.blend";
+        const fs::path answer = root / "answer.gltf";
+        const fs::path program = root / "blender.sh";
+        const auto made = [&](const char* name) { std::ofstream(answer) << R"({"asset": {"version": "2.0"}, "scene": 0, "scenes": [{"nodes": [0]}], "nodes": [{"name": ")" << name << R"("}]})"; };
+        const auto later = [&](const fs::path& p) { fs::last_write_time(p, fs::last_write_time(p) + std::chrono::seconds(2)); };
+        const auto until = [&](const std::function<bool()>& done) {
+            for (int i = 0; i < 6000 && !done(); ++i) {
+                pollTimer_ = 1;
+                frames(1);
+                if (i > 30) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            }
+            return done();
+        };
+        if (real == nullptr) {
+            std::ofstream(program) << "#!/bin/sh\nfor last; do :; done\n[ -f '" << answer.string() << "' ] || { echo 'Error: nothing there'; exit 1; }\ncp '" << answer.string() << "' \"$last\"\n";
+            fs::permissions(program, fs::perms::owner_all);
+            setenv("ORANGE_BLENDER", program.c_str(), 1);
+            std::ofstream(file) << "a scene";
+            made("First");
+        } else {
+            fs::copy_file(real, file);
+        }
+        const Vec3 here{3, 0, 0};
+        const std::size_t others = s.entityCount();
+        instantiateAsset("models/thing.blend", &here);
+        check(until([&] { return s.entityCount() > others; }), "a .blend file is placed once it is converted");
+        check(s.info(s.instanceOf(primary())).prefab == "models/thing.blend.glb" && s.info(primary()).name == "thing" && s.transform(primary()).position.x == 3, "and linked to what was made of it");
+        if (real != nullptr) std::printf("the .blend file has %zu objects, %zu lights\n", s.entityCount() - others, s.pool<Light>().size());
+        if (real == nullptr) {
+            check(s.find("First") != kNoEntity, "its objects are there");
+            made("Second");
+            later(file);
+            check(until([&] { return s.find("Second") != kNoEntity; }) && s.find("First") == kNoEntity, "saving it again updates the scene");
+            fs::remove(answer);
+            later(file);
+            const int errors = Log::errorCount();
+            check(until([&] { return Log::errorCount() > errors; }) && s.find("Second") != kNoEntity, "a file that cannot be converted changes nothing");
+            std::string message;
+            check(renameAsset("models/thing.blend", "models/other.blend", message) && fs::exists(root / "models" / "other.blend.glb") && s.info(s.instanceOf(s.find("Second"))).prefab == "models/other.blend.glb", "renaming takes the model along");
+            unsetenv("ORANGE_BLENDER");
+        }
+        s.load(start);
+        select(kNoEntity);
+        undo_.resize(std::min(steps, undo_.size()));
+        redo_.clear();
+        frames(2);
+    }
+
     // Linked prefabs: a lamp post with a lamp, placed twice.
     {
         const Json start = s.save();

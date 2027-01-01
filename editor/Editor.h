@@ -24,7 +24,7 @@ constexpr ImU32 kAccent = IM_COL32(255, 138, 30, 255);
 constexpr const char* kAssetPayload = "ORANGE_ASSET";
 constexpr const char* kEntityPayload = "ORANGE_ENTITY";
 
-enum class AssetType { Folder, Scene, Prefab, Script, Material, Texture, Model, Animation, Terrain, Sound, Recording, Other };
+enum class AssetType { Folder, Scene, Prefab, Script, Material, Texture, Model, Blend, Animation, Terrain, Sound, Recording, Other };
 AssetType assetType(const std::filesystem::path& path);
 const char* assetIcon(AssetType type);
 ImU32 assetColor(AssetType type);
@@ -337,6 +337,16 @@ private:
     bool environmentEditing_ = false;
     Json playSnapshot_;
     std::vector<int> games_;  // Processes that Play together has started.
+    struct Blend {
+        int process = 0;
+        std::filesystem::file_time_type reading{};  // How old the file was that is or was converted.
+        std::vector<std::function<void()>> waiting;
+    };
+    std::map<std::string, Blend> blends_;
+    void findBlends();
+    void pollBlends();
+    std::string blendModel(const std::string& name, std::function<void()> then);
+    void openBlender(const std::string& name);
     Tape tape_;  // The play session, to go back in it.
     std::int64_t seekTarget_ = -1;
     std::vector<std::uint64_t> seekSelection_;

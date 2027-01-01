@@ -45,4 +45,6 @@ if(ORANGE_BUILD_ENGINE)
         b787011f81b4b3069c2f9065b7c191efdd4189a49be32ba5282dd5579f05261a)
     orange_fetch(cgltf https://github.com/jkuhlmann/cgltf/archive/refs/tags/v1.15.tar.gz
         84e352092e5cd6aab7f66de62ddb66beb5e6f18d412ca9d12950d7a55bfef25a)
+    orange_fetch(draco https://github.com/google/draco/archive/refs/tags/1.5.7.tar.gz
+        bf6b105b79223eab2b86795363dfe5e5356050006a96521477973aba8f036fe1)
 endif()

@@ -16,6 +16,7 @@
 #include <sstream>
 #include <unordered_set>
 
+#include "engine/assets/GltfCompression.h"
 #include "engine/assets/Primitives.h"
 #include "engine/core/Log.h"
 #include "engine/scene/Scene.h"
@@ -202,8 +203,11 @@ void AssetLibrary::setRoot(const fs::path& root) {
     }
     for (const auto& [name, id] : materialIds_) {
         if (builtin(name)) continue;
+        materials_[static_cast<std::size_t>(id)] = MaterialAsset{};
         materials_[static_cast<std::size_t>(id)].name = "builtin:gone";
-        materials_[static_cast<std::size_t>(id)].modified = {};
+    }
+    for (const auto& [name, id] : meshIds_) {
+        if (!builtin(name)) replaceMesh(id, MeshAsset{});
     }
     for (auto* ids : {&textureIds_, &materialIds_, &meshIds_}) std::erase_if(*ids, [&](const auto& item) { return !builtin(item.first); });
     models_.clear();
@@ -1128,7 +1132,8 @@ bool AssetLibrary::loadModelFile(const std::string& path) {
     Json prefab{{"version", 1}, {"entities", Json::array()}};
     Json& entities = prefab["entities"];
     const fs::path file = resolve(path);
-    const std::string stem = fs::path(path).stem().string();
+    std::string stem = fs::path(path).stem().string();
+    if (stem.ends_with(".blend")) stem.resize(stem.size() - 6);
     // Ids come from the names on the way down, so an object is known again after the file was changed.
     std::vector<std::uint64_t> ids;
     std::unordered_set<std::uint64_t> taken;
@@ -1189,6 +1194,16 @@ bool AssetLibrary::loadModelFile(const std::string& path) {
     if (cgltf_load_buffers(&options, raw, native.c_str()) != cgltf_result_success ||
         cgltf_validate(raw) != cgltf_result_success) {
         ORANGE_ERROR("Model %s is damaged or its buffers are missing", path.c_str());
+        return false;
+    }
+    for (std::size_t i = 0; i < raw->extensions_required_count; ++i) {
+        const std::string needs = raw->extensions_required[i];
+        const auto known = {"KHR_draco_mesh_compression", "EXT_meshopt_compression", "KHR_mesh_quantization", "KHR_texture_transform", "KHR_lights_punctual", "KHR_materials_unlit"};
+        if (std::find(known.begin(), known.end(), needs) == known.end()) ORANGE_WARN("Model %s needs %s, which is not supported. Parts of it may be missing", path.c_str(), needs.c_str());
+    }
+    GltfUnpacked unpacked;
+    if (const std::string trouble = unpackGltf(*raw, unpacked); !trouble.empty()) {
+        ORANGE_ERROR("Model %s: %s", path.c_str(), trouble.c_str());
         return false;
     }
 
@@ -1281,7 +1296,10 @@ bool AssetLibrary::loadModelFile(const std::string& path) {
 
     // Simplifying takes most of the time, so finished meshes are kept.
     std::uint64_t key = ImportCache::hash(raw->json, raw->json_size, kMeshVersion);
-    for (std::size_t i = 0; i < raw->buffers_count; ++i) key = ImportCache::hash(raw->buffers[i].data, raw->buffers[i].size, key);
+    for (std::size_t i = 0; i < raw->buffers_count; ++i) {
+        if (raw->buffers[i].data == nullptr) continue;  // Stands for data that is only there compressed, or is missing.
+        key = ImportCache::hash(raw->buffers[i].data, raw->buffers[i].size, key);
+    }
     std::vector<MeshAsset> kept;
     const bool cached = readMeshes(path, key, kept);
     std::vector<std::function<void()>> work;

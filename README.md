@@ -37,7 +37,7 @@ A game engine and editor for Linux, written in C++20 and Vulkan, that treats per
 * **Large worlds:** zones that are packed up while the camera is far away and come back as they were, in portions, without separate level files
 * **Playing together:** up to 8 people, without network code in the scripts. Only input travels, as every machine computes the same world
 * **Audio:** echo and muffling measured from the level itself, streamed Ogg Vorbis music, WAV files and synthesized effects, groups with ducking, Doppler shift, mixer panel
-* **Assets:** glTF, OBJ and common image formats, imported and compressed in the background, kept in a cache, and textures that stream only the detail in view
+* **Assets:** Blender files, glTF, OBJ and common image formats, imported and compressed in the background, kept in a cache, and textures that stream only the detail in view
 
 ![Beacon Island, one of the templates](docs/images/island.jpg)
 
@@ -73,7 +73,7 @@ To get a folder that runs from anywhere: `cmake --install build --prefix orange`
 
 1. Start `orange_editor` and pick a template.
 2. Press the play button, or Ctrl+P. Escape gives the mouse back.
-3. Drop a `.glb` file into the project folder and drag it from Assets into the viewport.
+3. Drop a `.glb` or `.blend` file into the project folder and drag it from Assets into the viewport.
 4. Add components in the Inspector, or press Ctrl+K and type what you want to do.
 5. File, Export game. The result is a folder with a program in it.
 

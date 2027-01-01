@@ -13,14 +13,17 @@ You can still make `.ogt` files yourself with `orange_texcomp`, for example with
 
 ## Models from Blender
 
-Export glTF (`.glb` keeps everything in one file) into the project folder and drag it from Assets into the scene. What arrives:
+Save your `.blend` file in the project folder, or drop it on the window, and drag it from Assets into the scene. Orange starts Blender without its window to convert it, which takes a few seconds, and from then on saving in Blender updates the open scene. **Edit in Blender** in its menu in Assets opens it there. What Orange made of it is the `.blend.glb` file next to it. Scenes refer to that one, so whoever only plays the game or has no Blender needs nothing else, and exported games leave the `.blend` file out. Scripts inside of a `.blend` file are not run. If Blender is not found, name its program in the variable `ORANGE_BLENDER`.
 
+Or export glTF by hand, where `.glb` keeps everything in one file. Draco and meshoptimizer compression can be read. What arrives:
+
+* The modifiers that are switched on, if you use the `.blend` file itself. When exporting by hand, tick **Apply Modifiers**.
 * Objects with their hierarchy, names, and materials: base color, roughness, metal, normal map, occlusion, and glow as a color or a picture.
 * Cut-outs such as leaves and fences, and two-sided surfaces. Holes are holes for shadows and bounced light too. Objects that use neither cost the same as before.
 * Skeletons and their clips. Distant detail levels keep the vertices that bends need.
 * Lights, with the strength they have in Blender, and cameras. Switch on **primary** for the camera that the game should use.
 
-A placed model stays linked to its file. Export again, and the open scene follows within half a second: new objects appear, removed ones go, and everything that you changed in the scene stays, such as another material or an added script. Objects are recognized by their names, so renaming one in Blender makes it a new one. **Unlink** in the Inspector makes them normal objects. While a game runs in the editor, the new version waits until you stop.
+A placed model stays linked to its file. Save or export again, and the open scene follows within half a second: new objects appear, removed ones go, and everything that you changed in the scene stays, such as another material or an added script. Objects are recognized by their names, so renaming one in Blender makes it a new one. **Unlink** in the Inspector makes them normal objects. While a game runs in the editor, the new version waits until you stop.
 
 Parts of a model are named `models/house.glb#Wall.0` for the first material of the mesh Wall, and `models/house.glb#mat:Brick` for a material. Meshes without a name, or with one that is used twice, are numbered: `#mesh3.0`, `#material2`. The numbers work for every part.
 

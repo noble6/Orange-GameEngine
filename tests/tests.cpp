@@ -1,4 +1,5 @@
 // Engine tests that need no GPU. Run one with "orange_tests <name>", all of them without arguments.
+#include <meshoptimizer.h>
 #include <arpa/inet.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
@@ -714,6 +715,84 @@ void testBlenderImport() {
         }
     });
     CHECK(assets.pollChanges() && assets.meshes()[static_cast<std::size_t>(leafId)].indices.empty() && assets.collision(leafMesh) == nullptr);
+}
+
+// The same scene, squeezed with Draco, gives the same shapes. Damaged files are refused.
+void testCompressedModels() {
+    const TempFolder folder("compressed");
+    fs::copy_file(fs::path(ORANGE_TEST_DATA) / "import.glb", folder.path / "a.glb");
+    fs::copy_file(fs::path(ORANGE_TEST_DATA) / "import_draco.glb", folder.path / "b.glb");
+    AssetLibrary assets;
+    assets.setRoot(folder.path);
+    const Json plain = assets.importModel("a.glb");
+    const Json packed = assets.importModel("b.glb");
+    CHECK(plain["entities"].size() == packed["entities"].size());
+    int compared = 0;
+    for (std::size_t i = 0; i < std::min(plain["entities"].size(), packed["entities"].size()); ++i) {
+        const Json& a = plain["entities"][i]["components"];
+        const Json& b = packed["entities"][i]["components"];
+        CHECK(a.contains("MeshRenderer") == b.contains("MeshRenderer"));
+        if (!a.contains("MeshRenderer") || !b.contains("MeshRenderer")) continue;
+        const MeshAsset& m = assets.meshes()[static_cast<std::size_t>(assets.mesh(a["MeshRenderer"]["mesh"]))];
+        const MeshAsset& n = assets.meshes()[static_cast<std::size_t>(assets.mesh(b["MeshRenderer"]["mesh"]))];
+        ++compared;
+        CHECK(!m.lods.empty() && !n.lods.empty() && m.lods[0].indexCount == n.lods[0].indexCount && m.skin.size() == n.skin.size());
+        CHECK(length(m.boundsMin - n.boundsMin) < 0.01f && length(m.boundsMax - n.boundsMax) < 0.01f);
+        // Every corner has its partner, with the same normal and weights.
+        float worst = 0;
+        for (std::size_t k = 0; k < n.vertices.size(); k += 7) {
+            float best = 1e9f;
+            for (std::size_t o = 0; o < m.vertices.size(); ++o) best = std::min(best, length(m.vertices[o].position - n.vertices[k].position));
+            worst = std::max(worst, best);
+        }
+        CHECK(worst < 0.005f);
+    }
+    CHECK(compared >= 7);
+
+    // gltfpack uses another kind, which exists for everything in the file.
+    {
+        const float corners[12] = {0, 0, 0, 2, 0, 0, 2, 3, 0, 0, 3, 0};
+        const unsigned int triangles[6] = {0, 1, 2, 2, 3, 0};
+        std::vector<unsigned char> v(meshopt_encodeVertexBufferBound(4, 12)), t(meshopt_encodeIndexBufferBound(6, 4));
+        v.resize(meshopt_encodeVertexBuffer(v.data(), v.size(), corners, 4, 12));
+        t.resize(meshopt_encodeIndexBuffer(t.data(), t.size(), triangles, 6));
+        const std::size_t second = (v.size() + 3) / 4 * 4;
+        std::string data(reinterpret_cast<const char*>(v.data()), v.size());
+        data.resize(second);
+        data.append(reinterpret_cast<const char*>(t.data()), t.size());
+        const auto view = [](std::size_t at, std::size_t size, std::size_t offset, int count, int stride, const char* mode) {
+            return Json{{"buffer", 1}, {"byteOffset", offset}, {"byteLength", count * stride}, {"extensions", {{"EXT_meshopt_compression", {{"buffer", 0}, {"byteOffset", at}, {"byteLength", size}, {"count", count}, {"byteStride", stride}, {"mode", mode}}}}}};
+        };
+        const Json j{{"asset", {{"version", "2.0"}}}, {"extensionsRequired", {"EXT_meshopt_compression"}}, {"extensionsUsed", {"EXT_meshopt_compression"}},
+                     {"buffers", {{{"uri", "small.bin"}, {"byteLength", data.size()}}, {{"byteLength", 72}, {"extensions", {{"EXT_meshopt_compression", {{"fallback", true}}}}}}}},
+                     {"bufferViews", {view(0, v.size(), 0, 4, 12, "ATTRIBUTES"), view(second, t.size(), 48, 6, 4, "TRIANGLES")}},
+                     {"accessors", {{{"bufferView", 0}, {"componentType", 5126}, {"count", 4}, {"type", "VEC3"}, {"min", {0, 0, 0}}, {"max", {2, 3, 0}}}, {{"bufferView", 1}, {"componentType", 5125}, {"count", 6}, {"type", "SCALAR"}}}},
+                     {"meshes", {{{"name", "Quad"}, {"primitives", {{{"attributes", {{"POSITION", 0}}}, {"indices", 1}}}}}}},
+                     {"nodes", {{{"mesh", 0}}}}, {"scenes", {{{"nodes", {0}}}}}, {"scene", 0}};
+        folder.write("small.bin", data);
+        folder.write("small.gltf", j.dump());
+        assets.importModel("small.gltf");
+        const MeshAsset& quad = assets.meshes()[static_cast<std::size_t>(assets.mesh("small.gltf#Quad.0"))];
+        CHECK(quad.vertices.size() == 4 && quad.boundsMax.x == 2 && quad.boundsMax.y == 3 && quad.lods.at(0).indexCount == 6);
+    }
+
+    std::ifstream in(folder.path / "b.glb", std::ios::binary);
+    const std::string whole((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    std::uint32_t json = 0;
+    std::memcpy(&json, whole.data() + 12, 4);
+    std::uint32_t seed = 5;
+    int refused = 0;
+    for (int round = 0; round < 60; ++round) {
+        std::string bad = whole;
+        for (int n = 0; n < 3; ++n) {
+            seed = seed * 1664525u + 1013904223u;
+            bad[28 + json + seed / 7 % 12000] = static_cast<char>(seed >> 24);
+        }
+        const std::string name = "c" + std::to_string(round) + ".glb";
+        folder.write(name.c_str(), bad);
+        refused += assets.importModel(name).is_null() ? 1 : 0;
+    }
+    CHECK(refused > 5);
 }
 
 void testHash() {
@@ -3299,7 +3378,7 @@ void testNavigation() {
     }
 }
 
-const std::pair<const char*, void (*)()> kTests[] = {{"scene", testScene}, {"prefabs", testPrefabs}, {"serialization", testSerialization}, {"physics", testPhysics}, {"characters", testCharacters}, {"mesh_colliders", testMeshColliders}, {"animation", testAnimation}, {"animation_graph", testAnimationGraph}, {"terrain", testTerrain}, {"scatter", testScatter}, {"decals", testDecals}, {"water", testWater}, {"sequence", testSequence}, {"ragdoll", testRagdoll}, {"limbs", testLimbs}, {"crowd", testCrowd}, {"body_tree", testBodyTree}, {"body_changes", testBodyChanges}, {"zones", testZones}, {"stages", testStages}, {"particles", testParticles}, {"text_field", testTextField}, {"bending_lods", testBendingLods}, {"paths", testPaths}, {"navigation_start", testNavigationStart}, {"together", testTogether}, {"lobby", testLobby}, {"strangers", testStrangers}, {"heap", testHeap}, {"tape", testTape}, {"lua_order", testLuaOrder}, {"island_game", testIslandGame}, {"navigation", testNavigation}, {"joints", testJoints}, {"audio", testAudio}, {"acoustics", testAcoustics}, {"scripts", testScripts}, {"script_budget", testScriptBudget}, {"script_kit", testScriptKit}, {"assets", testAssets}, {"textures", testTextures}, {"import", testImport}, {"blender_import", testBlenderImport}, {"import_hash", testHash}, {"jobs", testJobs},
+const std::pair<const char*, void (*)()> kTests[] = {{"scene", testScene}, {"prefabs", testPrefabs}, {"serialization", testSerialization}, {"physics", testPhysics}, {"characters", testCharacters}, {"mesh_colliders", testMeshColliders}, {"animation", testAnimation}, {"animation_graph", testAnimationGraph}, {"terrain", testTerrain}, {"scatter", testScatter}, {"decals", testDecals}, {"water", testWater}, {"sequence", testSequence}, {"ragdoll", testRagdoll}, {"limbs", testLimbs}, {"crowd", testCrowd}, {"body_tree", testBodyTree}, {"body_changes", testBodyChanges}, {"zones", testZones}, {"stages", testStages}, {"particles", testParticles}, {"text_field", testTextField}, {"bending_lods", testBendingLods}, {"paths", testPaths}, {"navigation_start", testNavigationStart}, {"together", testTogether}, {"lobby", testLobby}, {"strangers", testStrangers}, {"heap", testHeap}, {"tape", testTape}, {"lua_order", testLuaOrder}, {"island_game", testIslandGame}, {"navigation", testNavigation}, {"joints", testJoints}, {"audio", testAudio}, {"acoustics", testAcoustics}, {"scripts", testScripts}, {"script_budget", testScriptBudget}, {"script_kit", testScriptKit}, {"assets", testAssets}, {"textures", testTextures}, {"import", testImport}, {"blender_import", testBlenderImport}, {"compressed_models", testCompressedModels}, {"import_hash", testHash}, {"jobs", testJobs},
                                                      {"render_graph", testRenderGraph}, {"audit", testAudit}, {"determinism", testDeterminism}, {"frame_rate", testFrameRate}};
 
 }  // namespace

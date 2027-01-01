@@ -42,6 +42,14 @@ bool Editor::renameAsset(const std::string& from, const std::string& to, std::st
     else if (fs::rename(source, target, ec); ec) message = ec.message();
     else message.clear();
     if (!message.empty()) return false;
+    if (source.extension() == ".blend") {
+        // What was made of it goes along, as that is what scenes refer to.
+        blends_.erase(from);
+        if (fs::exists(source.string() + ".glb", ec)) {
+            if (target.extension() == ".blend") blends_[to];
+            return renameAsset(from + ".glb", to + ".glb", message);
+        }
+    }
 
     int references = 0;
     int files = 0;

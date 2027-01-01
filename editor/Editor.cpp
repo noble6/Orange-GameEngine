@@ -29,6 +29,7 @@ AssetType assetType(const fs::path& path) {
     if (x == ".mat") return AssetType::Material;
     if (x == ".png" || x == ".jpg" || x == ".jpeg" || x == ".tga" || x == ".bmp" || x == ".ogt") return AssetType::Texture;
     if (x == ".obj" || x == ".gltf" || x == ".glb") return AssetType::Model;
+    if (x == ".blend") return AssetType::Blend;
     if (x == ".terrain") return AssetType::Terrain;
     if (x == ".anim") return AssetType::Animation;
     if (x == ".tape") return AssetType::Recording;
@@ -45,7 +46,8 @@ const char* assetIcon(AssetType type) {
         case AssetType::Recording: return ICON_FA_CLOCK_ROTATE_LEFT;
         case AssetType::Material: return ICON_FA_CIRCLE_HALF_STROKE;
         case AssetType::Texture: return ICON_FA_IMAGE;
-        case AssetType::Model: return ICON_FA_CUBE;
+        case AssetType::Model:
+        case AssetType::Blend: return ICON_FA_CUBE;
         case AssetType::Terrain: return ICON_FA_MOUNTAIN;
         case AssetType::Animation: return ICON_FA_PERSON_WALKING;
         case AssetType::Sound: return ICON_FA_VOLUME_HIGH;
@@ -64,6 +66,7 @@ ImU32 assetColor(AssetType type) {
         case AssetType::Material: return IM_COL32(214, 120, 200, 255);
         case AssetType::Texture: return IM_COL32(100, 200, 205, 255);
         case AssetType::Model: return IM_COL32(150, 160, 255, 255);
+        case AssetType::Blend: return IM_COL32(245, 146, 60, 255);
         case AssetType::Terrain: return IM_COL32(150, 190, 110, 255);
         case AssetType::Animation: return IM_COL32(255, 128, 128, 255);
         case AssetType::Sound: return IM_COL32(240, 205, 90, 255);
@@ -149,6 +152,7 @@ bool Editor::openProject(const fs::path& directory) {
     world_.audio.setRoot(project_.root);
     world_.clearPrefabCache();
     folder_ = project_.root;
+    findBlends();
     scriptPath_.clear();
     scriptDefaults_.clear();
     materialName_.clear();
@@ -302,6 +306,12 @@ bool Editor::exportGame(std::string& result) {
             if (file == "build" || file == "recordings" || file[0] == '.') continue;
             fs::copy(e.path(), out / "project" / file, overwrite);
         }
+        // The game reads what was made of them.
+        std::vector<fs::path> sources;
+        for (const fs::directory_entry& e : fs::recursive_directory_iterator(out / "project")) {
+            if (e.path().extension() == ".blend" || e.path().extension() == ".blend1") sources.push_back(e.path());
+        }
+        for (const fs::path& p : sources) fs::remove(p);
         // With what was imported, so the first start is as fast as every other.
         world_.assets.shipCache(out / "project");
     } catch (const std::exception& e) {
@@ -698,6 +708,14 @@ void Editor::reparent(Entity e, Entity parent, int position) {
 }
 
 void Editor::instantiateAsset(const std::string& path, const Vec3* position, Entity parent) {
+    if (assetType(path) == AssetType::Blend) {
+        const std::uint64_t under = world_.scene.valid(parent) ? world_.scene.info(parent).uuid : 0;
+        const std::string made = blendModel(path, [this, model = path + ".glb", at = position != nullptr ? *position : Vec3{}, placed = position != nullptr, under] {
+            instantiateAsset(model, placed ? &at : nullptr, under != 0 ? world_.scene.findUuid(under) : kNoEntity);
+        });
+        if (!made.empty()) instantiateAsset(made, position, parent);
+        return;
+    }
     updateEdit();
     Scene& s = world_.scene;
     const AssetType type = assetType(path);
@@ -1603,6 +1621,7 @@ RenderView Editor::frame(float dt) {
     pollTimer_ += dt;
     if (pollTimer_ > 0.5f) {
         pollTimer_ = 0;
+        pollBlends();
         world_.assets.pollChanges(!playing());
         if (playing()) {
             if (world_.scripts.reloadChanged() > 0 && world_.paused && rerunOnChange_ && tape_.position() > 0) seek(seekTarget_ >= 0 ? seekTarget_ : tape_.position(), true);

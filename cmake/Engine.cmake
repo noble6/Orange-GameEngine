@@ -53,6 +53,21 @@ set_source_files_properties(${bc7enc_rdo_SOURCE_DIR}/bc7enc.cpp ${bc7enc_rdo_SOU
 target_link_libraries(orange_thirdparty PUBLIC orange_vulkan SDL2::SDL2 nlohmann_json::nlohmann_json Threads::Threads)
 target_compile_options(orange_thirdparty PRIVATE -w)
 
+# Only the half of Draco that reads, which is what compressed glTF files need.
+file(GLOB_RECURSE ORANGE_DRACO_SOURCES ${draco_SOURCE_DIR}/src/draco/attributes/*.cc ${draco_SOURCE_DIR}/src/draco/compression/*.cc
+    ${draco_SOURCE_DIR}/src/draco/core/*.cc ${draco_SOURCE_DIR}/src/draco/mesh/*.cc ${draco_SOURCE_DIR}/src/draco/metadata/*.cc
+    ${draco_SOURCE_DIR}/src/draco/point_cloud/*.cc)
+list(FILTER ORANGE_DRACO_SOURCES EXCLUDE REGEX "(_test|_test_.*|encode|encoder|encoding|encoder_.*|expert_encode|.*_encoder.*|.*_encoding.*|test_.*)\\.cc$")
+file(CONFIGURE OUTPUT ${CMAKE_BINARY_DIR}/draco/draco/draco_features.h CONTENT "#pragma once
+#define DRACO_MESH_COMPRESSION_SUPPORTED
+#define DRACO_NORMAL_ENCODING_SUPPORTED
+#define DRACO_STANDARD_EDGEBREAKER_SUPPORTED
+#define DRACO_PREDICTIVE_EDGEBREAKER_SUPPORTED
+")
+add_library(orange_draco STATIC ${ORANGE_DRACO_SOURCES})
+target_include_directories(orange_draco SYSTEM PUBLIC ${draco_SOURCE_DIR}/src ${CMAKE_BINARY_DIR}/draco)
+target_compile_options(orange_draco PRIVATE -w)
+
 # ---- Engine ----------------------------------------------------------------------------------------
 add_library(orange_engine STATIC
     engine/core/Log.cpp
@@ -61,6 +76,7 @@ add_library(orange_engine STATIC
     engine/scene/Prefab.cpp
     engine/assets/AssetLibrary.cpp
     engine/assets/Foliage.cpp
+    engine/assets/GltfCompression.cpp
     engine/assets/ImportCache.cpp
     engine/assets/TextureCodec.cpp
     engine/assets/Primitives.cpp
@@ -103,7 +119,7 @@ add_library(orange_engine STATIC
     engine/runtime/SceneAudit.cpp
     engine/runtime/App.cpp)
 target_include_directories(orange_engine PUBLIC ${PROJECT_SOURCE_DIR})
-target_link_libraries(orange_engine PUBLIC orange_thirdparty)
+target_link_libraries(orange_engine PUBLIC orange_thirdparty PRIVATE orange_draco)
 target_compile_definitions(orange_engine PUBLIC
     ORANGE_DEFAULT_PROJECT="${PROJECT_SOURCE_DIR}/projects/samples"
     ORANGE_TEMPLATES="${PROJECT_SOURCE_DIR}/projects/templates"
