@@ -1536,14 +1536,14 @@ int uiImage(lua_State* L) {
 // All machines run the scripts of all players. Whether to leave, each player decides alone.
 bool decidesHere(lua_State* L) { return worldOf(L).shownHere(engineOf(L).current()); }
 
-// Game.host("scenes/main.scene", port, "name"): starts the scene and lets others in.
+// Game.host("scenes/main.scene", port, "name", "password"): starts the scene and lets others in.
 int gameHost(lua_State* L) {
     const char* scene = luaL_checkstring(L, 1);
-    if (decidesHere(L)) worldOf(L).wish = {World::Wish::Host, scene, static_cast<int>(std::clamp<lua_Integer>(luaL_optinteger(L, 2, Session::kPort), 1, 65535)), luaL_optstring(L, 3, "")};
+    if (decidesHere(L)) worldOf(L).wish = {World::Wish::Host, scene, static_cast<int>(std::clamp<lua_Integer>(luaL_optinteger(L, 2, Session::kPort), 1, 65535)), luaL_optstring(L, 3, ""), luaL_optstring(L, 4, "")};
     return 0;
 }
 
-// Game.find(port): the games in the local network, as {name, address, port, players}. To be called all the time while
+// Game.find(port): the games in the local network, as {name, address, port, players, locked}. To be called all the time while
 // the list is on the screen.
 int gameFind(lua_State* L) {
     World& w = worldOf(L);
@@ -1562,6 +1562,8 @@ int gameFind(lua_State* L) {
         lua_setfield(L, -2, "port");
         lua_pushinteger(L, g.players);
         lua_setfield(L, -2, "players");
+        lua_pushboolean(L, g.locked ? 1 : 0);
+        lua_setfield(L, -2, "locked");
         lua_rawseti(L, -2, ++n);
     }
     return 1;
@@ -1569,7 +1571,7 @@ int gameFind(lua_State* L) {
 
 int gameJoin(lua_State* L) {
     const char* address = luaL_checkstring(L, 1);
-    if (decidesHere(L)) worldOf(L).wish = {World::Wish::Join, address, static_cast<int>(std::clamp<lua_Integer>(luaL_optinteger(L, 2, Session::kPort), 1, 65535))};
+    if (decidesHere(L)) worldOf(L).wish = {World::Wish::Join, address, static_cast<int>(std::clamp<lua_Integer>(luaL_optinteger(L, 2, Session::kPort), 1, 65535)), {}, luaL_optstring(L, 3, "")};
     return 0;
 }
 

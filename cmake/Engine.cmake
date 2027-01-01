@@ -45,10 +45,11 @@ add_library(orange_thirdparty STATIC
     ${imgui_SOURCE_DIR}/backends/imgui_impl_sdl2.cpp
     ${imgui_SOURCE_DIR}/backends/imgui_impl_vulkan.cpp
     ${imguizmo_SOURCE_DIR}/src/ImGuizmo.cpp
+    ${monocypher_SOURCE_DIR}/src/monocypher.c
     ${PROJECT_SOURCE_DIR}/cmake/single_headers.cpp)
 target_include_directories(orange_thirdparty SYSTEM PUBLIC
     ${lua_SOURCE_DIR} ${meshoptimizer_SOURCE_DIR}/src ${imgui_SOURCE_DIR} ${imguizmo_SOURCE_DIR}/src
-    ${cgltf_SOURCE_DIR} ${stb_SOURCE_DIR} ${bc7enc_rdo_SOURCE_DIR})
+    ${monocypher_SOURCE_DIR}/src ${cgltf_SOURCE_DIR} ${stb_SOURCE_DIR} ${bc7enc_rdo_SOURCE_DIR})
 set_source_files_properties(${bc7enc_rdo_SOURCE_DIR}/bc7enc.cpp ${bc7enc_rdo_SOURCE_DIR}/bc7decomp.cpp ${bc7enc_rdo_SOURCE_DIR}/rgbcx.cpp PROPERTIES COMPILE_OPTIONS "-w;-fno-strict-aliasing;-include;cstdint")
 target_link_libraries(orange_thirdparty PUBLIC orange_vulkan SDL2::SDL2 nlohmann_json::nlohmann_json Threads::Threads)
 target_compile_options(orange_thirdparty PRIVATE -w)
@@ -125,6 +126,7 @@ add_library(orange_engine STATIC
     engine/runtime/World.cpp engine/runtime/WorldState.cpp
     engine/runtime/Zones.cpp
     engine/net/Finder.cpp
+    engine/net/Secret.cpp
     engine/net/Session.cpp
     engine/runtime/Project.cpp
     engine/runtime/SaveData.cpp

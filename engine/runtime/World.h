@@ -85,6 +85,7 @@ public:
         std::string address;  // Or the scene to host.
         int port = 0;
         std::string title{};  // Of the game to host.
+        std::string password{};
     } wish;
     // Games in the local network, while nobody plays together here. For the menu.
     const std::vector<FoundGame>& findGames(const std::vector<int>& ports);

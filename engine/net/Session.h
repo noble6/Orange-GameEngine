@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "engine/core/Reruns.h"
+#include "engine/net/Secret.h"
 #include "engine/scene/Scene.h"
 
 namespace orange {
@@ -53,6 +54,8 @@ public:
     void step(World& world);
 
     std::string title;  // What others read who look for games in the local network.
+    // Of the game to host, or of the one to join. All that is sent is encrypted, also without one.
+    std::string password;
     static std::uint64_t contentOf(const World& world);  // Of all files that decide what happens.
 
     bool predict = false;
@@ -82,6 +85,10 @@ private:
     struct Link {
         int socket = -1;
         int number = 0;      // Of the player, 0 while it is only watching.
+        std::unique_ptr<Secret> secret;
+        bool trusted = false;  // It sent something that only the password can have sealed.
+        Bytes asks;            // Its hello, which has to wait after a wrong password.
+        double born = 0;
         bool greeted = false;
         bool wants = false;  // Has caught up and wants to play.
         Json actions;
@@ -101,6 +108,7 @@ private:
         Bytes state;
     };
     static void send(Link& link, char type, const Bytes& payload);
+    void greet(Link& link);
     void flush(Link& link);
     bool receive(Link& link);
     bool nextMessage(Link& link, char& type, Bytes& payload);
@@ -141,6 +149,7 @@ private:
     int listener_ = -1;
     int answers_ = -1;  // Where those who look for games ask.
     std::uint64_t id_ = 0;
+    double patience_ = 0;  // When the next one may try a password.
     int port_ = 0;
     int delay_ = 2;
     std::uint32_t tick_ = 0;

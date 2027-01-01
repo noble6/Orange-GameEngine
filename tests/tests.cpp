@@ -2041,6 +2041,54 @@ void testAcoustics() {
     w.stopPlay();
 }
 
+// Keys from a password: equal on both sides, different every time, and nothing can be changed on the way.
+void testSecret() {
+    using Bytes = std::vector<std::uint8_t>;
+    const auto text = [](const char* t) { return Bytes(t, t + std::strlen(t)); };
+    const auto meet = [](Secret& host, Secret& guest) { return host.meet(guest.hello().data()) && guest.meet(host.hello().data()); };
+    const std::uint8_t header[4] = {1, 2, 3, 4};
+    for (const char* password : {"", "melon", "a longer one with \xc3\xa4"}) {
+        Secret host(true, password), guest(false, password);
+        CHECK(meet(host, guest) && host.hello() != guest.hello());
+        Bytes sent, back;
+        for (int i = 0; i < 100; ++i) {
+            const Bytes plain(static_cast<std::size_t>(i * 37), static_cast<std::uint8_t>(i));
+            sent.clear();
+            guest.seal(sent, header, 4, plain.data(), plain.size());
+            CHECK(sent.size() == plain.size() + Secret::kSeal && host.open(back, header, 4, sent.data(), sent.size()) && back == plain);
+            sent.clear();
+            host.seal(sent, header, 4, plain.data(), plain.size());
+            CHECK(guest.open(back, header, 4, sent.data(), sent.size()) && back == plain);
+        }
+        // Said twice it looks different, and the second cannot come first.
+        const Bytes word = text("the same words");
+        Bytes one, two;
+        guest.seal(one, header, 4, word.data(), word.size());
+        guest.seal(two, header, 4, word.data(), word.size());
+        CHECK(one != two && std::search(one.begin(), one.end(), word.begin(), word.end()) == one.end());
+        CHECK(!host.open(back, header, 4, two.data(), two.size()));
+        for (std::size_t i = 0; i < one.size(); ++i) {
+            Bytes changed = one;
+            changed[i] ^= 1;
+            CHECK(!host.open(back, header, 4, changed.data(), changed.size()));
+        }
+        const std::uint8_t other[4] = {1, 2, 3, 5};
+        CHECK(!host.open(back, other, 4, one.data(), one.size()) && !host.open(back, header, 4, one.data(), 7) && !host.open(back, header, 4, one.data(), one.size() - 1));
+        CHECK(host.open(back, header, 4, one.data(), one.size()) && back == word && !host.open(back, header, 4, one.data(), one.size()));  // Once.
+    }
+    Secret host(true, "melon"), guest(false, "lemon");
+    Bytes sent, back;
+    CHECK(meet(host, guest));
+    guest.seal(sent, header, 4, header, 4);
+    CHECK(!host.open(back, header, 4, sent.data(), sent.size()));
+    // Numbers that would give everybody the same keys.
+    for (const std::uint8_t low : {0, 1}) {
+        Secret careful(true, "melon");
+        std::uint8_t bad[32]{low};
+        CHECK(!careful.meet(bad) && !careful.ready());
+    }
+}
+
 // Three machines, one of them late, that only tell each other what is pressed.
 void testTogether() {
     const TempFolder folder("together");
@@ -2091,6 +2139,7 @@ return W)");
     Machine first;
     Machine late;
     build(host);
+    host.s.password = first.s.password = late.s.password = "melon";
     CHECK(host.s.host(host.w, 0, 7, 3));
     if (!host.s.active()) return;
     std::vector<Machine*> running{&host};
@@ -2177,8 +2226,21 @@ return W)");
     CHECK(near(at(late, 0).x, at(host, 0).x, 0) && differ == 0 && same > 500);
     std::printf("  %d worlds compared, %d differ, the host sent %zu bytes in %u ticks\n", same + differ, differ, host.s.sent(), host.s.tick());
 
+    // Without the password nobody gets in, and trying many takes long.
+    {
+        Machine curious;
+        curious.w.assets.setRoot(folder.path);
+        const auto begun = std::chrono::steady_clock::now();
+        for (const char* wrong : {"", "lemon", "Melon"}) {
+            curious.s.password = wrong;
+            CHECK(!join(curious) && curious.s.trouble().find("password") != std::string::npos);
+        }
+        CHECK(std::chrono::steady_clock::now() - begun > std::chrono::milliseconds(1900));
+    }
+
     // With other files it would not be the same game.
     Machine other;
+    other.s.password = "melon";
     folder.write("scripts/more.lua", "return {}");
     other.w.assets.setRoot(folder.path);
     CHECK(!join(other) && other.s.trouble().find("files") != std::string::npos && other.w.session == nullptr);
@@ -2302,7 +2364,12 @@ return N)");
     run(1);
     // The true worlds were the same all the time.
     CHECK(host.s.compared() > before + 4 && guest.w.session != nullptr && host.w.players.size() == 2);
-    // With nothing pressed the guess is right, and it is the world that the host will have.
+    // With nothing pressed the guess is right, and it is the world that the host will have. On a busy computer it takes
+    // a while until all that was pressed before has arrived.
+    for (std::uint32_t last = guest.s.corrected() + 1; last != guest.s.corrected() && guest.w.session != nullptr;) {
+        last = guest.s.corrected();
+        run(0.5);
+    }
     const std::uint32_t corrected = guest.s.corrected();
     const std::uint32_t then = guest.s.shown();
     const std::uint64_t print = guest.w.fingerprint();
@@ -2316,12 +2383,13 @@ return N)");
         }
     }
     CHECK(host.s.tick() == then && host.w.fingerprint() == print && guest.s.corrected() == corrected);
-    // Own keys act in the same tick.
+    // Own keys act in the same tick. On a computer that is too slow for that, as many later as it says.
+    const int later = guest.s.ahead();
     const auto place = [](Machine& m) { return translationOf(m.w.scene.transform(m.w.playerWith(2)->entity).world); };
     guest.w.input.setKey(Input::scancode("W"), true);
     const Vec3 stood = place(guest);
     next[1] = {};
-    for (int i = 0; i < 2;) {
+    for (int i = 0; i < 2 + later;) {
         guest.s.pump(guest.w);
         if (!guest.s.ready(guest.w)) break;
         guest.w.tick();
@@ -2378,8 +2446,8 @@ void testLobby() {
 local M = {}
 function M:update()
   self.found = Game.find(27655)
-  if Input.pressed("h") then Game.host("scenes/level.scene", 27655, "Anna's island") end
-  if Input.pressed("g") and self.found[1] then Game.join(self.found[1].address, self.found[1].port) end
+  if Input.pressed("h") then Game.host("scenes/level.scene", 27655, "Anna's island", "secret") end
+  if Input.pressed("g") and self.found[1].locked then Game.join(self.found[1].address, self.found[1].port, "secret") end
   if Input.pressed("j") then Game.join("127.0.0.1", 27655) end
   if Input.pressed("n") then Game.host("scenes/none.scene") end
 end
@@ -2435,7 +2503,7 @@ return M)");
         stranger.look(1, {27655});
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
-    CHECK(seen().size() == 1 && seen()[0].name == "Anna's island" && seen()[0].port == 27655 && seen()[0].players == 1);
+    CHECK(seen().size() == 1 && seen()[0].name == "Anna's island" && seen()[0].port == 27655 && seen()[0].players == 1 && seen()[0].locked);
     CHECK(stranger.look(1, {27655}).empty());
     step(b);
     press(b, "G");
@@ -2495,7 +2563,8 @@ void testStrangers() {
         return m + content;
     };
     int refused = 0;
-    for (int i = 0; i < 120; ++i) {
+    // Every second one of the later ones knows how to begin, and sends its nonsense sealed as it should be.
+    for (int i = 0; i < 260; ++i) {
         const int s = socket(AF_INET, SOCK_STREAM, 0);
         sockaddr_in at{};
         at.sin_family = AF_INET;
@@ -2513,10 +2582,41 @@ void testStrangers() {
             case 6: bytes = message('H', std::string(5000, '[')); break;
             default: bytes = "GET / HTTP/1.1\r\n\r\n"; break;
         }
-        CHECK(::send(s, bytes.data(), bytes.size(), MSG_NOSIGNAL) == static_cast<ssize_t>(bytes.size()));
-        shutdown(s, SHUT_WR);
         const timeval patience{0, 1000};
         setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &patience, sizeof patience);
+        if (i >= 240) {
+            // Beginnings that are none.
+            bytes = message('S', std::string(1, 3) + std::string(static_cast<std::size_t>(i % 2 == 0 ? 32 : i - 230), i % 4 == 0 ? 0 : 'x'));
+            if (i % 4 == 2) bytes += bytes;
+        } else if (i >= 120) {
+            Secret own(false, "");
+            const std::string hello(own.hello().begin(), own.hello().end()), first = message('S', std::string(1, 3) + hello);
+            CHECK(::send(s, first.data(), first.size(), MSG_NOSIGNAL) == static_cast<ssize_t>(first.size()));
+            std::uint8_t answer[37]{};
+            std::size_t got = 0;
+            for (int k = 0; k < 2000 && got < sizeof answer; ++k) {
+                host.pump(w);
+                if (const ssize_t n = recv(s, answer + got, sizeof answer - got, 0); n > 0) got += static_cast<std::size_t>(n);
+            }
+            CHECK(got == sizeof answer && answer[4] == 'S' && own.meet(answer + 5));
+            std::vector<std::uint8_t> out;
+            for (std::size_t from = 0; from < bytes.size();) {
+                // The messages that are in there, or all as one.
+                std::uint32_t size = 0;
+                std::memcpy(&size, bytes.data() + from, std::min<std::size_t>(4, bytes.size() - from));
+                const bool fits = bytes.size() - from >= 5 && size <= bytes.size() - from - 5;
+                const std::string plain = fits ? bytes.substr(from + 4, 1 + size) : bytes.substr(from);
+                from += fits ? 5 + size : plain.size();
+                const std::uint32_t sealed = static_cast<std::uint32_t>(plain.size() + Secret::kSeal);
+                const auto* head = reinterpret_cast<const std::uint8_t*>(&sealed);
+                out.insert(out.end(), head, head + 4);
+                own.seal(out, head, 4, reinterpret_cast<const std::uint8_t*>(plain.data()), plain.size());
+            }
+            if (i == 137 || i == 201) out.back() ^= 1;  // Each of them makes the next one wait for a second.
+            bytes.assign(out.begin(), out.end());
+        }
+        CHECK(::send(s, bytes.data(), bytes.size(), MSG_NOSIGNAL) == static_cast<ssize_t>(bytes.size()));
+        shutdown(s, SHUT_WR);
         for (int k = 0; k < 200; ++k) {
             host.pump(w);
             if (host.ready(w)) w.tick();
@@ -2529,7 +2629,7 @@ void testStrangers() {
         }
         ::close(s);
     }
-    CHECK(refused == 120 && host.active() && w.players.size() == 1);
+    CHECK(refused == 260 && host.active() && w.players.size() == 1);
     host.leave(w);
 }
 
@@ -5131,7 +5231,7 @@ void testNavigation() {
 }
 
 const std::pair<const char*, void (*)()> kTests[] = {{"scene", testScene}, {"prefabs", testPrefabs}, {"serialization", testSerialization}, {"physics", testPhysics}, {"characters", testCharacters}, {"mesh_colliders", testMeshColliders}, {"animation", testAnimation}, {"animation_graph", testAnimationGraph}, {"terrain", testTerrain}, {"scatter", testScatter}, {"decals", testDecals}, {"water", testWater}, {"sequence", testSequence}, {"ragdoll", testRagdoll}, {"limbs", testLimbs}, {"crowd", testCrowd}, {"body_tree", testBodyTree}, {"body_changes", testBodyChanges}, {"zones", testZones}, {"large_scene", testLargeScene}, {"json_packer", testJsonPacker}, {"stages", testStages}, {"particles", testParticles},
-    {"material_graph", testMaterialGraph}, {"sculpting", testSculpting}, {"flow", testFlow}, {"unwrapping", testUnwrapping}, {"shape_bones", testShapeBones}, {"text_field", testTextField}, {"bending_lods", testBendingLods}, {"shapes", testShapes}, {"paths", testPaths}, {"navigation_start", testNavigationStart}, {"together", testTogether}, {"prediction", testPrediction}, {"lobby", testLobby}, {"strangers", testStrangers}, {"heap", testHeap}, {"tape", testTape}, {"world_state", testWorldState}, {"lua_order", testLuaOrder}, {"island_game", testIslandGame}, {"navigation", testNavigation}, {"joints", testJoints}, {"audio", testAudio}, {"acoustics", testAcoustics}, {"scripts", testScripts}, {"script_budget", testScriptBudget}, {"script_kit", testScriptKit}, {"assets", testAssets}, {"textures", testTextures}, {"import", testImport}, {"blender_import", testBlenderImport}, {"model_export", testModelExport}, {"shape_keys", testShapeKeys}, {"compressed_models", testCompressedModels}, {"import_hash", testHash}, {"jobs", testJobs},
+    {"material_graph", testMaterialGraph}, {"sculpting", testSculpting}, {"flow", testFlow}, {"unwrapping", testUnwrapping}, {"shape_bones", testShapeBones}, {"text_field", testTextField}, {"bending_lods", testBendingLods}, {"shapes", testShapes}, {"paths", testPaths}, {"navigation_start", testNavigationStart}, {"secret", testSecret}, {"together", testTogether}, {"prediction", testPrediction}, {"lobby", testLobby}, {"strangers", testStrangers}, {"heap", testHeap}, {"tape", testTape}, {"world_state", testWorldState}, {"lua_order", testLuaOrder}, {"island_game", testIslandGame}, {"navigation", testNavigation}, {"joints", testJoints}, {"audio", testAudio}, {"acoustics", testAcoustics}, {"scripts", testScripts}, {"script_budget", testScriptBudget}, {"script_kit", testScriptKit}, {"assets", testAssets}, {"textures", testTextures}, {"import", testImport}, {"blender_import", testBlenderImport}, {"model_export", testModelExport}, {"shape_keys", testShapeKeys}, {"compressed_models", testCompressedModels}, {"import_hash", testHash}, {"jobs", testJobs},
                                                      {"render_graph", testRenderGraph}, {"audit", testAudit}, {"determinism", testDeterminism}, {"frame_rate", testFrameRate}};
 
 }  // namespace

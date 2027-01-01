@@ -13,7 +13,8 @@
 #include <cstring>
 
 // Question: "ORANGE?1", the fingerprint of the files of the game, and zeros up to kSize.
-// Answer:   "ORANGE!1", that fingerprint, number of the session, port, players, length of the name, name.
+// Answer:   "ORANGE!1", that fingerprint, number of the session, port, players (and 128 if it needs a password),
+//           length of the name, name.
 // The question is longer than any answer, so nobody can use a host to flood somebody else.
 namespace orange {
 namespace {
@@ -59,7 +60,7 @@ void Finder::answer(int socket, std::uint64_t content, const FoundGame& game) {
         std::memcpy(out + 16, &game.id, 8);
         const std::uint16_t port = static_cast<std::uint16_t>(game.port);
         std::memcpy(out + 24, &port, 2);
-        out[26] = static_cast<std::uint8_t>(game.players);
+        out[26] = static_cast<std::uint8_t>(game.players | (game.locked ? 0x80 : 0));
         std::size_t length = std::min(game.name.size(), kName);
         while (length > 0 && length < game.name.size() && (static_cast<unsigned char>(game.name[length]) & 0xC0) == 0x80) --length;  // Not in the middle of a letter.
         out[27] = static_cast<std::uint8_t>(length);
@@ -114,7 +115,8 @@ const std::vector<FoundGame>& Finder::look(std::uint64_t content, const std::vec
         std::uint16_t port = 0;
         std::memcpy(&port, in + 24, 2);
         g.port = port;
-        g.players = in[26];
+        g.players = in[26] & 0x7F;
+        g.locked = (in[26] & 0x80) != 0;
         for (int c = 0; c < in[27]; ++c) {
             const char letter = static_cast<char>(in[28 + c]);
             if (static_cast<unsigned char>(letter) >= 32) g.name += letter;

@@ -25,6 +25,8 @@
 #include "engine/runtime/WorldState.h"
 
 // Messages: length (4 bytes), type (1 byte), content. Numbers are little endian, as on every machine this runs on.
+// First, both ways: S the version and a number, which the keys are made from. Everything after that is sealed: length,
+// 16 bytes that prove where it comes from, type and content.
 // Guest to host:  H hello (JSON), R has caught up, I tick and changed input, C tick and fingerprint
 // Both ways:      K still here
 // Host to guest:  W welcome (JSON), Y its number, D how many ticks early its input comes, B the input of everyone for the next tick, X why it cannot stay
@@ -32,12 +34,13 @@
 namespace orange {
 namespace {
 
-constexpr int kProtocol = 2;
+constexpr int kProtocol = 3;
 constexpr std::size_t kFromGuest = 1u << 16;  // No message of a guest is longer.
 constexpr std::size_t kFromHost = 1u << 28;
 constexpr std::uint32_t kCompareEvery = 60;
 constexpr std::uint32_t kReportEvery = 30;
 constexpr double kPatience = 10;  // Seconds without a word until somebody is given up.
+constexpr double kRefusal = 1;    // Seconds from a wrong password until the next try, whoever it comes from.
 constexpr std::uint8_t kJoins = 1;
 constexpr std::uint8_t kLeaves = 2;
 
@@ -209,7 +212,10 @@ bool Session::join(World& world, const std::string& address, int port, double se
     if (link->socket < 0) return fail("nobody answers");
     links_.push_back(std::move(link));
     Link& host = *links_.back();
-    send(host, 'H', pack(Json{{"protocol", kProtocol}, {"content", uuidToString(content_)}, {"actions", world.input.saveActions()}}));
+    host.secret = std::make_unique<Secret>(false, password);
+    Bytes first{static_cast<std::uint8_t>(kProtocol)};
+    first.insert(first.end(), host.secret->hello().begin(), host.secret->hello().end());
+    send(host, 'S', first);
     world.saves.setAside();  // What the host has saved counts, and stays with the host.
     world.session = this;
     for (const double started = now(); !active_;) {
@@ -220,6 +226,7 @@ bool Session::join(World& world, const std::string& address, int port, double se
         char type = 0;
         Bytes payload;
         while (!active_ && trouble_.empty() && nextMessage(host, type, payload)) fromHost(world, type, payload);
+        if (!active_ && trouble_.empty()) trouble_ = host.gone;
         if (!active_ && (!trouble_.empty() || !open || now() - started > seconds)) {
             world.session = nullptr;
             world.saves.giveBack();
@@ -291,6 +298,7 @@ void Session::serve(World& world, const std::string& firstScene, unsigned seed) 
     world.sessionTrouble.clear();
     if (wish.what == World::Wish::Join) {
         leave(world);
+        password = wish.password;
         if (!join(world, wish.address, wish.port, 5)) world.sessionTrouble = trouble_;
         return;
     }
@@ -306,7 +314,10 @@ void Session::serve(World& world, const std::string& firstScene, unsigned seed) 
     const std::string lost = trouble_;
     world.quitRequested = false;
     world.scene.loadFile(file);
-    if (wish.what == World::Wish::Host) title = wish.title;
+    if (wish.what == World::Wish::Host) {
+        title = wish.title;
+        password = wish.password;
+    }
     if (wish.what == World::Wish::Host && host(world, wish.port, seed)) return;
     world.sessionTrouble = wish.what == World::Wish::Host ? trouble_ : lost;
     world.input.setActions(actions);
@@ -314,6 +325,16 @@ void Session::serve(World& world, const std::string& firstScene, unsigned seed) 
 }
 
 void Session::send(Link& link, char type, const Bytes& payload) {
+    if (link.secret != nullptr && link.secret->ready()) {
+        Bytes plain;
+        plain.reserve(payload.size() + 1);
+        plain.push_back(static_cast<std::uint8_t>(type));
+        plain.insert(plain.end(), payload.begin(), payload.end());
+        const std::uint32_t size = static_cast<std::uint32_t>(plain.size() + Secret::kSeal);
+        put(link.out, size);
+        link.secret->seal(link.out, reinterpret_cast<const std::uint8_t*>(&size), sizeof size, plain.data(), plain.size());
+        return;
+    }
     put(link.out, static_cast<std::uint32_t>(payload.size()));
     link.out.push_back(static_cast<std::uint8_t>(type));
     link.out.insert(link.out.end(), payload.begin(), payload.end());
@@ -368,6 +389,19 @@ bool Session::nextMessage(Link& link, char& type, Bytes& payload) {
         link.gone = "it sends something else than a game";
         return false;
     }
+    if (link.secret != nullptr && link.secret->ready()) {
+        if (link.in.size() < 4 + std::size_t{size}) return false;
+        if (size <= Secret::kSeal || !link.secret->open(payload, link.in.data(), 4, link.in.data() + 4, size)) {
+            link.gone = link.trusted ? "somebody changed what was sent" : "the password is not right";
+            if (!link.trusted) patience_ = now() + kRefusal;
+            return false;
+        }
+        link.trusted = true;
+        link.in.erase(link.in.begin(), link.in.begin() + 4 + static_cast<std::ptrdiff_t>(size));
+        type = static_cast<char>(payload.front());
+        payload.erase(payload.begin());
+        return true;
+    }
     if (link.in.size() < 5 + std::size_t{size}) return false;
     type = static_cast<char>(link.in[4]);
     payload.assign(link.in.begin() + 5, link.in.begin() + 5 + static_cast<std::ptrdiff_t>(size));
@@ -375,8 +409,28 @@ bool Session::nextMessage(Link& link, char& type, Bytes& payload) {
     return true;
 }
 
+// Answers the first word of a guest.
+void Session::greet(Link& link) {
+    if (link.asks.empty() || now() < patience_) return;
+    const Bytes asks = std::exchange(link.asks, {});
+    auto secret = std::make_unique<Secret>(true, password);
+    const Bytes own(secret->hello().begin(), secret->hello().end());
+    if (!secret->meet(asks.data())) {
+        link.gone = "it sends something else than a game";
+        return;
+    }
+    send(link, 'S', own);
+    link.secret = std::move(secret);
+}
+
 void Session::fromPlayer(Link& link, char type, const Bytes& payload) {
     std::size_t at = 0;
+    if (link.secret == nullptr) {
+        if (type == 'H' || (type == 'S' && !payload.empty() && payload[0] != kProtocol)) link.gone = "it has another version of the engine";
+        else if (type != 'S' || payload.size() != 1 + Secret::kHello || !link.asks.empty()) link.gone = "it sends something else than a game";
+        else link.asks.assign(payload.begin() + 1, payload.end());
+        return;
+    }
     if (type == 'K') return;  // Only says that it is there.
     if (type == 'H' && !link.greeted) {
         const Json hello = unpack(payload);
@@ -412,6 +466,8 @@ void Session::fromHost(World& world, char type, const Bytes& payload) {
     if (type == 'K') return;
     if (type == 'X') {
         trouble_ = std::string(payload.begin(), payload.end());
+    } else if (type == 'S' && payload.size() == Secret::kHello && links_.front()->secret->meet(payload.data())) {
+        send(*links_.front(), 'H', pack(Json{{"protocol", kProtocol}, {"content", uuidToString(content_)}, {"actions", world.input.saveActions()}}));
     } else if (type == 'W' && !active_) {
         const Json welcome = unpack(payload);
         const auto start = welcome.is_object() ? welcome.find("start") : welcome.end();
@@ -448,12 +504,12 @@ void Session::fromHost(World& world, char type, const Bytes& payload) {
 void Session::pump(World& world) {
     if (!active_) return;
     if (hosting()) {
-        if (answers_ >= 0) Finder::answer(answers_, content_, FoundGame{title, {}, port_, static_cast<int>(members_.size()), id_, 0});
+        if (answers_ >= 0) Finder::answer(answers_, content_, FoundGame{title, {}, port_, static_cast<int>(members_.size()), id_, 0, !password.empty()});
         for (int s = accept(listener_, nullptr, nullptr); s >= 0; s = accept(listener_, nullptr, nullptr)) {
             prepare(s);
             auto link = std::make_unique<Link>();
             link->socket = s;
-            link->heard = now();
+            link->heard = link->born = now();
             links_.push_back(std::move(link));
             if (links_.size() >= kMaxPlayers) links_.back()->gone = "the game is full";
         }
@@ -470,6 +526,8 @@ void Session::pump(World& world) {
             if (hosting()) fromPlayer(*l, type, payload);
             else fromHost(world, type, payload);
         }
+        if (hosting()) greet(*l);
+        if (hosting() && !l->greeted && now() - l->born > kPatience) l->gone = "it did not say what it wants";
         if (!open && l->gone.empty()) l->gone = "the connection was closed";
         if (now() - l->heard > kPatience && l->heard > 0) l->gone = "nothing was heard for too long";
         if (l->gone.empty()) flush(*l);

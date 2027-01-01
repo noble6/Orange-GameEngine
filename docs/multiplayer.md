@@ -15,6 +15,7 @@ Try it with Game, Play together (Ctrl+Shift+T). It starts the saved scene as two
 orange_player MyGame --host                      # port 27650, or --host=PORT
 orange_player MyGame --join=192.168.1.20         # or ADDRESS:PORT
 orange_player MyGame --join=127.0.0.1 --lag=100  # to feel a slow connection
+orange_player MyGame --host --password=melon     # only for those who know it. They join with the same
 ```
 
 ## In scripts
@@ -24,9 +25,9 @@ orange_player MyGame --join=127.0.0.1 --lag=100  # to feel a slow connection
 | `Scene.camera()` | The camera of the player this script belongs to |
 | `Scene.players()` | A list of all player entities. Enemies look here for the nearest |
 | `Input.player()` | The number of the player this script belongs to, 1 is the host |
-| `Game.host(scene, port, name)` | Starts a scene that others can join. Port and name can be left out |
-| `Game.find(port)` | The games in the local network that can be joined, as a list of `{name, address, port, players}`. Call it all the time while the list is shown |
-| `Game.join(address, port)` | Joins it |
+| `Game.host(scene, port, name, password)` | Starts a scene that others can join. Only the scene is needed |
+| `Game.find(port)` | The games in the local network that can be joined, as a list of `{name, address, port, players, locked}`, locked ones need a password. Call it all the time while the list is shown |
+| `Game.join(address, port, password)` | Joins it |
 | `Game.leave()` | Leaves, and starts the first scene of the project again |
 | `Game.trouble()` | Why joining failed or the game ended, or nil. For the menu, not for decisions in the game |
 
@@ -91,12 +92,22 @@ Try it on one computer with `--lag=100`, which pretends that the connection of a
 
 Whoever joins gets the scene as it was at the start and all input since then, and runs through it as fast as it can while the others play on. Once a second all machines compare the fingerprints of their worlds, and a machine that went another way is dropped with a message instead of showing something else.
 
+## Who can listen, and who can join
+
+Everything between the machines is encrypted, with keys that are made for each connection and thrown away after it. Nobody on the way can read or change what is sent, also not with a recording and a password that is found out later.
+
+With a password, only those who know it get in. It is never sent, not even as a fingerprint of it, so somebody who listens learns nothing that helps with guessing. Each guess needs a connection to the host, and a wrong one makes the next wait for a second, so that even a short password holds.
+
+Without a password anybody can join who reaches the port. And somebody who can change what passes through the network, and not only read it, could pretend to be the host.
+
+The method is CPace with X25519, XChaCha20-Poly1305 and BLAKE2b from [Monocypher](https://monocypher.org). The library was audited. How the engine uses it was not.
+
 ## Limits
 
 * Everyone needs the same build of the engine and the same scripts, scenes, prefabs and models. The files are compared when joining.
 * A computer that cannot keep up with 60 ticks per second slows everybody down. Somebody who is silent for 10 seconds is dropped.
 * After an hour of play, a newcomer has an hour to run through. That can take minutes in a heavy scene.
 * There is no judgement of hits by what the shooter saw. Over a slow connection you have to aim a little ahead of other players, and something you hit on your screen may turn out to have moved.
-* Nothing is encrypted and there is no password. Every machine knows the whole world, so a changed program can see through walls. Play with people you trust, and only open the port while you play.
+* Every machine knows the whole world, so a changed program can see through walls. Play with people you trust, use a password, and only open the port while you play.
 * If the host leaves, the game is over.
 * The editor plays alone. Recording and replaying are for games with one player.
