@@ -10,10 +10,8 @@
 #include "engine/water/Water.h"
 
 namespace orange {
-namespace {
 
 Mat4 gizmoProjection(float fov, float aspect) {
-    // Plain finite projection: the gizmo library cannot invert the renderer's reversed infinite one.
     Mat4 m{};
     for (auto& column : m.m) {
         for (float& v : column) v = 0;
@@ -28,6 +26,8 @@ Mat4 gizmoProjection(float fov, float aspect) {
     m.m[3][2] = -2 * f * n / (f - n);
     return m;
 }
+
+namespace {
 
 Vec3 translation(const Mat4& m) {
     return Vec3{m.m[3][0], m.m[3][1], m.m[3][2]};
@@ -191,7 +191,7 @@ Entity Editor::pick(const Vec3& origin, const Vec3& direction, float* distance, 
         const Entity e = pool.entities()[i];
         const MeshRenderer& r = pool.data()[i];
         const bool planted = s.info(e).transient;  // A tree of a Scatter selects the Scatter, a road its Path.
-        if (!r.visible || (planted && s.get<Scatter>(s.transform(e).parent) == nullptr && s.get<Path>(s.transform(e).parent) == nullptr)) continue;
+        if (!r.visible || (planted && s.get<Scatter>(s.transform(e).parent) == nullptr && s.get<Path>(s.transform(e).parent) == nullptr && s.get<MeshRenderer>(s.transform(e).parent) == nullptr)) continue;
         const Mat4& world = s.transform(e).display;
         const MeshAsset& mesh = world_.assets.meshes()[static_cast<std::size_t>(world_.assets.mesh(r.mesh))];
         const float scale = std::max({length(transformDirection(world, Vec3{1, 0, 0})), length(transformDirection(world, Vec3{0, 1, 0})), length(transformDirection(world, Vec3{0, 0, 1}))});
@@ -440,6 +440,8 @@ void Editor::buildLines() {
         if (c == nullptr) return;
         const Vec3 center = p + rotate(q, c->offset * k);
         const MeshRenderer* renderer = s.get<MeshRenderer>(e);
+        // A shape is solid just as it is seen.
+        if (c->shape == Collider::Mesh && renderer != nullptr && !showColliders_ && AssetLibrary::isShape(renderer->mesh)) return;
         const CollisionMesh* mesh = c->shape == Collider::Mesh && renderer != nullptr ? world_.assets.collision(renderer->mesh) : nullptr;
         if (mesh != nullptr) {
             const Mat4 m = composeTransform(p, q, k);
@@ -611,6 +613,7 @@ void Editor::drawViewport(float dt) {
     size.x = std::max(size.x, 32.0f);
     size.y = std::max(size.y, 32.0f);
     viewportSize_ = size;
+    viewportOrigin_ = origin;
     app_.renderer.resize(static_cast<std::uint32_t>(size.x), static_cast<std::uint32_t>(size.y));
     ImGui::Image(ImTextureRef(static_cast<ImTextureID>(app_.sceneTexture())), size);
     bool hovered = ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenOverlappedByItem);
@@ -623,7 +626,16 @@ void Editor::drawViewport(float dt) {
             float distance = 0;
             const Entity under = pick(from, direction, &distance);
             const AssetType type = assetType(path);
-            if (type == AssetType::Material) {
+            if (type == AssetType::Material && modelActive()) {
+                // Onto the face under the mouse, or all that are picked if it is one of them.
+                const int mode = picked_.mode;
+                PolySelection there;
+                picked_.mode = PolySelection::Faces;
+                const bool hit = modelPick(origin, size, ImGui::GetMousePos(), there);
+                picked_.mode = mode;
+                if (hit && (mode != PolySelection::Faces || std::find(picked_.faces.begin(), picked_.faces.end(), there.faces[0]) == picked_.faces.end())) picked_ = there;
+                if (hit) setFaceMaterial(path);
+            } else if (type == AssetType::Material) {
                 if (MeshRenderer* m = world_.scene.get<MeshRenderer>(under)) {
                     select(under);
                     idleSnapshot_ = capture({under});
@@ -664,13 +676,17 @@ void Editor::drawViewport(float dt) {
         return;
     }
     hudTimer_ = 0;
-    navigate(dt, hovered);
+    const bool modeling = modelActive() || modelTool_ == 2;
+    const bool busy = modelLive_;  // Also in the frame in which a click ends it.
+    const bool modelMouse = modelView(origin, size, hovered);
+    navigate(dt, hovered && !modelLive_ && !busy);
     Vec3 brushFrom;
     Vec3 brushDirection;
     mouseRay(origin, size, brushFrom, brushDirection);
-    const bool sculpting = sculpt(brushFrom, brushDirection, hovered, dt);
-    drawIcons(origin, size);
+    const bool sculpting = !modeling && sculpt(brushFrom, brushDirection, hovered, dt);
+    if (!modeling) drawIcons(origin, size);
     if (sculpting) gizmoUsed_ = false;
+    else if (modeling) modelGizmo(origin, size);
     else drawGizmo(origin, size);
 
     // Orientation cube.
@@ -693,7 +709,8 @@ void Editor::drawViewport(float dt) {
         }
     }
     const bool overCube = ImGuizmo::IsViewManipulateHovered() || ImGuizmo::IsUsingViewManipulate();
-    if (hovered && !sculpting && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !ImGui::GetIO().KeyAlt && !(ImGuizmo::IsOver() && gizmo_ != 0 && !selection_.empty()) && !overCube) {
+    if (modeling || ImGui::GetTime() < modelHintUntil_) modelOverlay(origin, size);
+    if (hovered && !sculpting && !modeling && !modelMouse && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !ImGui::GetIO().KeyAlt && !(ImGuizmo::IsOver() && gizmo_ != 0 && !selection_.empty()) && !overCube) {
         Vec3 from;
         Vec3 direction;
         mouseRay(origin, size, from, direction);

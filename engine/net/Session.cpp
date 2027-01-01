@@ -99,7 +99,7 @@ std::uint64_t Session::contentOf(const World& world) {
             if (it->is_directory(ec)) it.disable_recursion_pending();
             continue;
         }
-        static const char* const kinds[] = {".lua", ".prefab", ".scene", ".anim", ".glb", ".gltf", ".bin", ".obj", ".terrain", ".seq", ".sequence", ".mat"};
+        static const char* const kinds[] = {".lua", ".prefab", ".scene", ".anim", ".glb", ".gltf", ".bin", ".obj", ".terrain", ".seq", ".sequence", ".mat", ".shape"};
         const std::string kind = it->path().extension().string();
         if (it->is_regular_file(ec) && std::any_of(std::begin(kinds), std::end(kinds), [&](const char* k) { return kind == k; })) files.push_back(it->path());
     }

@@ -51,6 +51,7 @@ bool Editor::renameAsset(const std::string& from, const std::string& to, std::st
         }
     }
 
+    settleModel();
     int references = 0;
     int files = 0;
     for (fs::recursive_directory_iterator it(project_.root, ec), end; it != end; it.increment(ec)) {
@@ -69,7 +70,7 @@ bool Editor::renameAsset(const std::string& from, const std::string& to, std::st
             }
             continue;
         }
-        if (type != ".scene" && type != ".prefab" && type != ".mat" && type != ".anim") continue;
+        if (type != ".scene" && type != ".prefab" && type != ".mat" && type != ".anim" && type != ".shape") continue;
         std::ifstream in(it->path());
         Json j = Json::parse(in, nullptr, false);
         in.close();
@@ -89,6 +90,15 @@ bool Editor::renameAsset(const std::string& from, const std::string& to, std::st
         ++files;
     }
 
+    const auto renamed = [&](const std::string& name) {
+        std::string now = name;
+        follow(now, from, to);
+        return now;
+    };
+    world_.assets.renameShapes(renamed);  // With edits that are not saved yet.
+    std::set<std::string> dirty;
+    for (const std::string& name : dirtyShapes_) dirty.insert(renamed(name));
+    dirtyShapes_ = std::move(dirty);
     world_.clearPrefabCache();  // Instances and their prefabs were changed alike.
     // The open scene may have unsaved edits, so it is updated in place, and so is its undo history.
     const Unposed plain(*this);
@@ -109,6 +119,13 @@ bool Editor::renameAsset(const std::string& from, const std::string& to, std::st
             for (Change::Item& i : c.items) {
                 follow(i.before, from, to);
                 follow(i.after, from, to);
+            }
+            follow(c.shape, from, to);
+            for (std::shared_ptr<const ShapeState>* state : {&c.shapeBefore, &c.shapeAfter}) {
+                if (*state == nullptr) continue;
+                ShapeState copy = **state;
+                for (std::string& m : copy.materials) follow(m, from, to);
+                *state = std::make_shared<const ShapeState>(std::move(copy));
             }
             follow(c.environmentBefore, from, to);
             follow(c.environmentAfter, from, to);

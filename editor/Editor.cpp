@@ -31,6 +31,7 @@ AssetType assetType(const fs::path& path) {
     if (x == ".obj" || x == ".gltf" || x == ".glb") return AssetType::Model;
     if (x == ".blend") return AssetType::Blend;
     if (x == ".terrain") return AssetType::Terrain;
+    if (x == ".shape") return AssetType::Shape;
     if (x == ".anim") return AssetType::Animation;
     if (x == ".tape") return AssetType::Recording;
     if (x == ".wav" || x == ".ogg" || x == ".sfx") return AssetType::Sound;
@@ -49,6 +50,7 @@ const char* assetIcon(AssetType type) {
         case AssetType::Model:
         case AssetType::Blend: return ICON_FA_CUBE;
         case AssetType::Terrain: return ICON_FA_MOUNTAIN;
+        case AssetType::Shape: return ICON_FA_DRAW_POLYGON;
         case AssetType::Animation: return ICON_FA_PERSON_WALKING;
         case AssetType::Sound: return ICON_FA_VOLUME_HIGH;
         case AssetType::Other: break;
@@ -68,6 +70,7 @@ ImU32 assetColor(AssetType type) {
         case AssetType::Model: return IM_COL32(150, 160, 255, 255);
         case AssetType::Blend: return IM_COL32(245, 146, 60, 255);
         case AssetType::Terrain: return IM_COL32(150, 190, 110, 255);
+        case AssetType::Shape: return IM_COL32(150, 160, 255, 255);
         case AssetType::Animation: return IM_COL32(255, 128, 128, 255);
         case AssetType::Sound: return IM_COL32(240, 205, 90, 255);
         case AssetType::Other: break;
@@ -86,7 +89,7 @@ Editor::Editor(App& app, std::string settingsDirectory) : app_(app), world_(app.
 // ---- Settings and projects ----------------------------------------------------------------------------
 
 void Editor::defaultPanels() {
-    for (const char* name : {"Viewport", "Hierarchy", "Inspector", "Assets", "Console", "Profiler", "Optimizer", "Environment", "Render Settings", "Material", "Terrain", "Sound", "Input"}) panels_[name] = name != std::string("Input");
+    for (const char* name : {"Viewport", "Hierarchy", "Inspector", "Assets", "Console", "Profiler", "Optimizer", "Environment", "Render Settings", "Material", "Terrain", "Model", "Sound", "Input"}) panels_[name] = name != std::string("Input");
     panels_["Render Graph"] = false;
     panels_["Script"] = false;
     panels_["Animation"] = false;
@@ -238,6 +241,7 @@ bool Editor::openScene(const std::string& name) {
     if (playing()) stop();
     if (world_.prefabsChanged()) world_.clearPrefabCache();
     dropTerrainEdits();
+    dropShapeEdits();
     sequencePreview_ = sequencePlaying_ = false;
     poseOff();
     if (!world_.scene.loadFile(world_.assets.resolve(name).string())) return false;
@@ -268,12 +272,14 @@ bool Editor::saveScene(const std::string& name) {
         ORANGE_WARN("Stop the game before saving, so the running state is not written to the scene");
         return false;
     }
+    settleModel();
     const fs::path path = world_.assets.resolve(name);
     const Unposed plain(*this);
     std::error_code ec;
     fs::create_directories(path.parent_path(), ec);
     if (!world_.scene.saveFile(path.string())) return false;
     saveTerrains();
+    saveShapes();
     scenePath_ = name;
     savedAt_ = undo_.size();
     ORANGE_INFO("Saved %s", name.c_str());
@@ -348,6 +354,7 @@ std::vector<int> Editor::playTogether(const std::vector<std::string>& forHost, c
 
 void Editor::play() {
     if (playing()) return;
+    settleModel();
     updateEdit();
     sequencePreview_ = sequencePlaying_ = false;
     poseOff();
@@ -462,6 +469,13 @@ void Editor::apply(const Change& change, bool forward) {
         applyTerrain(change, forward);
         return;
     }
+    if (!change.shape.empty()) {
+        if (const auto& state = forward ? change.shapeAfter : change.shapeBefore; state != nullptr) {
+            showShape(change.shape, *state, true);
+            picked_ = state->picked;
+        }
+        if (change.items.empty()) return;
+    }
     const Unposed plain(*this);
     Scene& s = world_.scene;
     std::unordered_set<std::uint64_t> doomed;
@@ -520,6 +534,7 @@ void Editor::apply(const Change& change, bool forward) {
 }
 
 void Editor::undo() {
+    settleModel();
     updateEdit();
     if (undo_.empty() || playing()) return;
     const Change c = std::move(undo_.back());
@@ -727,6 +742,11 @@ void Editor::instantiateAsset(const std::string& path, const Vec3* position, Ent
         // Linked as well: when the file changes, what was not touched here follows it.
         refreshPrefabs();
         e = world_.instantiate(path, position, nullptr, true);
+    } else if (type == AssetType::Shape) {
+        if (world_.assets.shape(path) == nullptr) return;
+        e = s.create(fs::path(path).stem().string());
+        s.add<MeshRenderer>(e).mesh = path;
+        s.add<Collider>(e).shape = Collider::Mesh;
     } else if (type == AssetType::Script) {
         e = s.create(fs::path(path).stem().string());
         s.add<Script>(e).file = path;
@@ -834,7 +854,10 @@ void Editor::buildActions() {
     }, any);
     add("Edit", "Add path point", ICON_FA_CIRCLE_PLUS, ImGuiMod_Shift | ImGuiKey_P, [this] { addPathPoint(); }, [this] { return pathOf(primary()) != kNoEntity; });
     add("Edit", "Group", ICON_FA_LAYER_GROUP, ctrl | ImGuiKey_G, [this] { groupSelection(); }, any);
-    add("Edit", "Select all", "", ctrl | ImGuiKey_A, [this] { selection_ = world_.scene.pool<Info>().entities(); }, {}, true);
+    add("Edit", "Select all", "", ctrl | ImGuiKey_A, [this] {
+        selection_ = world_.scene.pool<Info>().entities();
+        std::erase_if(selection_, [this](Entity e) { return world_.scene.info(e).transient; });
+    }, {}, true);
     add("Edit", "Deselect", "", 0, [this] { selection_.clear(); }, any);
     add("Edit", "Save selection as prefab", ICON_FA_CUBES, 0, [this] { savePrefab(primary()); }, any, true);
     const auto linked = [this] { return !playing() && world_.scene.instanceOf(primary()) != kNoEntity; };
@@ -949,6 +972,8 @@ void Editor::buildActions() {
         });
     }, {}, true);
 
+    modelActions();
+
     add("Game", "Play / stop", ICON_FA_PLAY, ctrl | ImGuiKey_P, [this] { playing() ? stop() : play(); });
     add("Game", "Play together", ICON_FA_USERS, ctrl | shift | ImGuiKey_T, [this] {
         guarded([this] {
@@ -1053,10 +1078,15 @@ bool Editor::runAction(const std::string& name) {
     for (Action& a : actions_) {
         if (a.name != name) continue;
         if (a.enabled && !a.enabled()) return false;
-        a.run();
+        perform(a);
         return true;
     }
     return false;
+}
+
+// While parts of a shape are edited, some actions are about those.
+void Editor::perform(const Action& a) {
+    if (!modelShortcut(a.name)) a.run();
 }
 
 void Editor::handleShortcuts() {
@@ -1075,10 +1105,10 @@ void Editor::handleShortcuts() {
         // Ctrl+S inside the script editor saves the script.
         if (a.name == "Save scene" && io.WantTextInput && scriptText_ != scriptSaved_ && runAction("Save script")) return;
         if (!io.WantTextInput && graphShortcut(a.name)) return;
-        if (!a.enabled || a.enabled()) a.run();
+        if (!a.enabled || a.enabled()) perform(a);
         return;
     }
-    if (!io.WantTextInput && ImGui::IsKeyPressed(ImGuiKey_Escape, false)) selection_.clear();
+    if (!io.WantTextInput && ImGui::IsKeyPressed(ImGuiKey_Escape, false) && !modelEscape()) selection_.clear();
 }
 
 void Editor::applyTheme() {
@@ -1162,7 +1192,7 @@ void Editor::defaultLayout(ImGuiID dockspace) {
     const ImGuiID left = ImGui::DockBuilderSplitNode(center, ImGuiDir_Left, 0.19f, nullptr, &center);
     for (const char* name : {"Viewport", "Script", "Render Graph"}) ImGui::DockBuilderDockWindow(name, center);
     ImGui::DockBuilderDockWindow("Hierarchy", left);
-    for (const char* name : {"Inspector", "Material", "Terrain", "Environment", "Render Settings", "Input"}) ImGui::DockBuilderDockWindow(name, right);
+    for (const char* name : {"Inspector", "Model", "Material", "Terrain", "Environment", "Render Settings", "Input"}) ImGui::DockBuilderDockWindow(name, right);
     for (const char* name : {"Assets", "Console", "Animation", "Sequencer", "Profiler", "Optimizer", "Sound"}) ImGui::DockBuilderDockWindow(name, bottom);
     ImGui::DockBuilderFinish(dockspace);
 }
@@ -1175,7 +1205,13 @@ bool Editor::beginPanel(const char* name, ImGuiWindowFlags flags) {
     const bool low = std::string(name) == "Animation" || std::string(name) == "Sequencer" || std::string(name) == "Profiler" || std::string(name) == "Optimizer" || std::string(name) == "Sound";
     if (const ImGuiWindow* beside = ImGui::FindWindowByName(low ? "Assets" : "Inspector"); beside != nullptr && beside->DockId != 0) ImGui::SetNextWindowDockID(beside->DockId, ImGuiCond_FirstUseEver);
     const bool visible = ImGui::Begin(name, &open, flags | ImGuiWindowFlags_NoCollapse);
-    if (visible) return true;
+    if (visible) {
+        // With many tabs the one that is asked for can be out of sight.
+        if (const ImGuiWindow* w = ImGui::GetCurrentWindow(); focusPanel_ == name && w->DockNode != nullptr && w->DockNode->TabBar != nullptr) {
+            if (ImGuiTabItem* tab = ImGui::TabBarFindTabByID(w->DockNode->TabBar, w->TabId)) ImGui::TabBarQueueFocus(w->DockNode->TabBar, tab);
+        }
+        return true;
+    }
     ImGui::End();
     return false;
 }
@@ -1285,7 +1321,7 @@ void Editor::drawChrome() {
     if (bar) {
         ImGui::TextColored(ImColor(kAccent), ICON_FA_LEMON);
         ImGui::SameLine(0, 10);
-        for (const char* menu : {"File", "Edit", "Create", "Game", "View", "Window", "Help"}) {
+        for (const char* menu : {"File", "Edit", "Create", "Model", "Game", "View", "Window", "Help"}) {
             if (!ImGui::BeginMenu(menu)) continue;
             const std::string sub = std::string(menu) + "/";
             std::string openSub;
@@ -1306,7 +1342,7 @@ void Editor::drawChrome() {
                 if (nested && !subVisible) continue;
                 if (a.separator) ImGui::Separator();
                 const char* key = a.shortcut != 0 ? ImGui::GetKeyChordName(a.shortcut) : nullptr;
-                if (ImGui::MenuItemEx(a.name.c_str(), a.icon, key, a.checked && a.checked(), !a.enabled || a.enabled())) a.run();
+                if (ImGui::MenuItemEx(a.name.c_str(), a.icon, key, a.checked && a.checked(), !a.enabled || a.enabled())) perform(a);
             }
             if (subVisible) ImGui::EndMenu();
             ImGui::EndMenu();
@@ -1606,7 +1642,7 @@ void Editor::drawPalette() {
     if (run >= 0) {
         paletteOpen_ = false;
         const Action a = actions_[static_cast<std::size_t>(run)];
-        if (!a.enabled || a.enabled()) a.run();
+        if (!a.enabled || a.enabled()) perform(a);
     }
 }
 
@@ -1641,6 +1677,7 @@ RenderView Editor::frame(float dt) {
     drawAnimation();
     drawSequencer(dt);
     drawTerrain();
+    drawModel();
     drawAssets();
     drawScriptEditor();
     drawConsole();

@@ -223,6 +223,8 @@ void AssetLibrary::setRoot(const fs::path& root) {
     rigs_.clear();
     graphs_.clear();
     terrains_.clear();
+    shapes_.clear();
+    ++shapeVersion;
 }
 
 const std::vector<const char*>& AssetLibrary::builtinMeshes() {
@@ -343,7 +345,7 @@ ShapeKeys AssetLibrary::shapeKeys(Scene& scene, Entity e) {
     return out;
 }
 
-MeshAsset AssetLibrary::buildMesh(std::string name, std::vector<SourceVertex> source, std::vector<std::uint32_t> indices, const std::vector<Vec3>* pivots, const std::vector<ShapeDelta>& shapes) {
+MeshAsset AssetLibrary::buildMesh(std::string name, std::vector<SourceVertex> source, std::vector<std::uint32_t> indices, const std::vector<Vec3>* pivots, const std::vector<ShapeDelta>& shapes, bool detail) {
     const bool skinned = pivots != nullptr;
     MeshAsset mesh;
     mesh.name = std::move(name);
@@ -438,7 +440,7 @@ MeshAsset AssetLibrary::buildMesh(std::string name, std::vector<SourceVertex> so
             }
         }
     }
-    while (mesh.lods.size() < kMaxLods && mesh.lods.back().indexCount > 96) {
+    while (detail && mesh.lods.size() < kMaxLods && mesh.lods.back().indexCount > 96) {
         const std::size_t target = mesh.lods.back().indexCount * 45 / 100 / 3 * 3;
         float stepError = 0;
         const std::size_t count = space > 0 ? meshopt_simplifyWithAttributes(lod.data(), indices.data(), indices.size(), positions, unique, sizeof(PackedVertex), bends.data(), space * sizeof(float),
@@ -664,6 +666,102 @@ bool AssetLibrary::restoreTerrain(const std::string& name, const std::filesystem
     return loadTerrainFile(*t, from);
 }
 
+bool AssetLibrary::isShape(const std::string& name) { return name.ends_with(".shape"); }
+
+ShapeAsset* AssetLibrary::shape(const std::string& name) {
+    if (const auto it = shapes_.find(name); it != shapes_.end()) return it->second.get();
+    std::error_code ec;
+    if (!isShape(name) || !fs::is_regular_file(resolve(name), ec)) return nullptr;
+    auto s = std::make_unique<ShapeAsset>();
+    s->name = name;
+    s->modified = modifiedTime(resolve(name));
+    if (!s->read(resolve(name))) {
+        ORANGE_ERROR("Cannot read the shape %s", name.c_str());
+        return (shapes_[name] = nullptr).get();
+    }
+    ShapeAsset& kept = *(shapes_[name] = std::move(s));
+    shapeChanged(kept);
+    return &kept;
+}
+
+void AssetLibrary::shapeChanged(ShapeAsset& s, bool detail) {
+    const int count = s.mesh.slots();
+    for (int k = 0; k < std::max(count, s.built); ++k) {
+        const std::string name = k == 0 ? s.name : s.name + "#" + std::to_string(k);
+        std::vector<SourceVertex> vertices;
+        std::vector<std::uint32_t> indices;
+        if (k < count) s.mesh.build(k, vertices, indices);
+        MeshAsset m = buildMesh(name, std::move(vertices), std::move(indices), nullptr, {}, detail);
+        m.name = name;
+        putMesh(std::move(m));
+    }
+    ++meshVersion;
+    s.built = std::max(count, s.built);
+    ++shapeVersion;
+}
+
+ShapeAsset* AssetLibrary::putShape(const std::string& name, PolyMesh mesh, std::vector<std::string> materials) {
+    std::unique_ptr<ShapeAsset>& s = shapes_[name];
+    if (s == nullptr) {
+        s = std::make_unique<ShapeAsset>();
+        s->name = name;
+    }
+    s->mesh = std::move(mesh);
+    s->materials = std::move(materials);
+    s->unsaved = true;
+    shapeChanged(*s);
+    return s.get();
+}
+
+bool AssetLibrary::saveShape(const std::string& name) {
+    ShapeAsset* s = shape(name);
+    std::error_code ec;
+    fs::create_directories(resolve(name).parent_path(), ec);
+    if (s == nullptr || !s->write(resolve(name))) return false;
+    s->unsaved = false;
+    s->modified = modifiedTime(resolve(name));
+    return true;
+}
+
+void AssetLibrary::reloadShape(const std::string& name) {
+    const auto it = shapes_.find(name);
+    if (it == shapes_.end() || it->second == nullptr) return;
+    it->second->modified = modifiedTime(resolve(name));
+    it->second->unsaved = false;
+    if (!it->second->read(resolve(name))) it->second->mesh = PolyMesh{};
+    shapeChanged(*it->second);
+}
+
+bool AssetLibrary::restoreShape(const std::string& name, const fs::path& from) {
+    ShapeAsset s;
+    return isShape(name) && s.read(from) && putShape(name, std::move(s.mesh), std::move(s.materials)) != nullptr;
+}
+
+void AssetLibrary::renameShapes(const std::function<std::string(const std::string&)>& rename) {
+    std::vector<std::string> moved;
+    for (auto& [name, s] : shapes_) {
+        if (s == nullptr) continue;
+        for (std::string& m : s->materials) m = rename(m);
+        if (rename(name) != name) moved.push_back(name);
+    }
+    for (const std::string& name : moved) {
+        std::unique_ptr<ShapeAsset> s = std::move(shapes_[name]);
+        shapes_.erase(name);
+        for (int k = 0; k < s->built; ++k) {
+            const auto it = meshIds_.find(k == 0 ? name : name + "#" + std::to_string(k));
+            if (it == meshIds_.end()) continue;
+            replaceMesh(it->second, MeshAsset{});
+            meshIds_.erase(it);
+        }
+        s->name = rename(name);
+        s->built = 0;
+        s->modified = modifiedTime(resolve(s->name));
+        ShapeAsset& kept = *(shapes_[s->name] = std::move(s));
+        shapeChanged(kept);
+    }
+    ++shapeVersion;
+}
+
 int AssetLibrary::setMaterial(MaterialAsset m) {
     const auto it = materialIds_.find(m.name);
     if (it == materialIds_.end()) return addMaterial(std::move(m));
@@ -682,6 +780,12 @@ int AssetLibrary::mesh(const std::string& name) {
     if (const std::size_t end = name.find(".terrain#"); end != std::string::npos) {
         terrain(name.substr(0, end + 8));
         if (const auto it = meshIds_.find(name); it != meshIds_.end()) return it->second;
+    }
+    if (const std::size_t end = name.find(".shape"); end != std::string::npos && isShape(name.substr(0, end + 6)) && (name.size() == end + 6 || name[end + 6] == '#')) {
+        shape(name.substr(0, end + 6));
+        if (const auto it = meshIds_.find(name); it != meshIds_.end()) return it->second;
+        ORANGE_ERROR("Shape not found: %s", name.c_str());
+        return meshIds_[name] = 0;
     }
     if (MeshAsset plant; generateFoliage(name, plant)) return addMesh(std::move(plant));
     std::vector<SourceVertex> v;
@@ -984,9 +1088,16 @@ int AssetLibrary::shipCache(const fs::path& project) {
 
 const CollisionMesh* AssetLibrary::collision(const std::string& name) {
     const int id = mesh(name);
-    if (id < 0 || meshes_[static_cast<std::size_t>(id)].lods.empty()) return nullptr;
+    ShapeAsset* s = isShape(name) ? shape(name) : nullptr;  // All of it, whatever material is on it.
+    if (id < 0 || (s != nullptr ? s->mesh.faces.empty() : meshes_[static_cast<std::size_t>(id)].lods.empty())) return nullptr;
     std::unique_ptr<CollisionMesh>& cached = collision_[id];
-    if (cached == nullptr) {
+    if (cached == nullptr && s != nullptr) {
+        std::vector<std::uint32_t> indices;
+        for (std::size_t f = 0; f < s->mesh.faces.size(); ++f) {
+            for (const int c : s->mesh.triangles(static_cast<int>(f))) indices.push_back(static_cast<std::uint32_t>(s->mesh.faces[f].points[static_cast<std::size_t>(c)]));
+        }
+        cached = std::make_unique<CollisionMesh>(s->mesh.points, indices);
+    } else if (cached == nullptr) {
         const MeshAsset& m = meshes_[static_cast<std::size_t>(id)];
         std::vector<Vec3> positions;
         positions.reserve(m.vertices.size());
@@ -1569,6 +1680,23 @@ bool AssetLibrary::pollChanges(bool models) {
         if (!loadModelFile(name)) continue;
         changed = true;
         ++modelVersion;
+        ORANGE_INFO("Reloaded %s", name.c_str());
+    }
+    for (auto& [name, s] : shapes_) {
+        if (!models || s == nullptr || s->modified == fs::file_time_type{}) continue;
+        const auto now = modifiedTime(resolve(name));
+        if (now == fs::file_time_type{} || now == s->modified) continue;
+        s->modified = now;
+        if (s->unsaved) {
+            ORANGE_WARN("%s changed on disk, but it has changes here that are not saved. Those stay", name.c_str());
+            continue;
+        }
+        ShapeAsset fresh;
+        if (!fresh.read(resolve(name))) continue;  // Half written, or broken. What is shown stays.
+        s->mesh = std::move(fresh.mesh);
+        s->materials = std::move(fresh.materials);
+        shapeChanged(*s);
+        changed = true;
         ORANGE_INFO("Reloaded %s", name.c_str());
     }
     for (MaterialAsset& m : materials_) {

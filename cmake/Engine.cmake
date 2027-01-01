@@ -88,6 +88,10 @@ add_library(orange_engine STATIC
     engine/nav/NavMap.cpp
     engine/nav/NavSystem.cpp
     engine/terrain/Terrain.cpp
+    engine/geometry/PolyMesh.cpp
+    engine/geometry/PolyCombine.cpp
+    engine/geometry/PolyShapes.cpp
+    engine/geometry/ShapeParts.cpp
     engine/scene/PathCurve.cpp
     engine/terrain/PathSystem.cpp
     engine/terrain/ScatterSystem.cpp

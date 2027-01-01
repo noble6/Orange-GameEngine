@@ -82,6 +82,7 @@ void use(const fs::path& root) {
             w.assets.rig(name);
             w.assets.collision(name + "#mesh0.0");
         }
+        if (kind == ".shape" && w.assets.mesh(name) > 0) w.assets.collision(name);
         if (kind == ".png" || kind == ".jpg" || kind == ".tga") w.assets.texture(name, true);
         if (kind == ".mat") w.assets.material(name);
         if (kind == ".ogg" || kind == ".wav" || kind == ".sfx") w.audio.play(name, {});
@@ -136,6 +137,16 @@ int main(int argc, char** argv) {
     const unsigned first = argc > 3 ? static_cast<unsigned>(std::atoi(argv[3])) : 0;
     const fs::path root = fs::temp_directory_path() / ("orange_damage_" + std::to_string(std::random_device{}()));
     fs::copy(source, root, fs::copy_options::recursive);
+    {
+        PolyRecipe recipe;
+        recipe.kind = PolyRecipe::Cylinder;
+        ShapeAsset shape;
+        shape.mesh = make(recipe);
+        shape.mesh.faces[0].slot = 1;
+        shape.materials = {"builtin:grid"};
+        fs::create_directories(root / "shapes");
+        shape.write(root / "shapes/round.shape");
+    }
     std::vector<fs::path> files;
     for (const fs::directory_entry& e : fs::recursive_directory_iterator(root)) {
         const std::string kind = e.path().extension().string();

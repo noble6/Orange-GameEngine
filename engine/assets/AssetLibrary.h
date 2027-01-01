@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <string>
 #include <unordered_map>
@@ -9,6 +10,7 @@
 
 #include "engine/anim/Animation.h"
 #include "engine/assets/TextureCodec.h"
+#include "engine/geometry/PolyMesh.h"
 #include "engine/physics/CollisionMesh.h"
 #include "engine/terrain/Terrain.h"
 #include "engine/scene/Reflect.h"
@@ -189,6 +191,18 @@ public:
     bool saveTerrain(const std::string& name);
     void reloadTerrain(const std::string& name);  // Forgets unsaved edits.
     bool restoreTerrain(const std::string& name, const std::filesystem::path& from);  // Unsaved edits from another file.
+
+    static bool isShape(const std::string& name);  // Ends in .shape, without naming a part of it.
+    ShapeAsset* shape(const std::string& name);    // By .shape file. Null if it cannot be read.
+    // Call after changing it. Without detail it takes no time to speak of, but every distance shows all of it.
+    void shapeChanged(ShapeAsset& s, bool detail = true);
+    // Everything that is made or changed by the program goes in here, until saveShape().
+    ShapeAsset* putShape(const std::string& name, PolyMesh mesh, std::vector<std::string> materials = {});  // New or in place, unsaved.
+    bool saveShape(const std::string& name);
+    void reloadShape(const std::string& name);  // Forgets unsaved edits.
+    bool restoreShape(const std::string& name, const std::filesystem::path& from);
+    void renameShapes(const std::function<std::string(const std::string&)>& rename);  // Files that moved, and materials on them.
+    std::uint64_t shapeVersion = 1;  // Counts changes of materials and of how many parts there are.
     int setMaterial(MaterialAsset material);  // Adds it or replaces the one of that name.
     std::vector<int>& changedMeshes() { return changedMeshes_; }
 
@@ -227,7 +241,7 @@ public:
     // Exposed for tests and tools.
     // For a skinned mesh, pivots says where each joint is while the mesh is at rest. Detail levels then keep what
     // is needed to bend.
-    static MeshAsset buildMesh(std::string name, std::vector<SourceVertex> vertices, std::vector<std::uint32_t> indices, const std::vector<Vec3>* pivots = nullptr, const std::vector<ShapeDelta>& shapes = {});
+    static MeshAsset buildMesh(std::string name, std::vector<SourceVertex> vertices, std::vector<std::uint32_t> indices, const std::vector<Vec3>* pivots = nullptr, const std::vector<ShapeDelta>& shapes = {}, bool detail = true);
     // Every shape key that this entity shows, itself or through the parts of it, as a fresh component has them.
     ShapeKeys shapeKeys(Scene& scene, Entity e);
     static PackedVertex pack(const SourceVertex& v);
@@ -258,6 +272,7 @@ private:
     std::vector<int> changedMeshes_;
     bool loadTerrainFile(TerrainAsset& t, const std::filesystem::path& from = {});
     std::unordered_map<std::string, std::unique_ptr<TerrainAsset>> terrains_;
+    std::unordered_map<std::string, std::unique_ptr<ShapeAsset>> shapes_;
     std::unordered_map<std::string, int> meshIds_;
     std::unordered_map<std::string, int> textureIds_;
     std::unordered_map<std::string, int> materialIds_;

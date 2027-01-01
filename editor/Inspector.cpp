@@ -63,7 +63,7 @@ struct AssetChoice {
 // Whether a file can go into a field.
 bool fits(FieldKind kind, AssetType t) {
     switch (kind) {
-        case FieldKind::Mesh:
+        case FieldKind::Mesh: return t == AssetType::Model || t == AssetType::Shape;
         case FieldKind::Rig: return t == AssetType::Model;
         case FieldKind::Thing: return t == AssetType::Model || t == AssetType::Prefab;
         case FieldKind::Material: return t == AssetType::Material;

@@ -20,6 +20,7 @@
 #include "engine/terrain/PathSystem.h"
 #include "engine/terrain/ScatterSystem.h"
 #include "engine/terrain/TerrainSystem.h"
+#include "engine/geometry/ShapeParts.h"
 #include "engine/runtime/Zones.h"
 #include "engine/scene/Scene.h"
 #include "engine/script/ScriptEngine.h"
@@ -123,6 +124,7 @@ public:
     ParticleSystem particles;
     AnimationSystem animation;
     TerrainSystem terrains;
+    ShapeParts shapes;
     ScatterSystem scatters;
     PathSystem paths;
     NavSystem navigation;

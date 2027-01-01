@@ -37,6 +37,7 @@ A game engine and editor for Linux, written in C++20 and Vulkan, that treats per
 * **Large worlds:** zones that are packed up while the camera is far away and come back as they were, in portions, without separate level files
 * **Playing together:** up to 8 people, without network code in the scripts. Only input travels, as every machine computes the same world
 * **Audio:** echo and muffling measured from the level itself, streamed Ogg Vorbis music, WAV files and synthesized effects, groups with ducking, Doppler shift, mixer panel
+* **Modeling:** levels and props built in the editor, with points, edges and faces, extrude, bevel, loop cuts, cutting along a line, booleans, a material for each face, and numbers that can still be changed after the click
 * **Assets:** Blender files, glTF, OBJ and common image formats, imported and compressed in the background, kept in a cache, and textures that stream only the detail in view
 
 ![Beacon Island, one of the templates](docs/images/island.jpg)
@@ -105,6 +106,7 @@ These numbers describe one synthetic scene on one computer. Run the command on y
 ## Documentation
 
 * [Scripting](docs/scripting.md)
+* [Modeling](docs/modeling.md)
 * [Assets, import and streaming](docs/assets.md)
 * [Sound](docs/sound.md)
 * [Zones](docs/zones.md)

@@ -58,11 +58,15 @@ void Editor::keepWork(const Json* scene) {
     const std::string base = recoveryBase();
     std::error_code ec;
     fs::create_directories(fs::path(base).parent_path(), ec);
-    Json j{{"scene", scenePath_}, {"time", static_cast<std::int64_t>(std::time(nullptr))}, {"process", static_cast<int>(getpid())}, {"boot", bootId()}, {"terrains", Json::array()}};
+    Json j{{"scene", scenePath_}, {"time", static_cast<std::int64_t>(std::time(nullptr))}, {"process", static_cast<int>(getpid())}, {"boot", bootId()}, {"terrains", Json::array()}, {"shapes", Json::array()}};
     for (const std::string& name : dirtyTerrains_) {
         const TerrainAsset* t = world_.assets.terrain(name);
         const std::string file = base + "-" + std::to_string(j["terrains"].size()) + ".terrain";
         if (t != nullptr && t->write(file)) j["terrains"].push_back({{"name", name}, {"file", file}});
+    }
+    for (const std::string& name : dirtyShapes_) {
+        // Small enough to go into the same file.
+        if (const ShapeAsset* s = world_.assets.shape(name); s != nullptr) j["shapes"].push_back({{"name", name}, {"shape", s->save()}});
     }
     if (scene != nullptr) {
         j["content"] = *scene;
@@ -142,6 +146,14 @@ bool Editor::restoreWork() {
         if (!t.is_object() || !t.contains("name") || !t.contains("file") || !t["name"].is_string() || !t["file"].is_string()) continue;
         const std::string name = t["name"].get<std::string>();
         if (world_.assets.restoreTerrain(name, t["file"].get<std::string>())) dirtyTerrains_.insert(name);
+    }
+    for (const Json& t : j.value("shapes", Json::array())) {
+        ShapeAsset s;
+        if (!t.is_object() || !t.contains("name") || !t["name"].is_string() || !t.contains("shape") || !s.load(t["shape"])) continue;
+        const std::string name = t["name"].get<std::string>();
+        if (!AssetLibrary::isShape(name)) continue;
+        world_.assets.putShape(name, std::move(s.mesh), std::move(s.materials));
+        dirtyShapes_.insert(name);
     }
     selection_.clear();
     savedAt_ = static_cast<std::size_t>(-1);  // It still has to be saved.

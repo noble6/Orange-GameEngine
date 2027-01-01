@@ -2038,6 +2038,251 @@ void testStrangers() {
 
 // A straight arm that bends at the elbow. Seen from afar it must still bend, and the detail levels have to know how
 // far they are off.
+// What the modeling tools do to a mesh, and that it stays one surface without holes.
+void testShapes() {
+    const auto whole = [](const PolyMesh& m, double volume, double slack = 1e-3) { return m.check().empty() && m.closed() && std::fabs(static_cast<double>(m.volume()) - volume) < slack; };
+    PolyRecipe r;
+    const PolyMesh box = make(r);  // Two meters each way.
+    CHECK(whole(box, 8) && box.points.size() == 8 && box.faces.size() == 6);
+    for (int k = 0; k < static_cast<int>(std::size(PolyRecipe::kKinds)); ++k) {
+        PolyRecipe q;
+        q.kind = k;
+        const PolyMesh m = make(q);
+        CHECK(m.check().empty() && (k == PolyRecipe::Plane ? m.faces.size() == 1 && m.normal(0).y == 1 : m.closed() && m.volume() > 0.5f));
+        float low = 1e9f;
+        for (const Vec3& p : m.points) low = std::min(low, p.y);
+        CHECK(std::fabs(low) < 1e-6f);
+    }
+    const auto faceTo = [](const PolyMesh& m, const Vec3& way) {
+        int best = 0;
+        for (int f = 1; f < static_cast<int>(m.faces.size()); ++f) best = dot(m.normal(f), way) > dot(m.normal(best), way) + 1e-4f ? f : best;
+        return best;
+    };
+    const auto pick = [](std::vector<int> faces) {
+        PolySelection s;
+        s.faces = std::move(faces);
+        return s;
+    };
+    const int top = faceTo(box, {0, 1, 0}), right = faceTo(box, {1, 0, 0}), under = faceTo(box, {0, -1, 0});
+    {
+        PolyMesh m = box;
+        PolySelection s = pick({top});
+        CHECK(m.extrude(s, 1) && whole(m, 12) && m.faces.size() == 10 && s.faces.size() == 1 && near(m.center(s.faces[0]).y, 3));
+        CHECK(m.inset(s, 0.5f, 0) && whole(m, 12) && m.faces.size() == 14 && near(m.area(s.faces[0]), 1));
+        CHECK(m.extrude(s, -1) && whole(m, 11));
+        CHECK(m.move(s, composeTransform({0, 1, 0}, {}, {1, 1, 1})) && whole(m, 12));
+        // Two faces that meet: together they stay one piece, apart each goes its own way.
+        PolyMesh both = box, apart = box;
+        PolySelection a = pick({top, right}), b = a;
+        CHECK(both.extrude(a, 1) && whole(both, 8 + 4 + 4 + 2) && apart.extrude(b, 1, true) && whole(apart, 16));
+    }
+    {
+        // Sharp, and round with more and more steps: closer to the cylinder that fits in there.
+        PolySelection s;
+        s.mode = PolySelection::Edges;
+        for (const auto& [e, f] : box.edges()) {
+            if (std::find(f.begin(), f.end(), top) != f.end() && std::find(f.begin(), f.end(), right) != f.end()) s.edges.push_back(e);
+        }
+        CHECK(s.edges.size() == 1);
+        PolyMesh m = box, round = box, all = box;
+        PolySelection t = s;
+        CHECK(m.bevel(t, 0.5f, 1) && whole(m, 8 - 0.125 * 2) && t.faces.size() == 1 && m.faces.size() == 7);
+        t = s;
+        CHECK(round.bevel(t, 0.5f, 8) && t.faces.size() == 8 && round.closed() && round.volume() > m.volume() && round.volume() < 8);
+        t = pick({0, 1, 2, 3, 4, 5});
+        CHECK(all.bevel(t, 0.25f, 4) && all.check().empty() && all.closed() && all.volume() < 8 && all.volume() > 7);
+    }
+    {
+        PolyMesh m = box;
+        PolySelection s;
+        s.mode = PolySelection::Edges;
+        for (const auto& [e, f] : box.edges()) {
+            if (std::find(f.begin(), f.end(), top) == f.end() && std::find(f.begin(), f.end(), under) == f.end()) s.edges.assign(1, e);
+        }
+        CHECK(m.ring(s.edges[0]).size() == 4);
+        CHECK(m.loopCut(s, 3, 0) && whole(m, 8) && m.faces.size() == 2 + 4 * 4 && s.edges.size() == 12);
+        CHECK(m.loop(s.edges[0]).size() == 4);
+        // And away again.
+        CHECK(m.dissolve(s) && whole(m, 8) && m.faces.size() == 6 && m.points.size() == 8);
+    }
+    {
+        PolyMesh m = box;
+        PolySelection s = pick({top, under});
+        CHECK(m.bridge(s, 2, 0) && m.check().empty() && m.closed() && s.faces.size() == 8);  // A tunnel as wide as the box.
+        m = box;
+        s = pick({top});
+        CHECK(m.remove(s) && !m.closed() && s.empty());
+        s.mode = PolySelection::Edges;
+        for (const auto& [e, f] : m.edges()) {
+            if (f.size() == 1) s.edges.push_back(e);
+        }
+        PolyMesh up = m;
+        PolySelection t = s;
+        CHECK(s.edges.size() == 4 && m.fill(s) && whole(m, 8) && s.faces.size() == 1);
+        CHECK(up.extrude(t, 1) && t.edges.size() == 4 && near(up.points.back().y, 3, 0.01f));
+        m = box;
+        s = pick({top, right, under});
+        CHECK(m.subdivide(s, 2) && whole(m, 8) && s.faces.size() == 48);
+        CHECK(m.grow(s).faces.size() == m.faces.size() && !m.shrink(s).empty());
+    }
+    {
+        PolyMesh m = box;
+        PolySelection s;
+        CHECK(m.cut(s, {0, 0.5f, 0}, {0, 1, 0}, 0, false) && whole(m, 8) && m.faces.size() == 10 && s.edges.size() == 4);
+        m = box;
+        CHECK(m.cut(s, {0, 0.5f, 0}, {0, 1, 0}, 1, false) && whole(m, 6) && s.faces.size() == 1 && m.normal(s.faces[0]).y < -0.99f);
+        // A slice through a pipe is closed with a ring and not with a lid.
+        PolyRecipe q;
+        q.kind = PolyRecipe::Pipe;
+        PolyMesh pipe = make(q);
+        const double volume = pipe.volume();
+        CHECK(pipe.cut(s, {0, 1, 0}, {0, 1, 0}, -1, false) && whole(pipe, volume / 2));
+        m = box;
+        CHECK(m.cut(s, {0, 0, 0}, {1, 0, 0}, 1, false) && whole(m, 4));
+        m.mirror(0, true);
+        CHECK(m.check().empty() && near(m.volume(), 8, 1e-3f));
+        m = box;
+        m.rounder(1);
+        // By hand: corners go to 5/9 of their place, edges to 3/4, faces stay.
+        float corner = 0, edge = 0;
+        for (const Vec3& p : m.points) {
+            const float x = std::fabs(p.x), y = std::fabs(p.y - 1), z = std::fabs(p.z);
+            if (std::min({x, y, z}) > 0.01f) corner = std::max(corner, std::fabs(x - 5.0f / 9) + std::fabs(y - 5.0f / 9) + std::fabs(z - 5.0f / 9));
+            else if (x + y + z > 1.2f) edge = std::max(edge, std::fabs(x + y + z - 1.5f));
+        }
+        CHECK(corner < 1e-5f && edge < 1e-5f && m.points.size() == 26);
+        m.rounder(2);
+        CHECK(m.check().empty() && m.closed() && m.faces.size() == 6 * 64);
+    }
+    {
+        const auto at = [&](Vec3 p, Vec3 size = {1, 1, 1}) {
+            PolyMesh m;
+            m.append(box, composeTransform(p, {}, size));
+            return m;
+        };
+        CHECK(whole(combine(box, at({1, 1, 1}), Combine::Add), 15));
+        const PolyMesh less = combine(box, at({1, 1, 1}), Combine::Subtract);
+        CHECK(whole(less, 7) && less.faces.size() == 9);  // The pieces are faces again.
+        CHECK(whole(combine(box, at({1, 1, 1}), Combine::Intersect), 1));
+        CHECK(whole(combine(box, box, Combine::Add), 8) && whole(combine(box, at({2, 0, 0}), Combine::Add), 16));
+        CHECK(whole(combine(box, at({0, -1, 0}, {0.5f, 2, 0.5f}), Combine::Subtract), 6));
+        std::string trouble;
+        CHECK(combine(box, box, Combine::Subtract, &trouble).faces.empty() && !trouble.empty());
+        PolyMesh open = box;
+        open.faces.pop_back();
+        CHECK(combine(box, open, Combine::Add, &trouble).faces.empty() && !trouble.empty());
+        // Any place and turn. What both share, and what only one has, add up.
+        std::mt19937 random(7);
+        const auto some = [&](float reach) { return (static_cast<float>(random() % 20001) / 10000.0f - 1) * reach; };
+        for (int i = 0; i < 40; ++i) {
+            PolyRecipe q;
+            const int kinds[] = {PolyRecipe::Box, PolyRecipe::Cylinder, PolyRecipe::Cone, PolyRecipe::Sphere, PolyRecipe::Pipe, PolyRecipe::Stairs, PolyRecipe::Arch};
+            q.kind = kinds[i % 7];
+            q.sides = 12;
+            PolyMesh other;
+            other.append(make(q), composeTransform({some(1.5f), some(1.5f), some(1.5f)}, fromEuler({some(90), some(180), some(90)}), {1, 1, 1}));
+            const double a = box.volume(), b = other.volume(), shared = combine(box, other, Combine::Intersect).volume();
+            CHECK(whole(combine(box, other, Combine::Add), a + b - shared, 3e-3));
+            CHECK(whole(combine(box, other, Combine::Subtract), a - shared, 3e-3));
+        }
+    }
+    {
+        // Pictures keep their size, and stay where they are when something is cut off.
+        CHECK(near(box.uvAt(top, 0).x - box.uvAt(top, 1).x, -2) || near(box.uvAt(top, 0).y - box.uvAt(top, 1).y, 2) || near(std::fabs(box.uvAt(top, 0).x - box.uvAt(top, 1).x) + std::fabs(box.uvAt(top, 0).y - box.uvAt(top, 1).y), 2));
+        std::vector<SourceVertex> v;
+        std::vector<std::uint32_t> idx;
+        box.build(-1, v, idx);
+        CHECK(v.size() == 24 && idx.size() == 36);
+        std::vector<Vec3> p;
+        std::vector<Vec2> uv;
+        for (const SourceVertex& s : v) {
+            p.push_back(s.position);
+            uv.push_back(s.uv);
+        }
+        const PolyMesh again = PolyMesh::fromTriangles(p, uv, idx);
+        CHECK(whole(again, 8) && again.faces.size() == 6 && again.faces[0].uv.size() == 4);
+        PolyRecipe q;
+        q.kind = PolyRecipe::Cylinder;
+        std::vector<SourceVertex> round;
+        make(q).build(-1, round, idx);
+        bool smooth = false;
+        for (const SourceVertex& s : round) smooth = smooth || (std::fabs(s.normal.y) < 0.01f && near(length(Vec3{s.position.x, 0, s.position.z} - s.normal), 0, 0.01f));
+        CHECK(smooth);
+    }
+
+    // In a project: saved, read again, in a world with a material for each part, and solid.
+    const fs::path root = fs::temp_directory_path() / "orange_shapes";
+    fs::remove_all(root);
+    fs::create_directories(root / "shapes");
+    const std::string file = "shapes/box.shape";
+    PolyMesh two = box;
+    two.setSlot(pick({top}), 1);
+    two.setSlot(pick({right}), 2);
+    {
+        AssetLibrary assets;
+        assets.setRoot(root);
+        CHECK(assets.shape(file) == nullptr);
+        const int before = assets.mesh(file);
+        CHECK(before == 0);
+        CHECK(assets.putShape(file, two, {"builtin:grid", ""}) != nullptr && assets.mesh(file) > 0 && assets.saveShape(file));
+    }
+    World world;
+    world.assets.setRoot(root);
+    Scene& s = world.scene;
+    const Entity e = s.create("Box");
+    MeshRenderer& m = s.add<MeshRenderer>(e);
+    m.mesh = file;
+    m.material = "builtin:default";
+    s.add<Collider>(e).shape = Collider::Mesh;
+    const Entity ball = s.create("Ball");
+    s.transform(ball).position = {0, 4, 0};
+    s.add<RigidBody>(ball);
+    s.add<Collider>(ball).shape = Collider::Sphere;
+    world.frame(0);
+    const auto parts = [&] { return s.transform(e).children; };
+    CHECK(parts().size() == 2 && s.get<MeshRenderer>(parts()[0])->mesh == file + "#1" && s.get<MeshRenderer>(parts()[0])->material == "builtin:grid" && s.get<MeshRenderer>(parts()[1])->material == "builtin:default");
+    const ShapeAsset* kept = world.assets.shape(file);
+    CHECK(kept != nullptr && kept->mesh.save() == two.save() && world.assets.meshes()[static_cast<std::size_t>(world.assets.mesh(file))].lods[0].indexCount == 24);
+    CHECK(world.assets.collision(file) != nullptr && s.save()["entities"].size() == 2);
+    s.get<MeshRenderer>(e)->castShadows = false;
+    s.pool<MeshRenderer>().touch(e);
+    world.frame(0);
+    CHECK(!s.get<MeshRenderer>(parts()[0])->castShadows);
+    world.startPlay(1);
+    for (int i = 0; i < 180; ++i) world.tick();
+    CHECK(near(s.transform(ball).position.y, 2.5f, 0.02f));  // On the part with the other material.
+    world.stopPlay();
+    ShapeAsset* now = world.assets.shape(file);
+    now->mesh = box;
+    world.assets.shapeChanged(*now);
+    world.frame(0);
+    CHECK(parts().empty());
+    world.assets.reloadShape(file);
+    world.frame(0);
+    CHECK(parts().size() == 2);
+    world.assets.renameShapes([](const std::string& name) { return name == "builtin:grid" ? std::string("builtin:other") : name; });
+    world.frame(0);
+    CHECK(s.get<MeshRenderer>(parts()[0])->material == "builtin:other");
+    s.remove<MeshRenderer>(e);
+    world.frame(0);
+    CHECK(parts().empty());
+
+    // Files that somebody broke.
+    const auto reads = [&](const Json& j) {
+        ShapeAsset a;
+        return a.load(j);
+    };
+    const Json good = now->save();
+    CHECK(reads(good));
+    const std::pair<const char*, Json> broken[] = {{"points", 3}, {"points", {{1, 2}}}, {"points", {{1, 2, "x"}}}, {"faces", {{{"points", {0, 1, 99}}}}}, {"faces", {{{"points", {0, 1}}}}}, {"faces", {{{"points", {0, 1, 1}}}}}, {"faces", {{{"points", {0, 1, -2}}}}}, {"faces", {7}}, {"materials", "x"}, {"materials", {4}}, {"smooth", "much"}, {"faces", {{{"points", {0, 1, 2}}, {"uv", {{1, 2}}}}}}};
+    for (const auto& [key, value] : broken) {
+        Json j = good;
+        j[key] = value;
+        CHECK(!reads(j));
+    }
+    fs::remove_all(root);
+}
+
 void testBendingLods() {
     std::vector<SourceVertex> v;
     std::vector<std::uint32_t> idx;
@@ -3480,7 +3725,7 @@ void testNavigation() {
     }
 }
 
-const std::pair<const char*, void (*)()> kTests[] = {{"scene", testScene}, {"prefabs", testPrefabs}, {"serialization", testSerialization}, {"physics", testPhysics}, {"characters", testCharacters}, {"mesh_colliders", testMeshColliders}, {"animation", testAnimation}, {"animation_graph", testAnimationGraph}, {"terrain", testTerrain}, {"scatter", testScatter}, {"decals", testDecals}, {"water", testWater}, {"sequence", testSequence}, {"ragdoll", testRagdoll}, {"limbs", testLimbs}, {"crowd", testCrowd}, {"body_tree", testBodyTree}, {"body_changes", testBodyChanges}, {"zones", testZones}, {"stages", testStages}, {"particles", testParticles}, {"text_field", testTextField}, {"bending_lods", testBendingLods}, {"paths", testPaths}, {"navigation_start", testNavigationStart}, {"together", testTogether}, {"lobby", testLobby}, {"strangers", testStrangers}, {"heap", testHeap}, {"tape", testTape}, {"lua_order", testLuaOrder}, {"island_game", testIslandGame}, {"navigation", testNavigation}, {"joints", testJoints}, {"audio", testAudio}, {"acoustics", testAcoustics}, {"scripts", testScripts}, {"script_budget", testScriptBudget}, {"script_kit", testScriptKit}, {"assets", testAssets}, {"textures", testTextures}, {"import", testImport}, {"blender_import", testBlenderImport}, {"shape_keys", testShapeKeys}, {"compressed_models", testCompressedModels}, {"import_hash", testHash}, {"jobs", testJobs},
+const std::pair<const char*, void (*)()> kTests[] = {{"scene", testScene}, {"prefabs", testPrefabs}, {"serialization", testSerialization}, {"physics", testPhysics}, {"characters", testCharacters}, {"mesh_colliders", testMeshColliders}, {"animation", testAnimation}, {"animation_graph", testAnimationGraph}, {"terrain", testTerrain}, {"scatter", testScatter}, {"decals", testDecals}, {"water", testWater}, {"sequence", testSequence}, {"ragdoll", testRagdoll}, {"limbs", testLimbs}, {"crowd", testCrowd}, {"body_tree", testBodyTree}, {"body_changes", testBodyChanges}, {"zones", testZones}, {"stages", testStages}, {"particles", testParticles}, {"text_field", testTextField}, {"bending_lods", testBendingLods}, {"shapes", testShapes}, {"paths", testPaths}, {"navigation_start", testNavigationStart}, {"together", testTogether}, {"lobby", testLobby}, {"strangers", testStrangers}, {"heap", testHeap}, {"tape", testTape}, {"lua_order", testLuaOrder}, {"island_game", testIslandGame}, {"navigation", testNavigation}, {"joints", testJoints}, {"audio", testAudio}, {"acoustics", testAcoustics}, {"scripts", testScripts}, {"script_budget", testScriptBudget}, {"script_kit", testScriptKit}, {"assets", testAssets}, {"textures", testTextures}, {"import", testImport}, {"blender_import", testBlenderImport}, {"shape_keys", testShapeKeys}, {"compressed_models", testCompressedModels}, {"import_hash", testHash}, {"jobs", testJobs},
                                                      {"render_graph", testRenderGraph}, {"audit", testAudit}, {"determinism", testDeterminism}, {"frame_rate", testFrameRate}};
 
 }  // namespace

@@ -847,6 +847,10 @@ int Editor::selfTest() {
         stbi_image_free(data);
         return p;
     };
+    // ORANGE_TEST_SHOTS names a folder for pictures to look at.
+    const auto show = [&](const char* name) {
+        if (const char* folder = std::getenv("ORANGE_TEST_SHOTS")) app_.screenshot(std::string(folder) + "/" + name + ".png");
+    };
     const auto shadowed = [&](bool caching) {
         app_.renderer.settings.shadowCaching = caching;
         const Vec3 home = camera.position;
@@ -1476,6 +1480,291 @@ int Editor::selfTest() {
         openScene("scenes/main.scene");
     }
     settingsDirectory_.clear();
+
+    // Modeling, with the mouse and the keys that somebody would use.
+    {
+        newScene();
+        frames(3);
+        for (const char* name : {"Light", "Floor", "Ground", "Camera"}) {
+            if (const Entity e = s.find(name); e != kNoEntity && std::string(name) != "Light") s.destroy(e);
+        }
+        undo_.clear();
+        savedAt_ = 0;
+        gridVisible = showStats_ = snap_ = false;
+        gizmo_ = 0;
+        ImGuiIO& io = ImGui::GetIO();
+        ImVec2 mouse = viewportOrigin_;
+        const auto run = [&](int n) {
+            for (int i = 0; i < n; ++i) {
+                io.AddMousePosEvent(mouse.x, mouse.y);
+                frames(1);
+            }
+        };
+        const auto key = [&](ImGuiKey k, ImGuiKey with = ImGuiKey_None) {
+            if (with != ImGuiKey_None) io.AddKeyEvent(with, true);
+            io.AddKeyEvent(k, true);
+            run(2);
+            io.AddKeyEvent(k, false);
+            if (with != ImGuiKey_None) io.AddKeyEvent(with, false);
+            run(2);
+        };
+        const auto press = [&](bool down, int which = 0) {
+            io.AddMouseButtonEvent(which, down);
+            run(3);
+        };
+        const auto click = [&](const ImVec2& place, int times = 1) {
+            mouse = place;
+            run(2);
+            for (int i = 0; i < times; ++i) {
+                io.AddMouseButtonEvent(0, true);
+                run(i + 1 < times ? 1 : 2);
+                io.AddMouseButtonEvent(0, false);
+                run(i + 1 < times ? 1 : 2);
+            }
+            // The next one is not meant as a second click of this one.
+            mouse.x += 40;
+            run(1);
+            mouse.x -= 40;
+            for (int i = 0; i < 40 && ImGui::GetTime() - io.MouseClickedTime[0] < static_cast<double>(io.MouseDoubleClickTime) + 0.02; ++i) frames(2);
+        };
+        const auto onScreen = [&](const Vec3& p) {
+            const Vec4 c = gizmoProjection(60, viewportSize_.x / viewportSize_.y) * SceneRenderer::viewMatrix(editorView()) * Vec4{p.x, p.y, p.z, 1};
+            return ImVec2(viewportOrigin_.x + (c.x / c.w * 0.5f + 0.5f) * viewportSize_.x, viewportOrigin_.y + (0.5f - c.y / c.w * 0.5f) * viewportSize_.y);
+        };
+        const auto look = [&] {
+            camera.yaw = 30;
+            camera.pitch = -30;
+            camera.focus = 9;
+            camera.position = Vec3{0, 1, 0} - rotate(camera.rotation(), Vec3{0, 0, -1}) * camera.focus;
+            run(2);
+        };
+        runAction("Reset layout");
+        focusPanel("Viewport");
+        run(6);
+        // Made, changed afterwards, undone and made again: one step.
+        ModelStep making;
+        making.kind = ModelStep::Make;
+        const Entity box = createShape("Crate", making);
+        const std::uint64_t id = s.info(box).uuid;
+        s.transform(box).position = {};
+        s.markDirty(box);
+        run(2);
+        const std::string file = s.get<MeshRenderer>(box)->mesh;
+        const auto shape = [&]() -> const PolyMesh& { return world_.assets.shape(file)->mesh; };
+        check(file == "shapes/crate.shape" && shape().faces.size() == 6 && undo_.size() == 1 && stepAdjustable(), "make a shape");
+        modelStep_.recipe.size = {2, 3, 2};
+        adjustStep();
+        check(undo_.size() == 1 && std::fabs(shape().volume() - 12) < 0.01f, "change its size afterwards");
+        modelStep_.recipe.size = {2, 2, 2};
+        adjustStep();
+        undo();
+        run(2);
+        check(s.findUuid(id) == kNoEntity, "undo making a shape");
+        redo();
+        run(2);
+        check(s.valid(s.findUuid(id)) && std::fabs(shape().volume() - 8) < 0.01f, "redo making a shape");
+        const Entity crate = s.findUuid(id);
+        s.transform(crate).position = {};
+        s.markDirty(crate);
+        select(crate);
+        look();
+
+        const ImVec2 top = onScreen({0, 2, 0});
+        mouse = top;
+        run(2);
+        key(ImGuiKey_Tab);
+        check(modelActive(), "Tab starts editing parts");
+        click(top);
+        check(picked_.faces.size() == 1 && shape().normal(picked_.faces[0]).y > 0.99f, "pick a face");
+        key(ImGuiKey_T);
+        check(modelLive_, "extrude follows the mouse");
+        mouse = ImVec2(top.x, top.y - 80);
+        run(3);
+        const float live = shape().volume();
+        show("model_extrude");
+        press(true);
+        press(false);
+        check(!modelLive_ && live > 9 && std::fabs(shape().volume() - live) < 0.01f && shape().faces.size() == 10 && shape().closed() && undo_.back().label == "Extrude", "extrude a face with the mouse");
+        modelStep_.amount = 1;
+        adjustStep();
+        check(std::fabs(shape().volume() - 12) < 0.01f, "change the distance afterwards");
+        key(ImGuiKey_Z, ImGuiMod_Ctrl);
+        check(std::fabs(shape().volume() - 8) < 0.01f && modelActive() && picked_.faces.size() == 1, "undo extruding");
+        key(ImGuiKey_I);
+        mouse = ImVec2(mouse.x + 50, mouse.y);
+        run(3);
+        press(true, 1);
+        press(false, 1);
+        check(!modelLive_ && shape().faces.size() == 6, "right click cancels a tool");
+        key(ImGuiKey_Escape);
+        check(picked_.empty() && modelActive(), "Escape picks nothing");
+
+        key(ImGuiKey_2);
+        click(onScreen({0, 2, 1}));
+        check(picked_.edges.size() == 1, "pick an edge");
+        const ImVec2 start = mouse;
+        key(ImGuiKey_B);
+        mouse = ImVec2(start.x + 50, start.y);
+        run(2);
+        io.AddMouseWheelEvent(0, 1);
+        run(2);
+        io.AddMouseWheelEvent(0, 1);
+        run(2);
+        press(true);
+        press(false);
+        show("model_bevel");
+        check(modelStep_.count == 3 && picked_.faces.size() == 3 && shape().closed() && shape().volume() < 7.99f, "round an edge with the wheel for more steps");
+        key(ImGuiKey_Z, ImGuiMod_Ctrl);
+        click(onScreen({1, 1, 1}));
+        key(ImGuiKey_C);
+        press(true);
+        press(false);
+        check(shape().faces.size() == 10 && picked_.edges.size() == 4 && std::fabs(shape().volume() - 8) < 0.01f, "cut a loop");
+        key(ImGuiKey_Backspace);
+        check(shape().faces.size() == 6, "and dissolve it");
+        key(ImGuiKey_1);
+        click(onScreen({1, 2, 1}));
+        check(picked_.points.size() == 1, "pick a point");
+        key(ImGuiKey_3);
+
+        // The handles of the move tool, and Shift to grow something.
+        gizmo_ = 1;
+        for (const bool grow : {false, true}) {
+            click(onScreen({0, 2, 0}));
+            check(picked_.faces.size() == 1, "pick a face again");
+            const ImVec2 c = onScreen({0, 2, 0}), up = onScreen({0, 2.5f, 0});
+            const float l = std::hypot(up.x - c.x, up.y - c.y);
+            const ImVec2 way((up.x - c.x) / l, (up.y - c.y) / l);
+            mouse = ImVec2(c.x + way.x * 45, c.y + way.y * 45);
+            run(3);
+            if (grow) io.AddKeyEvent(ImGuiMod_Shift, true);
+            press(true);
+            for (int i = 0; i < 5; ++i) {
+                mouse = ImVec2(mouse.x + way.x * 10, mouse.y + way.y * 10);
+                run(1);
+            }
+            press(false);
+            if (grow) io.AddKeyEvent(ImGuiMod_Shift, false);
+            run(2);
+            check(shape().volume() > 8.3f && shape().closed() && shape().faces.size() == (grow ? 10u : 6u), grow ? "Shift and drag grows a new part" : "drag a face");
+            undo();
+            run(2);
+            check(std::fabs(shape().volume() - 8) < 0.01f, "undo dragging");
+        }
+        gizmo_ = 0;
+        // A box around everything, seen and through.
+        mouse = ImVec2(viewportOrigin_.x + 30, viewportOrigin_.y + 30);
+        run(2);
+        for (const bool through : {false, true}) {
+            modelXray_ = through;
+            mouse = ImVec2(viewportOrigin_.x + 30, viewportOrigin_.y + 30);
+            run(1);
+            press(true);
+            mouse = ImVec2(viewportOrigin_.x + viewportSize_.x - 130, viewportOrigin_.y + viewportSize_.y - 30);
+            run(3);
+            press(false);
+            check(picked_.faces.size() == (through ? 6u : 3u), through ? "a box picks through" : "a box picks what is seen");
+        }
+        modelXray_ = false;
+
+        // A line from edge to edge.
+        picked_.clear();
+        runAction("Cut along a line");
+        click(onScreen({0, 2, 1}));
+        mouse = onScreen({0.5f, 0.6f, 1});
+        run(2);
+        show("model_cut");
+        click(onScreen({0, 0, 1}));
+        check(modelTool_ == 0 && shape().faces.size() >= 8 && shape().closed() && std::fabs(shape().volume() - 8) < 0.01f, "cut along a line");
+        undo();
+
+        // A second material becomes a part of its own, and looks like it.
+        click(onScreen({0, 2, 0}));
+        const Picture plain = shoot();
+        std::ofstream(root / "materials/glow.mat") << R"({"baseColor": [0, 1, 0, 1], "emissive": [0, 1, 0], "emissiveStrength": 2})";
+        setFaceMaterial("materials/glow.mat");
+        run(3);
+        check(shape().slots() == 2 && s.transform(crate).children.size() == 1 && faceMaterial() == "materials/glow.mat" && shoot().difference(plain) > 0.01, "a face with its own material");
+        runAction("Select all");
+        check(picked_.faces.size() == shape().faces.size() && selection_.size() == 1, "select all parts");
+        key(ImGuiKey_Escape);
+        key(ImGuiKey_Escape);
+        check(!modelActive() && selected(crate), "Escape leaves");
+        runAction("Select all");
+        check(std::none_of(selection_.begin(), selection_.end(), [&](Entity e) { return s.info(e).transient; }), "select all leaves out hidden parts");
+        select(crate);
+        float distance = 1e9f;
+        check(pick(Vec3{0, 9, 0}, Vec3{0, -1, 0}, &distance) == crate && std::fabs(distance - 7) < 0.01f, "clicking the part selects the object");
+
+        // Objects that share a shape, and booleans.
+        duplicateSelection();
+        const Entity twin = primary();
+        check(s.get<MeshRenderer>(twin)->mesh == file, "a copy shares the shape");
+        runAction("Make shape its own");
+        check(s.get<MeshRenderer>(twin)->mesh != file && world_.assets.shape(s.get<MeshRenderer>(twin)->mesh)->mesh.save() == shape().save(), "until it gets its own");
+        s.transform(twin).position = {1, 1, 1};
+        s.markDirty(twin);
+        const std::uint64_t other = s.info(twin).uuid;
+        select(twin);
+        select(crate, true);
+        runAction("Subtract shapes");
+        run(2);
+        check(s.findUuid(other) == kNoEntity && std::fabs(shape().volume() - 7) < 0.01f && shape().closed(), "subtract one object from another");
+        undo();
+        run(2);
+        check(s.findUuid(other) != kNoEntity && std::fabs(shape().volume() - 8) < 0.01f, "undo subtracting");
+        s.destroy(s.findUuid(other));
+
+        // A mesh that is turned into a shape looks the same.
+        s.destroy(s.findUuid(id));
+        select(kNoEntity);
+        const Entity ball = s.create("Ball");
+        s.add<MeshRenderer>(ball).mesh = "builtin:sphere";
+        s.transform(ball).position = {0, 1, 0};
+        s.transform(ball).scale = {3, 3, 3};
+        s.markDirty(ball);
+        for (int i = 0; i < 20; ++i) run(1);
+        const Picture smooth = shoot();
+        check(turnIntoShape(ball) && AssetLibrary::isShape(s.get<MeshRenderer>(ball)->mesh), "turn a mesh into a shape");
+        select(kNoEntity);
+        for (int i = 0; i < 20; ++i) run(1);
+        const double changed = shoot().difference(smooth);
+        std::printf("a sphere as a shape: %.3f%% of the picture differs\n", changed * 100);
+        check(changed < 0.002, "it looks the same");
+
+        // Draw a footprint, and put something on it. Everything is saved with the scene.
+        s.destroy(ball);
+        runAction("Draw a footprint");
+        for (const Vec3& p : {Vec3{-2, 0, -2}, Vec3{-2, 0, 2}, Vec3{2, 0, 2}, Vec3{2, 0, 0}, Vec3{0, 0, 0}, Vec3{0, 0, -2}, Vec3{-2, 0, -2}}) click(onScreen(p));
+        const Entity block = primary();
+        run(3);
+        show("model_drawn");
+        const std::string house = s.valid(block) && s.get<MeshRenderer>(block) != nullptr ? s.get<MeshRenderer>(block)->mesh : "";
+        check(AssetLibrary::isShape(house) && std::fabs(world_.assets.shape(house)->mesh.volume() - 36) < 0.01f && world_.assets.shape(house)->mesh.faces.size() == 8, "draw a footprint");
+        const Entity weight = s.create("Weight");
+        s.transform(weight).position = {-1, 5, 0};
+        s.add<Collider>(weight).shape = Collider::Sphere;
+        s.add<RigidBody>(weight);
+        const std::uint64_t weightId = s.info(weight).uuid;
+        play();
+        for (int i = 0; i < 240; ++i) world_.tick();
+        check(std::fabs(s.transform(s.findUuid(weightId)).position.y - 3.5f) < 0.05f, "things rest on a shape");
+        stop();
+        check(!fs::exists(root / house) && saveScene("scenes/shapes.scene") && fs::exists(root / house) && dirtyShapes_.count(house) == 0 && !fs::exists(root / file), "only shapes in use are saved");
+        const Json kept = world_.assets.shape(house)->save();
+        check(renameAsset(house, "shapes/house.shape", trouble) && s.find("Block") != kNoEntity && s.get<MeshRenderer>(s.find("Block"))->mesh == "shapes/house.shape", "rename a shape");
+        newScene();
+        check(openScene("scenes/shapes.scene") && world_.assets.shape("shapes/house.shape") != nullptr && world_.assets.shape("shapes/house.shape")->save() == kept, "open it again");
+        select(s.find("Block"));
+        setModeling(true);
+        run(2);
+        check(changeShape("Round", [](ShapeState& x) { x.mesh.rounder(1); return true; }) && world_.assets.shape("shapes/house.shape")->save() != kept, "change it again");
+        openScene("scenes/shapes.scene");
+        check(world_.assets.shape("shapes/house.shape")->save() == kept && dirtyShapes_.empty(), "opening without saving forgets that");
+        mouse = ImVec2(-1, -1);
+        run(2);
+        openScene("scenes/main.scene");
+    }
 
     // Open every panel and debug view once.
     for (auto& [name, visible] : panels_) visible = true;

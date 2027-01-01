@@ -95,6 +95,7 @@ void Editor::openAsset(const fs::path& path) {
         case AssetType::Recording: guarded([this, name] { openRecording((project_.root / name).string()); }); break;
         case AssetType::Prefab:
         case AssetType::Blend:
+        case AssetType::Shape:
         case AssetType::Model: deferred_.push_back([this, name] {
             const Vec3 at = camera.position + rotate(camera.rotation(), Vec3{0, 0, -1}) * 8.0f;
             const Vec3 ground{at.x, std::max(at.y, 0.0f), at.z};
@@ -237,7 +238,7 @@ void Editor::drawAssets() {
             if (ImGui::BeginPopupContextItem("context")) {
                 selectedAsset_ = name;
                 if (type == AssetType::Prefab && ImGui::MenuItem("Edit prefab")) guarded([this, name = path.lexically_relative(project_.root).generic_string()] { openScene(name); });
-                if (ImGui::MenuItem(folder ? "Open" : (type == AssetType::Prefab || type == AssetType::Model || type == AssetType::Blend ? "Add to scene" : "Open"))) openAsset(path);
+                if (ImGui::MenuItem(folder ? "Open" : (type == AssetType::Prefab || type == AssetType::Model || type == AssetType::Shape || type == AssetType::Blend ? "Add to scene" : "Open"))) openAsset(path);
                 if (type == AssetType::Blend && ImGui::MenuItem("Edit in Blender")) openBlender(name);
                 if (ImGui::MenuItem("Rename")) {
                     dialog_ = Dialog::Rename;

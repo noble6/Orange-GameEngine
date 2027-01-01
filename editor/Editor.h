@@ -24,10 +24,29 @@ constexpr ImU32 kAccent = IM_COL32(255, 138, 30, 255);
 constexpr const char* kAssetPayload = "ORANGE_ASSET";
 constexpr const char* kEntityPayload = "ORANGE_ENTITY";
 
-enum class AssetType { Folder, Scene, Prefab, Script, Material, Texture, Model, Blend, Animation, Terrain, Sound, Recording, Other };
+enum class AssetType { Folder, Scene, Prefab, Script, Material, Texture, Model, Blend, Shape, Animation, Terrain, Sound, Recording, Other };
 AssetType assetType(const std::filesystem::path& path);
 const char* assetIcon(AssetType type);
 ImU32 assetColor(AssetType type);
+
+// A shape while it is being modeled: all of it, and what is picked.
+struct ShapeState {
+    PolyMesh mesh;
+    std::vector<std::string> materials;
+    PolySelection picked;
+};
+
+// A modeling tool with its numbers. The last one can still be changed after it was used.
+struct ModelStep {
+    enum Kind { None, Make, Prism, Extrude, Inset, Bevel, LoopCut, Subdivide, Bridge };
+    int kind = None;
+    float amount = 0;
+    float second = 0;
+    int count = 1;
+    bool each = false;  // Every face on its own.
+    PolyRecipe recipe;
+    std::vector<Vec3> outline;
+};
 
 // One undo step: the state of every touched entity before and after. Null JSON means "did not exist".
 struct Change {
@@ -49,7 +68,15 @@ struct Change {
     std::vector<float> heightsAfter;
     std::vector<std::uint32_t> weightsBefore;
     std::vector<std::uint32_t> weightsAfter;
+    // A shape before and after. Without a before it was made here.
+    std::string shape;
+    std::shared_ptr<const ShapeState> shapeBefore;
+    std::shared_ptr<const ShapeState> shapeAfter;
+    std::uint64_t step = 0;  // The modeling tool that did it, if its numbers can be changed.
 };
+
+// For drawing and picking on top of the picture: a plain finite projection, as the renderer's is reversed and infinite.
+Mat4 gizmoProjection(float fov, float aspect);
 
 struct Action {
     std::string menu;  // Path in the menu bar, e.g. "File". Empty: palette only.
@@ -100,6 +127,7 @@ public:
     void focusPanel(const std::string& name) { focusPanel_ = name; }
     void showPanel(const std::string& name) { panels_[name] = true; focusPanel(name); }
     bool runAction(const std::string& name);
+    void perform(const Action& action);
     void frameSelection();
 
     EditorCamera camera;
@@ -202,6 +230,47 @@ private:
     void brushLines();
     void saveTerrains();
     void dropTerrainEdits();
+
+    // Modeling.cpp: points, edges and faces of a shape.
+    ShapeAsset* editedShape(Entity* entity = nullptr);
+    bool modelActive();  // The viewport picks parts of a shape instead of entities.
+    void setModeling(bool on);
+    bool changeShape(const std::string& label, const std::function<bool(ShapeState&)>& change);
+    bool runStep(const ModelStep& step, ShapeState& state);
+    bool useStep(int kind);      // With the mouse if that is over the viewport, else with the numbers of the last time.
+    bool applyStep(const ModelStep& step);
+    void adjustStep();           // After changing the numbers in modelStep_.
+    bool stepAdjustable() const;
+    void endLive(bool keep);
+    void showShape(const std::string& name, const ShapeState& state, bool detail);
+    ShapeState shapeState(const ShapeAsset& s) const;
+    void pushShape(const std::string& label, const std::string& name, std::shared_ptr<const ShapeState> before, std::uint64_t step = 0);
+    std::string newShapeName(const std::string& stem);
+    Entity createShape(const std::string& name, ModelStep step);
+    bool turnIntoShape(Entity e);
+    bool polygonsOf(Entity e, ShapeState& out);  // Also of a plain mesh.
+    bool combineSelection(Combine how);
+    void centerShape();
+    void bakeScale();
+    void setFaceMaterial(const std::string& material);
+    std::string faceMaterial();
+    void frameModel();
+    bool modelShortcut(const std::string& action);
+    bool modelEscape();
+    bool modelView(const ImVec2& origin, const ImVec2& size, bool hovered);  // True while it owns the mouse.
+    void modelGizmo(const ImVec2& origin, const ImVec2& size);
+    void modelOverlay(const ImVec2& origin, const ImVec2& size);
+    bool modelPick(const ImVec2& origin, const ImVec2& size, const ImVec2& mouse, PolySelection& out);
+    PolySelection modelBox(const ImVec2& origin, const ImVec2& size, const ImVec2& from, const ImVec2& to);
+    bool modelSees(const Vec3& local);  // Nothing of the shape is in front of it.
+    void modelCache();
+    void settleModel();  // Ends whatever the mouse is doing.
+    void saveShapes();
+    void dropShapeEdits();
+    void separateFaces();
+    void makeShapeOwn();
+    void modelActions();
+    void drawModel();    // ModelPanel.cpp
 
     // AnimationPanel.cpp
     void drawAnimation();
@@ -412,6 +481,7 @@ private:
     bool ejected_ = false;
     bool gizmoUsed_ = false;
     ImVec2 viewportSize_{1280, 720};
+    ImVec2 viewportOrigin_{};
     LineList lines_;
     float hudTimer_ = 0;
 
@@ -442,6 +512,40 @@ private:
     std::uint32_t strokeSeed_ = 1;
     std::set<std::string> dirtyTerrains_;
     TerrainRecipe recipe_;
+
+    bool modeling_ = false;
+    PolySelection picked_;
+    PolySelection modelHover_;
+    ModelStep modelStep_;
+    std::uint64_t stepId_ = 0;
+    ModelStep stepDefaults_[ModelStep::Bridge + 1];
+    bool modelLive_ = false;      // The mouse sets the amount of modelStep_.
+    std::string liveShape_;
+    std::shared_ptr<const ShapeState> liveBase_;
+    ImVec2 liveFrom_{};
+    bool modelDrag_ = false;      // The gizmo moves what is picked.
+    Mat4 dragStart_{}, dragNow_{};
+    std::shared_ptr<const ShapeState> fieldBase_;  // A number in the panel is being dragged.
+    std::string fieldLabel_, fieldShape_;
+    std::string coarse_;          // This shape still needs its detail levels.
+    bool boxing_ = false;
+    ImVec2 boxFrom_{};
+    bool boxTwice_ = false;
+    bool modelXray_ = false;
+    int modelTool_ = 0;           // 1: cut along a line, 2: draw a footprint.
+    std::vector<Vec3> modelLine_;
+    PolyRecipe shapeRecipe_;
+    float drawHeight_ = 3;
+    std::set<std::string> dirtyShapes_;
+    std::string modelHint_;
+    double modelHintUntil_ = 0;
+    struct {
+        std::string name;
+        std::uint64_t version = 0;
+        std::vector<std::pair<PolyEdge, std::vector<int>>> edges;
+        std::vector<std::vector<int>> triangles;
+        std::vector<Vec3> normals;
+    } modelParts_;
     float terrainSteep_ = 34;
     float terrainSnow_ = 0.72f;
     int newCells_ = 512;
