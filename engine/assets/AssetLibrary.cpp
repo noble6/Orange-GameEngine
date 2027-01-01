@@ -140,6 +140,21 @@ bool parseObj(const fs::path& path, std::vector<SourceVertex>& vertices, std::ve
     return !indices.empty();
 }
 
+// Every place that a joint gets to in some clip.
+std::vector<Vec3> jointReach(const Rig& rig) {
+    std::vector<Vec3> out;
+    if (rig.joints.empty()) return out;
+    std::vector<Mat4> nodes;
+    for (int c = -1; c < static_cast<int>(rig.clips.size()); ++c) {
+        const float length = c < 0 ? 0.0f : rig.clips[static_cast<std::size_t>(c)].duration;
+        for (int k = 0; k <= (c < 0 ? 0 : 12); ++k) {
+            rig.pose(c, length * static_cast<float>(k) / 12.0f, -1, 0, 1, nodes);
+            for (const Rig::Joint& j : rig.joints) out.push_back(translationOf(nodes[static_cast<std::size_t>(j.node)]));
+        }
+    }
+    return out;
+}
+
 // A culling sphere that holds in every pose: joints at their farthest, plus how far skin reaches from its joint.
 void fitSkinnedBounds(MeshAsset& mesh, const Rig& rig, const std::vector<Vec3>& reach) {
     std::vector<Mat4> rest;
@@ -689,14 +704,73 @@ ShapeAsset* AssetLibrary::shape(const std::string& name) {
     return &kept;
 }
 
+// How far a shape can get with its bones, in clips and out of them.
+std::vector<Vec3> AssetLibrary::reachOf(const ShapeAsset& s, const Rig& rig) {
+    std::vector<Vec3> out = jointReach(rig);
+    std::vector<float> far(s.bones.bones.size(), 0);  // From the first bone of each chain, with all of it stretched.
+    for (std::size_t i = 0; i < far.size(); ++i) {
+        const ShapeBones::Bone& b = s.bones.bones[i];
+        int top = static_cast<int>(i);
+        while (s.bones.bones[static_cast<std::size_t>(top)].parent >= 0) top = s.bones.bones[static_cast<std::size_t>(top)].parent;
+        if (b.parent >= 0) far[i] = far[static_cast<std::size_t>(b.parent)] + length(b.from - s.bones.bones[static_cast<std::size_t>(b.parent)].from);
+        const Vec3& c = s.bones.bones[static_cast<std::size_t>(top)].from;
+        for (const Vec3& d : {Vec3{1, 0, 0}, Vec3{0, 1, 0}, Vec3{0, 0, 1}}) {
+            out.push_back(c + d * far[i]);
+            out.push_back(c - d * far[i]);
+        }
+    }
+    return out;
+}
+
+const Rig* AssetLibrary::bonesOf(ShapeAsset& s) {
+    std::unique_ptr<Rig>& rig = rigs_[s.name];
+    if (s.bones.empty()) {
+        if (rig != nullptr && !rig->nodes.empty()) {
+            const std::uint64_t version = rig->version + 1;
+            *rig = Rig{};  // Others remember it by address.
+            rig->version = version;
+        }
+        s.rigged = {};
+        return nullptr;
+    }
+    if (rig == nullptr) rig = std::make_unique<Rig>();
+    if (rig->nodes.empty() || !s.rigged.sameAs(s.bones)) {
+        rig->name = s.name;
+        s.bones.fill(*rig);
+        ++rig->version;
+        s.rigged = s.bones;
+    }
+    return rig.get();
+}
+
+void AssetLibrary::clipsChanged(ShapeAsset& s) {
+    const Rig* rig = bonesOf(s);
+    if (rig == nullptr) return;
+    const std::vector<Vec3> reach = reachOf(s, *rig);
+    for (int k = 0; k < s.built; ++k) {
+        const auto it = meshIds_.find(k == 0 ? s.name : s.name + "#" + std::to_string(k));
+        if (it == meshIds_.end()) continue;
+        MeshAsset& m = meshes_[static_cast<std::size_t>(it->second)];
+        if (!m.skin.empty()) fitSkinnedBounds(m, *rig, reach);
+    }
+    ++meshVersion;
+}
+
 void AssetLibrary::shapeChanged(ShapeAsset& s, bool detail) {
     const int count = s.mesh.slots();
+    const Rig* rig = bonesOf(s);
+    std::vector<Vec3> reach, pivots;
+    if (rig != nullptr) {
+        reach = reachOf(s, *rig);
+        for (const ShapeBones::Bone& b : s.bones.bones) pivots.push_back(b.from);
+    }
     for (int k = 0; k < std::max(count, s.built); ++k) {
         const std::string name = k == 0 ? s.name : s.name + "#" + std::to_string(k);
         std::vector<SourceVertex> vertices;
         std::vector<std::uint32_t> indices;
         if (k < count) s.mesh.build(k, vertices, indices);
-        MeshAsset m = buildMesh(name, std::move(vertices), std::move(indices), nullptr, {}, detail);
+        MeshAsset m = buildMesh(name, std::move(vertices), std::move(indices), rig != nullptr ? &pivots : nullptr, {}, detail);
+        if (rig != nullptr && !m.vertices.empty()) fitSkinnedBounds(m, *rig, reach);
         m.name = name;
         putMesh(std::move(m));
     }
@@ -731,7 +805,7 @@ void AssetLibrary::sculpted(ShapeAsset& s, Sculptor& sculptor) {
     }
 }
 
-ShapeAsset* AssetLibrary::putShape(const std::string& name, PolyMesh mesh, std::vector<std::string> materials) {
+ShapeAsset* AssetLibrary::putShape(const std::string& name, PolyMesh mesh, std::vector<std::string> materials, ShapeBones bones) {
     std::unique_ptr<ShapeAsset>& s = shapes_[name];
     if (s == nullptr) {
         s = std::make_unique<ShapeAsset>();
@@ -739,6 +813,7 @@ ShapeAsset* AssetLibrary::putShape(const std::string& name, PolyMesh mesh, std::
     }
     s->mesh = std::move(mesh);
     s->materials = std::move(materials);
+    s->bones = std::move(bones);
     s->unsaved = true;
     shapeChanged(*s);
     return s.get();
@@ -759,13 +834,13 @@ void AssetLibrary::reloadShape(const std::string& name) {
     if (it == shapes_.end() || it->second == nullptr) return;
     it->second->modified = modifiedTime(resolve(name));
     it->second->unsaved = false;
-    if (!it->second->read(resolve(name))) it->second->mesh = PolyMesh{};
+    if (!it->second->read(resolve(name))) it->second->mesh = PolyMesh{}, it->second->bones = {};
     shapeChanged(*it->second);
 }
 
 bool AssetLibrary::restoreShape(const std::string& name, const fs::path& from) {
     ShapeAsset s;
-    return isShape(name) && s.read(from) && putShape(name, std::move(s.mesh), std::move(s.materials)) != nullptr;
+    return isShape(name) && s.read(from) && putShape(name, std::move(s.mesh), std::move(s.materials), std::move(s.bones)) != nullptr;
 }
 
 void AssetLibrary::renameShapes(const std::function<std::string(const std::string&)>& rename) {
@@ -783,6 +858,12 @@ void AssetLibrary::renameShapes(const std::function<std::string(const std::strin
             if (it == meshIds_.end()) continue;
             replaceMesh(it->second, MeshAsset{});
             meshIds_.erase(it);
+        }
+        if (const auto it = rigs_.find(name); it != rigs_.end() && it->second != nullptr) {
+            // Somebody may still know it by its address, so it stays, without anything in it.
+            const std::uint64_t version = it->second->version + 1;
+            *it->second = Rig{};
+            it->second->version = version;
         }
         s->name = rename(name);
         s->built = 0;
@@ -1149,8 +1230,10 @@ const CollisionMesh* AssetLibrary::collision(const std::string& name) {
 const Rig* AssetLibrary::rig(const std::string& name) {
     if (name.empty()) return nullptr;
     if (const auto it = rigs_.find(name); it != rigs_.end()) return it->second != nullptr && !it->second->nodes.empty() ? it->second.get() : nullptr;
-    if (models_.count(name) == 0) loadModelFile(name);
-    return rigs_.try_emplace(name).first->second.get();
+    if (isShape(name)) shape(name);
+    else if (models_.count(name) == 0) loadModelFile(name);
+    const Rig* found = rigs_.try_emplace(name).first->second.get();
+    return found != nullptr && !found->nodes.empty() ? found : nullptr;
 }
 
 bool AssetLibrary::loadGraphFile(const std::string& name, GraphFile& file) {
@@ -1499,20 +1582,7 @@ bool AssetLibrary::loadModelFile(const std::string& path) {
         if (raw->nodes[i].mesh != nullptr && raw->nodes[i].skin != nullptr) meshSkin[static_cast<std::size_t>(raw->nodes[i].mesh - raw->meshes)] = raw->nodes[i].skin;
     }
     // Where every joint goes in any clip, to know how far a skinned mesh can reach.
-    std::vector<Vec3> reach;
-    if (rig != nullptr && !rig->joints.empty()) {
-        std::vector<Mat4> nodes;
-        for (int c = -1; c < static_cast<int>(rig->clips.size()); ++c) {
-            const float length = c < 0 ? 0.0f : rig->clips[static_cast<std::size_t>(c)].duration;
-            for (int k = 0; k <= (c < 0 ? 0 : 12); ++k) {
-                rig->pose(c, length * static_cast<float>(k) / 12.0f, -1, 0, 1, nodes);
-                for (const Rig::Joint& j : rig->joints) {
-                    const Mat4& m = nodes[static_cast<std::size_t>(j.node)];
-                    reach.push_back(Vec3{m.m[3][0], m.m[3][1], m.m[3][2]});
-                }
-            }
-        }
-    }
+    const std::vector<Vec3> reach = rig != nullptr ? jointReach(*rig) : std::vector<Vec3>{};
 
     std::vector<Vec3> pivots;
     for (std::size_t i = 0; rig != nullptr && i < rig->joints.size(); ++i) {
@@ -1750,6 +1820,7 @@ bool AssetLibrary::pollChanges(bool models) {
         ShapeAsset fresh;
         if (!fresh.read(resolve(name))) continue;  // Half written, or broken. What is shown stays.
         s->mesh = std::move(fresh.mesh);
+        s->bones = std::move(fresh.bones);
         s->materials = std::move(fresh.materials);
         shapeChanged(*s);
         changed = true;

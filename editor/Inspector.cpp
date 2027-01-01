@@ -64,7 +64,7 @@ struct AssetChoice {
 bool fits(FieldKind kind, AssetType t) {
     switch (kind) {
         case FieldKind::Mesh: return t == AssetType::Model || t == AssetType::Shape;
-        case FieldKind::Rig: return t == AssetType::Model;
+        case FieldKind::Rig: return t == AssetType::Model || t == AssetType::Shape;
         case FieldKind::Thing: return t == AssetType::Model || t == AssetType::Prefab;
         case FieldKind::Material: return t == AssetType::Material;
         case FieldKind::Texture: return t == AssetType::Texture;

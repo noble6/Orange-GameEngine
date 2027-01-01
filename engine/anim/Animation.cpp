@@ -328,6 +328,12 @@ void AnimationSystem::advanceGraph(Entity e, Animator& a, const AnimGraph& graph
 }
 
 void AnimationSystem::pose(Scene& scene, AssetLibrary& assets, Entity e, const Rig& rig, float lag, bool shown, std::vector<Mat4>& out) {
+    if (!held.empty()) {
+        if (const auto it = held.find(e); it != held.end() && it->second.size() == rig.nodes.size()) {
+            rig.place(it->second, out);
+            return;
+        }
+    }
     posePlain(assets, *scene.get<Animator>(e), rig, lag, out);
     if (limbs != nullptr) limbs->apply(scene, rig, e, lag, shown, out);
     if (ragdolls != nullptr) ragdolls->apply(scene, rig, e, shown, out);

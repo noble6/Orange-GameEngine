@@ -8,6 +8,7 @@
 #include <utility>
 #include <vector>
 
+#include "engine/anim/ShapeBones.h"
 #include "engine/core/Math.h"
 #include "engine/scene/Reflect.h"
 
@@ -24,6 +25,14 @@ struct PolyFace {
     Vec2 shift{};          // Of the picture, in repeats.
     float angle = 0;       // Degrees.
     Vec2 repeat{1, 1};     // Per meter.
+};
+
+// Which bones a point follows, and how much. The shares add up to 1, or are all 0: then it follows the first bone.
+struct PolyWeights {
+    std::array<std::uint16_t, 4> bone{};
+    std::array<float, 4> share{};
+    float of(int which) const;
+    bool operator==(const PolyWeights&) const = default;
 };
 
 using PolyEdge = std::pair<int, int>;  // The smaller number first.
@@ -44,6 +53,8 @@ class PolyMesh {
 public:
     std::vector<Vec3> points;
     std::vector<PolyFace> faces;
+    // One per point, or none. The tools below leave them as they are: ShapeBones::carry() brings them over afterwards.
+    std::vector<PolyWeights> weights;
     float smooth = 30;  // Faces that meet at less than this many degrees look like one round surface.
 
     static PolyEdge edge(int a, int b) { return a < b ? PolyEdge{a, b} : PolyEdge{b, a}; }
@@ -139,6 +150,8 @@ PolyMesh combine(const PolyMesh& a, const PolyMesh& b, Combine how, std::string*
 struct ShapeAsset {
     std::string name;
     PolyMesh mesh;
+    ShapeBones bones;                    // What moves it. An Animator finds them by the name of the shape.
+    ShapeBones rigged;                   // What its rig was made from.
     std::vector<std::string> materials;  // For slot 1 and on. An empty name means the first material again.
     std::uint64_t revision = 0;          // Counts changes, but not those that a Sculptor shows.
     int built = 0;                       // Meshes that were made from it, one per slot.

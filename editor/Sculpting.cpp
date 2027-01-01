@@ -47,6 +47,8 @@ void Editor::endSculptStroke() {
         const auto before = std::make_shared<const ShapeState>(shapeState(*s));
         picked_.clear();
         if (!s->mesh.subdivide(which, 1)) return;
+        if (s->bones.empty()) s->mesh.weights.clear();
+        else s->bones.carry(before->mesh, s->mesh);
         s->unsaved = true;
         ++s->revision;
         sculptReady(*s);

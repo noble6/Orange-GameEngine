@@ -12,6 +12,7 @@
 #include <set>
 
 #include "editor/Editor.h"
+#include "editor/Lens.h"
 #include "engine/core/Log.h"
 #include "engine/runtime/IconsFontAwesome6.h"
 
@@ -22,49 +23,6 @@ namespace {
 
 constexpr std::size_t kMostTriangles = 60000;  // Of a mesh that is turned into a shape.
 
-// From the world to the picture, and how large things are there.
-struct Lens {
-    Mat4 m;
-    Vec3 eye;
-    ImVec2 origin, size;
-    float scale = 1;
-    Lens(const CameraView& v, const ImVec2& o, const ImVec2& s, const Mat4& world) : eye(v.position), origin(o), size(s) {
-        m = gizmoProjection(v.fov, s.x / s.y) * SceneRenderer::viewMatrix(v) * world;
-        scale = s.y / (2 * std::tan(radians(v.fov) * 0.5f));
-    }
-    Vec4 clip(const Vec3& p) const { return m * Vec4{p.x, p.y, p.z, 1}; }
-    ImVec2 on(const Vec4& c) const { return {origin.x + (c.x / c.w * 0.5f + 0.5f) * size.x, origin.y + (0.5f - c.y / c.w * 0.5f) * size.y}; }
-    bool at(const Vec3& p, ImVec2& out) const {
-        const Vec4 c = clip(p);
-        if (c.w < 0.02f) return false;
-        out = on(c);
-        return true;
-    }
-    // What is left of a line in front of the eye.
-    bool line(const Vec3& a, const Vec3& b, ImVec2& x, ImVec2& y) const {
-        Vec4 p = clip(a), q = clip(b);
-        constexpr float kNear = 0.02f;
-        if (p.w < kNear && q.w < kNear) return false;
-        const auto cut = [&](Vec4& from, const Vec4& to) {
-            if (from.w >= kNear) return;
-            const float t = (kNear - from.w) / (to.w - from.w);
-            from = Vec4{from.x + (to.x - from.x) * t, from.y + (to.y - from.y) * t, 0, kNear};
-        };
-        cut(p, q);
-        cut(q, p);
-        x = on(p);
-        y = on(q);
-        return true;
-    }
-};
-
-float toSegment(const ImVec2& p, const ImVec2& a, const ImVec2& b, float& t) {
-    const ImVec2 d(b.x - a.x, b.y - a.y);
-    const float l = d.x * d.x + d.y * d.y;
-    t = l > 0 ? std::clamp(((p.x - a.x) * d.x + (p.y - a.y) * d.y) / l, 0.0f, 1.0f) : 0;
-    return std::hypot(p.x - a.x - d.x * t, p.y - a.y - d.y * t);
-}
-
 template <class T>
 void toggle(std::vector<T>& list, const std::vector<T>& with, bool add) {
     // What is there already goes, unless more than one thing came at once.
@@ -73,10 +31,6 @@ void toggle(std::vector<T>& list, const std::vector<T>& with, bool add) {
         if (it == list.end()) list.push_back(x);
         else if (!add) list.erase(it);
     }
-}
-
-float worldScale(const Mat4& m) {
-    return std::cbrt(length(transformDirection(m, {1, 0, 0})) * length(transformDirection(m, {0, 1, 0})) * length(transformDirection(m, {0, 0, 1})));
 }
 
 }  // namespace
@@ -108,15 +62,16 @@ void Editor::setModeling(bool on) {
     if (on) showPanel("Model");
 }
 
-ShapeState Editor::shapeState(const ShapeAsset& s) const { return {s.mesh, s.materials, picked_}; }
+ShapeState Editor::shapeState(const ShapeAsset& s) const { return {s.mesh, s.materials, picked_, s.bones}; }
 
 void Editor::showShape(const std::string& name, const ShapeState& state, bool detail) {
     ShapeAsset* s = world_.assets.shape(name);
     if (s == nullptr) {
-        s = world_.assets.putShape(name, state.mesh, state.materials);
+        s = world_.assets.putShape(name, state.mesh, state.materials, state.bones);
     } else {
         s->mesh = state.mesh;
         s->materials = state.materials;
+        s->bones = state.bones;
         s->unsaved = true;
         world_.assets.shapeChanged(*s, detail);
     }
@@ -137,7 +92,13 @@ void Editor::pushShape(const std::string& label, const std::string& name, std::s
     push(std::move(c));
 }
 
-bool Editor::changeShape(const std::string& label, const std::function<bool(ShapeState&)>& change) {
+// Every step makes points, and says nothing about the bones they follow.
+static void keepSkin(const PolyMesh& before, ShapeState& now, int axis = -1) {
+    if (now.bones.empty()) now.mesh.weights.clear();
+    else now.bones.carry(before, now.mesh, axis);
+}
+
+bool Editor::changeShape(const std::string& label, const std::function<bool(ShapeState&)>& change, int mirrored) {
     settleModel();
     updateEdit();
     ShapeAsset* s = playing() ? nullptr : editedShape();
@@ -145,6 +106,7 @@ bool Editor::changeShape(const std::string& label, const std::function<bool(Shap
     const auto before = std::make_shared<const ShapeState>(shapeState(*s));
     ShapeState now = *before;
     if (!change(now)) return false;
+    keepSkin(before->mesh, now, mirrored);
     picked_ = now.picked;
     showShape(s->name, now, true);
     pushShape(label, s->name, before);
@@ -274,6 +236,7 @@ void Editor::endLive(bool keep) {
     modelLive_ = false;
     ShapeState now = *liveBase_;
     if (keep && runStep(modelStep_, now)) {
+        keepSkin(liveBase_->mesh, now);
         picked_ = now.picked;
         showShape(liveShape_, now, true);
         pushShape(stepLabel(modelStep_.kind), liveShape_, liveBase_, ++stepId_);
@@ -295,6 +258,7 @@ void Editor::adjustStep() {
     ShapeState now;
     if (c.shapeBefore != nullptr) now = *c.shapeBefore;
     if (!runStep(modelStep_, now)) return;
+    if (c.shapeBefore != nullptr) keepSkin(c.shapeBefore->mesh, now);
     picked_ = now.picked;
     showShape(c.shape, now, !ImGui::IsAnyItemActive());
     c.shapeAfter = std::make_shared<const ShapeState>(std::move(now));
@@ -306,6 +270,7 @@ void Editor::adjustStep() {
 void Editor::settleModel() {
     endLive(false);
     endSculptStroke();
+    endRigDrag();
     boxing_ = false;
     if (modelDrag_) {
         modelDrag_ = false;
@@ -365,7 +330,7 @@ bool Editor::polygonsOf(Entity e, ShapeState& out) {
     if (AssetLibrary::isShape(r->mesh)) {
         const ShapeAsset* s = world_.assets.shape(r->mesh);
         if (s == nullptr) return false;
-        out = {s->mesh, s->materials, {}};
+        out = {s->mesh, s->materials, {}, s->bones};
         return true;
     }
     const MeshAsset& m = world_.assets.meshes()[static_cast<std::size_t>(world_.assets.mesh(r->mesh))];
@@ -377,7 +342,7 @@ bool Editor::polygonsOf(Entity e, ShapeState& out) {
         uvs.push_back({meshopt_dequantizeHalf(v.uv[0]), meshopt_dequantizeHalf(v.uv[1])});
     }
     const auto begin = m.indices.begin() + static_cast<std::ptrdiff_t>(m.lods[0].firstIndex);
-    out = {PolyMesh::fromTriangles(positions, uvs, {begin, begin + static_cast<std::ptrdiff_t>(m.lods[0].indexCount)}), {}, {}};
+    out = {PolyMesh::fromTriangles(positions, uvs, {begin, begin + static_cast<std::ptrdiff_t>(m.lods[0].indexCount)}), {}, {}, {}};
     return !out.mesh.faces.empty();
 }
 
@@ -419,6 +384,7 @@ bool Editor::combineSelection(Combine how) {
     if (playing() || selection_.size() < 2) return trouble("Select two objects or more. The one selected last stays");
     if (!polygonsOf(e, state)) return trouble(s.info(e).name + " has no mesh that can be changed");
     const std::string first = s.get<MeshRenderer>(e)->material;
+    const PolyMesh alone = state.mesh;
     const Mat4 here = inverse(s.transform(e).world);
     std::vector<Entity> others;
     for (const Entity o : selection_) {
@@ -440,6 +406,7 @@ bool Editor::combineSelection(Combine how) {
         others.push_back(o);
     }
     tidyMaterials(state);
+    keepSkin(alone, state);
     std::vector<Entity> touched = others;
     touched.push_back(e);
     const Snapshot before = capture(touched);
@@ -486,6 +453,7 @@ void Editor::centerShape() {
     const Snapshot before = capture({e});
     if (!changeShape("Move origin", [&](ShapeState& s) {
             for (Vec3& p : s.mesh.points) p -= to;
+            s.bones.transform(composeTransform(-to, {}, {1, 1, 1}));
             return true;
         })) return;
     Transform& t = world_.scene.transform(e);
@@ -511,6 +479,7 @@ void Editor::bakeScale() {
             m.smooth = s.mesh.smooth;
             m.append(s.mesh, composeTransform({}, {}, k));
             s.mesh = std::move(m);
+            s.bones.transform(composeTransform({}, {}, k));
             return true;
         })) return;
     world_.scene.transform(e).scale = {1, 1, 1};
@@ -562,7 +531,7 @@ void Editor::separateFaces() {
     const ShapeAsset* s = modelActive() ? editedShape(&e) : nullptr;
     const std::vector<int> faces = s != nullptr ? s->mesh.as(picked_, PolySelection::Faces).faces : std::vector<int>{};
     if (faces.empty() || faces.size() == s->mesh.faces.size()) return;
-    ShapeState part{s->mesh.part(faces), s->materials, {}};
+    ShapeState part{s->mesh.part(faces), s->materials, {}, {}};
     tidyMaterials(part);
     const std::string file = newShapeName(world_.scene.info(e).name);
     if (!changeShape("Separate faces", [&](ShapeState& now) {
@@ -605,7 +574,8 @@ void Editor::makeShapeOwn() {
     ShapeState state = shapeState(*s);
     const std::string file = newShapeName(world_.scene.info(e).name);
     const Snapshot before = capture({e});
-    world_.assets.putShape(file, state.mesh, state.materials);
+    world_.assets.putShape(file, state.mesh, state.materials, state.bones);
+    if (Animator* a = world_.scene.get<Animator>(e); a != nullptr && a->rig == s->name) a->rig = file;
     world_.scene.get<MeshRenderer>(e)->mesh = file;
     world_.scene.pool<MeshRenderer>().touch(e);
     record("Make shape its own", before, {});
@@ -616,8 +586,8 @@ void Editor::makeShapeOwn() {
 
 void Editor::modelActions() {
     const auto shape = [this] { return !playing() && editedShape() != nullptr; };
-    const auto parts = [this] { return modelActive(); };
-    const auto some = [this] { return modelActive() && !picked_.empty(); };
+    const auto parts = [this] { return modelActive() && modelTool_ < 4; };
+    const auto some = [this] { return modelActive() && modelTool_ < 4 && !picked_.empty(); };
     const auto add = [this](const char* name, const char* icon, ImGuiKeyChord key, std::function<void()> run, std::function<bool()> enabled, bool line = false) {
         actions_.push_back(Action{"Model", name, icon, key, std::move(run), std::move(enabled), {}, line, false});
     };
@@ -641,6 +611,7 @@ void Editor::modelActions() {
         modelTool_ = on ? 3 : 0;
         modelLine_.clear();
     }, [this] { return !playing() && editedShape() != nullptr; });
+    rigActions();
     add("Finer everywhere", "", 0, change("Finer everywhere", [](ShapeState& s) {
         PolySelection all;
         for (std::size_t f = 0; f < s.mesh.faces.size(); ++f) all.faces.push_back(static_cast<int>(f));
@@ -808,11 +779,13 @@ void Editor::modelActions() {
     }), shape);
     static const char* const mirrors[] = {"Mirror shape along X", "Mirror shape along Y", "Mirror shape along Z"};
     for (int axis = 0; axis < 3; ++axis) {
-        add(mirrors[axis], "", 0, change(mirrors[axis], [axis](ShapeState& s) {
-            s.picked.clear();
-            s.mesh.mirror(axis, true);
-            return true;
-        }), shape);
+        add(mirrors[axis], "", 0, [this, axis] {
+            changeShape(mirrors[axis], [axis](ShapeState& s) {
+                s.picked.clear();
+                s.mesh.mirror(axis, true);
+                return true;
+            }, axis);
+        }, shape);
     }
     add("Origin below", "", 0, [this] { centerShape(); }, shape);
     add("Apply scale", "", 0, [this] { bakeScale(); }, shape);
@@ -844,6 +817,7 @@ bool Editor::modelShortcut(const std::string& action) {
         return true;
     }
     if (!modelActive()) return false;
+    if (modelTool_ >= 4) return rigShortcut(action);
     if (action == "Delete") {
         if (!picked_.empty()) changeShape("Delete parts", [](ShapeState& s) { return s.mesh.remove(s.picked) && (tidyMaterials(s), true); });
         return true;
@@ -906,8 +880,7 @@ void Editor::modelCache() {
     }
 }
 
-// The nearest face that looks this way. Others cannot be seen either.
-static int rayFace(const PolyMesh& m, const std::vector<std::vector<int>>& triangles, const Vec3& from, const Vec3& way, float& distance) {
+int rayFace(const PolyMesh& m, const std::vector<std::vector<int>>& triangles, const Vec3& from, const Vec3& way, float& distance) {
     int best = -1;
     for (std::size_t f = 0; f < m.faces.size() && f < triangles.size(); ++f) {
         const std::vector<int>& p = m.faces[f].points;
@@ -1108,6 +1081,7 @@ bool Editor::modelView(const ImVec2& origin, const ImVec2& size, bool hovered) {
         return false;
     }
     if (modelTool_ == 3) return sculptView(origin, size, hovered);
+    if (modelTool_ >= 4) return rigView(origin, size, hovered);
     Entity e = kNoEntity;
     ShapeAsset* s = editedShape(&e);
     modelCache();
@@ -1268,6 +1242,9 @@ void Editor::modelGizmo(const ImVec2& origin, const ImVec2& size) {
             liveBase_.reset();
             return;
         }
+        ShapeState done = shapeState(*s);
+        keepSkin(liveBase_->mesh, done);
+        s->mesh.weights = std::move(done.mesh.weights);
         world_.assets.shapeChanged(*s);
         coarse_.clear();
         static const char* const labels[] = {"", "Move parts", "Rotate parts", "Scale parts"};
@@ -1320,8 +1297,10 @@ void Editor::modelOverlay(const ImVec2& origin, const ImVec2& size) {
         list->PopClipRect();
         return;
     }
-    if (modelTool_ == 3) {
-        sculptOverlay(origin, size);
+    if (modelTool_ >= 3) {
+        if (modelTool_ == 3) sculptOverlay(origin, size);
+        else rigOverlay(origin, size);
+        if (ImGui::GetTime() < modelHintUntil_) hint(modelHint_, 44);
         list->PopClipRect();
         return;
     }

@@ -202,11 +202,12 @@ public:
     ShapeAsset* shape(const std::string& name);    // By .shape file. Null if it cannot be read.
     // Call after changing it. Without detail it takes no time to speak of, but every distance shows all of it.
     void shapeChanged(ShapeAsset& s, bool detail = true);
+    void clipsChanged(ShapeAsset& s);  // The same if only its clips did.
     // Shows a shape as a Sculptor has it, and what a touch changed.
     void showSculpture(ShapeAsset& s, Sculptor& sculptor);
     void sculpted(ShapeAsset& s, Sculptor& sculptor);
     // Everything that is made or changed by the program goes in here, until saveShape().
-    ShapeAsset* putShape(const std::string& name, PolyMesh mesh, std::vector<std::string> materials = {});  // New or in place, unsaved.
+    ShapeAsset* putShape(const std::string& name, PolyMesh mesh, std::vector<std::string> materials = {}, ShapeBones bones = {});  // New or in place, unsaved.
     bool saveShape(const std::string& name);
     void reloadShape(const std::string& name);  // Forgets unsaved edits.
     bool restoreShape(const std::string& name, const std::filesystem::path& from);
@@ -285,6 +286,8 @@ private:
     bool loadTerrainFile(TerrainAsset& t, const std::filesystem::path& from = {});
     std::unordered_map<std::string, std::unique_ptr<TerrainAsset>> terrains_;
     void meshEdited(int id);
+    const Rig* bonesOf(ShapeAsset& s);  // Brings its rig up to date. Null without bones.
+    static std::vector<Vec3> reachOf(const ShapeAsset& s, const Rig& rig);
     std::unordered_map<std::string, std::unique_ptr<ShapeAsset>> shapes_;
     std::unordered_map<std::string, int> meshIds_;
     std::unordered_map<std::string, int> textureIds_;

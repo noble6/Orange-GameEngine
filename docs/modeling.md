@@ -91,4 +91,4 @@ Some things have no place in such a file, and the console names them: the nodes 
 * Shapes are saved with the scene, and kept with it in case of a crash. A new shape that no object uses any more gets no file.
 * Detail levels are made when you let go of the mouse, so dragging stays quick.
 * Edges smoother than *Smooth below* look round, others stay sharp.
-* There is no rigging. For characters use Blender: [its files open directly](assets.md).
+* Shapes can have [bones and clips](rigging.md). Detailed characters are still easier to make in Blender, [whose files open directly](assets.md).

@@ -87,6 +87,7 @@ add_library(orange_engine STATIC
     engine/anim/Ragdoll.cpp
     engine/anim/Limbs.cpp
     engine/anim/Sequence.cpp
+    engine/anim/ShapeBones.cpp
     engine/anim/AnimGraph.cpp
     engine/nav/NavMap.cpp
     engine/nav/NavSystem.cpp

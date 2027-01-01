@@ -158,7 +158,8 @@ void Editor::drawModel() {
     if (button(modeling_ ? ICON_FA_DRAW_POLYGON " Editing parts" : ICON_FA_DRAW_POLYGON " Edit parts", "Tab. Pick points, edges or faces in the viewport and move, turn and scale them with the usual tools. With Shift, something new grows out of them", modeling_)) setModeling(!modeling_);
     ImGui::NewLine();
     if (modeling_) drawSculptPanel(*s);
-    if (modeling_ && modelTool_ != 3) {
+    drawRigPanel(*s);
+    if (modeling_ && modelTool_ < 3) {
         const float third = (width - ImGui::GetStyle().ItemSpacing.x * 2) / 3;
         static const char* const modes[] = {"Points", "Edges", "Faces"};
         static const char* const tips[] = {"1", "2. Double click: the whole loop", "3. Double click: all that lie flat with it"};

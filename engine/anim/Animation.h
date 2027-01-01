@@ -98,6 +98,8 @@ public:
     void poseOf(Scene& scene, AssetLibrary& assets, Entity animator, float lag, std::vector<Mat4>& out);
     // The same as the clips have it, now, without limbs and ragdolls.
     void plainPose(Scene& scene, AssetLibrary& assets, Entity animator, std::vector<Mat4>& out);
+    // The editor poses these itself, as if nothing else moved them. One pose per node, in its parent.
+    std::unordered_map<Entity, std::vector<BonePose>> held;
     const RagdollSystem* ragdolls = nullptr;
     const LimbSystem* limbs = nullptr;
 

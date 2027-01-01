@@ -1903,6 +1903,16 @@ void PolyMesh::build(int slot, std::vector<SourceVertex>& vertices, std::vector<
             SourceVertex v;
             v.position = points[static_cast<std::size_t>(g.points[i])];
             v.uv = uvAt(static_cast<int>(f), static_cast<int>(i));
+            if (weights.size() == points.size()) {
+                const PolyWeights& w = weights[static_cast<std::size_t>(g.points[i])];
+                for (std::size_t k = 0; k < 4; ++k) {
+                    v.joints[k] = w.bone[k];
+                    v.weights[k] = w.share[k];
+                }
+            }
+            if (v.weights[0] + v.weights[1] + v.weights[2] + v.weights[3] < 1e-4f) {
+                for (std::size_t k = 0; k < 4; ++k) v.joints[k] = 0, v.weights[k] = k == 0 ? 1.0f : 0.0f;
+            }
             Vec3 n = normals[f];
             if (smooth > 0) {
                 n = {};
@@ -1993,6 +2003,18 @@ Json PolyMesh::save() const {
         }
         j["faces"].push_back(std::move(g));
     }
+    if (!weights.empty() && weights.size() == points.size()) {
+        j["weights"] = Json::array();
+        for (const PolyWeights& w : weights) {
+            Json one = Json::array();  // Bone, share, bone, share, ...
+            for (std::size_t k = 0; k < 4; ++k) {
+                if (w.share[k] <= 0) continue;
+                one.push_back(w.bone[k]);
+                one.push_back(w.share[k]);
+            }
+            j["weights"].push_back(std::move(one));
+        }
+    }
     return j;
 }
 
@@ -2037,6 +2059,20 @@ bool PolyMesh::load(const Json& j) {
         }
         out.faces.push_back(std::move(f));
     }
+    if (j.contains("weights")) {
+        if (!j["weights"].is_array() || j["weights"].size() != out.points.size()) return false;
+        for (const Json& one : j["weights"]) {
+            if (!one.is_array() || one.size() > 8 || one.size() % 2 != 0) return false;
+            PolyWeights w;
+            for (std::size_t k = 0; k < one.size() / 2; ++k) {
+                if (!one[k * 2].is_number_integer() || !number(one[k * 2 + 1], w.share[k])) return false;
+                const std::int64_t b = one[k * 2].get<std::int64_t>();
+                if (b < 0 || b >= ShapeBones::kMost || w.share[k] < 0 || w.share[k] > 1000) return false;
+                w.bone[k] = static_cast<std::uint16_t>(b);
+            }
+            out.weights.push_back(w);
+        }
+    }
     if (!out.check().empty()) return false;
     *this = std::move(out);
     return true;
@@ -2045,6 +2081,7 @@ bool PolyMesh::load(const Json& j) {
 Json ShapeAsset::save() const {
     Json j = mesh.save();
     j["materials"] = materials;
+    if (!bones.empty()) bones.save(j);
     return j;
 }
 
@@ -2057,7 +2094,17 @@ bool ShapeAsset::load(const Json& j) {
             names.push_back(m.get<std::string>());
         }
     }
-    if (!mesh.load(j)) return false;
+    ShapeBones own;
+    PolyMesh all;
+    if (!all.load(j) || !own.load(j)) return false;
+    for (PolyWeights& w : all.weights) {
+        for (std::size_t k = 0; k < 4; ++k) {
+            if (w.bone[k] >= own.bones.size()) w.bone[k] = 0, w.share[k] = 0;
+        }
+    }
+    if (own.empty()) all.weights.clear();
+    mesh = std::move(all);
+    bones = std::move(own);
     materials = std::move(names);
     return true;
 }

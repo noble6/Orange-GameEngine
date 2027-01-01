@@ -19,6 +19,7 @@ Linux and Vulkan 1.3. Developed on Arch based systems with RADV, tested in CI on
 | Audio | Echo and muffling from the colliders, streamed Ogg Vorbis, WAV files, synthesized effects, groups, ducking, limiter |
 | Node materials | 42 kinds of nodes for patterns, pictures, time and math, pictures of every step, a shader for each graph made in the background, holes, see-through and glowing surfaces, undo, ordinary materials turned into nodes |
 | Modeling | Shapes as files: points, edges, faces, extrude, inset, bevel, loop cut, cut along a line, bridge, fill, dissolve, subdivide, smooth, mirror, drawn footprints, booleans, materials and picture placement per face, any plain mesh as a start, sculpting brushes, unwrapping with a layout that can be arranged by hand, undo, collision, detail levels |
+| Bones | Placed in the editor or as a whole skeleton, skin shared out by itself and painted, poses by pulling hands and feet, clips with keys, mirrored poses, the same graphs, ragdolls and attachments as imported characters |
 | Assets | Blender files (through an installed Blender), glTF with Draco and meshoptimizer compression, OBJ, PNG, JPEG, TGA, any selection or scene written as glTF for other programs, import in the background with a cache, BC4, BC5 and BC7 compression, texture streaming with a memory budget |
 | Checks | Unit tests, render tests with validation layers, editor self test, scene checks, GPU budgets |
 
@@ -27,7 +28,6 @@ Linux and Vulkan 1.3. Developed on Arch based systems with RADV, tested in CI on
 * Windows and macOS builds
 * Bounced light in fine detail: it is kept in cells, so small things take no part. Ray tracing hardware is not used
 * Encryption of games over the network, finding other players outside of the local network, judging hits by what the shooter saw
-* Rigging. That is for Blender, whose files open directly
 
 ## The original prototype
 

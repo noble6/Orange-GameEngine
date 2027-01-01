@@ -3191,6 +3191,220 @@ void testUnwrapping() {
     CHECK(near(plain.uvAt(1, 2).x, corner.x, 1e-5f) && near(plain.uvAt(1, 2).y, corner.y, 1e-5f) && plain.faces[1].uv.size() == 4 && plain.faces[0].uv.empty());
 }
 
+// Bones of shapes that are modeled here.
+void testShapeBones() {
+    const auto box = [](const Vec3& lo, const Vec3& hi, int finer) {
+        PolyRecipe r;
+        r.size = hi - lo;
+        PolyMesh m = make(r);
+        Vec3 was = m.points[0];
+        for (const Vec3& p : m.points) was = minVec(was, p);
+        for (Vec3& p : m.points) p += lo - was;
+        PolySelection all;
+        for (int f = 0; f < static_cast<int>(m.faces.size()); ++f) all.faces.push_back(f);
+        CHECK(m.subdivide(all, finer));
+        return m;
+    };
+    const auto sums = [](const PolyMesh& m) {
+        return std::all_of(m.weights.begin(), m.weights.end(), [](const PolyWeights& w) { return near(w.share[0] + w.share[1] + w.share[2] + w.share[3], 1, 1e-4f); });
+    };
+    // A body with an arm that hangs next to it, closer to the bones of the body than to its own in places.
+    PolyMesh body = combine(box({-0.2f, 0, -0.1f}, {0.2f, 1.6f, 0.1f}, 3), box({0.15f, 1.3f, -0.05f}, {0.4f, 1.4f, 0.05f}, 2), Combine::Add);
+    body = combine(body, box({0.3f, 0.5f, -0.05f}, {0.4f, 1.35f, 0.05f}, 3), Combine::Add);
+    CHECK(body.closed());
+    ShapeBones bones;
+    const int spine = bones.add("Spine", -1, {0, 0, 0}, {0, 1.5f, 0});
+    const int shoulder = bones.add("Shoulder", spine, {0.1f, 1.35f, 0}, {0.35f, 1.35f, 0});
+    const int arm = bones.add("Arm", shoulder, {0.35f, 1.35f, 0}, {0.35f, 0.52f, 0});
+    CHECK(spine == 0 && arm == 2 && bones.add("None", 0, {1, 1, 1}, {1, 1, 1}) < 0);
+    CHECK(bones.share(body) && body.weights.size() == body.points.size() && sums(body));
+    for (std::size_t i = 0; i < body.points.size(); ++i) {
+        const Vec3& p = body.points[i];
+        if (p.x > 0.29f && p.y < 1.0f) CHECK(body.weights[i].of(arm) > 0.9f);
+        if (p.x < 0.21f && p.y < 1.0f) CHECK(body.weights[i].of(spine) > 0.9f);  // Also where it faces the arm.
+    }
+
+    // Modeling goes on, and the shares come along.
+    PolyMesh finer = body;
+    PolySelection all;
+    for (int f = 0; f < static_cast<int>(finer.faces.size()); ++f) all.faces.push_back(f);
+    CHECK(finer.subdivide(all, 1));
+    bones.carry(body, finer);
+    CHECK(finer.weights.size() == finer.points.size() && finer.points.size() > body.points.size() * 2 && sums(finer));
+    for (std::size_t i = 0; i < finer.points.size(); ++i) {
+        if (finer.points[i].y < 0.9f) CHECK(finer.weights[i].of(finer.points[i].x > 0.25f ? arm : spine) > 0.85f);
+    }
+
+    // Names with a side, and the other half of everything.
+    CHECK(ShapeBones::otherSide("LeftHand") == "RightHand" && ShapeBones::otherSide("hand.L") == "hand.R" && ShapeBones::otherSide("foot_r.001") == "foot_l.001");
+    CHECK(ShapeBones::otherSide("Spine").empty() && ShapeBones::otherSide("Collar").empty() && ShapeBones::otherSide("a.b.L") == "a.b.R");
+    ShapeBones two = bones;
+    CHECK(two.mirror(0) == 2 && two.bones.size() == 5 && two.find("Arm.R") == 2 && two.bones[static_cast<std::size_t>(two.find("Arm.L"))].parent == two.find("Shoulder.L") && two.mirror(0) == 2 && two.bones.size() == 5);
+    PolyMesh half = body, both;
+    PolySelection picked;
+    CHECK(half.cut(picked, {0, 0, 0}, {1, 0, 0}, 1, false));
+    std::erase_if(half.faces, [&](const PolyFace& f) { return std::all_of(f.points.begin(), f.points.end(), [&](int p) { return std::fabs(half.points[static_cast<std::size_t>(p)].x) < 1e-5f; }); });
+    two.carry(body, half);
+    both = half;
+    both.mirror(0, true);
+    two.carry(half, both, 0);
+    CHECK(both.closed() && sums(both));
+    for (std::size_t i = 0; i < both.points.size(); ++i) {
+        const Vec3& p = both.points[i];
+        if (p.y < 0.9f && std::fabs(p.x) > 0.29f) CHECK(both.weights[i].of(two.find(p.x > 0 ? "Arm.R" : "Arm.L")) > 0.85f);
+    }
+
+    // A bone that goes leaves its skin to its parent, and one that is split shares it with the new ones.
+    PolyMesh after = body;
+    ShapeBones less = bones;
+    CHECK(less.remove(shoulder, after) && less.bones.size() == 2 && less.find("Arm") == 1 && less.bones[1].parent == 0 && sums(after));
+    after = body;
+    ShapeBones more = bones;
+    CHECK(more.split(arm, 3, after) && more.bones.size() == 5 && more.find("Arm3") == 4 && sums(after));
+    for (std::size_t i = 0; i < after.points.size(); ++i) {
+        if (after.points[i].x > 0.29f && after.points[i].y < 0.6f) CHECK(after.weights[i].of(4) > 0.7f);
+    }
+    CHECK(!more.setParent(2, 4, after) && more.setParent(4, 0, after) && more.bones[static_cast<std::size_t>(more.find("Arm3"))].parent == 0);
+    more.moveEnd(more.find("Arm"), true, {0.5f, 1, 0});
+    CHECK(near(more.bones[static_cast<std::size_t>(more.find("Arm2"))].from.x, 0.5f));  // They hang together.
+
+    // Painting. What one bone gets the others lose.
+    PolyMesh painted = body;
+    std::size_t low = 0;
+    for (std::size_t i = 0; i < painted.points.size(); ++i) if (painted.points[i].y < painted.points[low].y) low = i;
+    CHECK(ShapeBones::paint(painted, static_cast<int>(low), arm, 1, 0.5f) && near(painted.weights[low].of(arm), 0.5f, 0.05f) && sums(painted));
+    for (int k = 0; k < 40; ++k) ShapeBones::paint(painted, static_cast<int>(low), arm, 1, 0.5f);
+    CHECK(painted.weights[low].of(arm) > 0.999f && !ShapeBones::paint(painted, static_cast<int>(low), arm, 0, 1));
+    std::vector<std::vector<int>> beside(painted.points.size());
+    for (const auto& [e, faces] : painted.edges()) {
+        beside[static_cast<std::size_t>(e.first)].push_back(e.second);
+        beside[static_cast<std::size_t>(e.second)].push_back(e.first);
+    }
+    ShapeBones::soften(painted, beside, {{static_cast<int>(low), 0.5f}});
+    CHECK(near(painted.weights[low].of(arm), 0.5f, 0.05f) && sums(painted));
+
+    // Clips go through their keys, never past them, and around the end without a jump.
+    const Quat bent = axisAngle({1, 0, 0}, radians(60));
+    ShapeBones::Clip& wave = bones.clips.emplace_back();
+    wave.name = "Wave";
+    wave.length = 2;
+    bones.setKey(0, arm, 0, {});
+    bones.setKey(0, arm, 1, {{}, bent, {1, 1, 1}});
+    bones.setKey(0, arm, 0.5f, {{0, 0.1f, 0}, axisAngle({1, 0, 0}, radians(30)), {1, 1, 1}});
+    CHECK(bones.clips[0].tracks.size() == 1 && bones.clips[0].tracks[0].keys.size() == 3 && near(bones.clips[0].tracks[0].keys[1].time, 0.5f));
+    ShapeBones::Pose pose, next;
+    bones.sample(0, 1, pose);
+    CHECK(near(pose[static_cast<std::size_t>(arm)].rotation.x, bent.x));
+    float most = 0, jump = 0;
+    bones.sample(0, 0, pose);
+    for (int i = 1; i <= 200; ++i) {
+        bones.sample(0, static_cast<float>(i) * 0.01f, next);
+        most = std::max(most, next[static_cast<std::size_t>(arm)].rotation.x);
+        jump = std::max(jump, std::fabs(next[static_cast<std::size_t>(arm)].rotation.x - pose[static_cast<std::size_t>(arm)].rotation.x));
+        pose = next;
+    }
+    CHECK(most <= bent.x + 1e-4f && jump < 0.02f && near(pose[static_cast<std::size_t>(arm)].rotation.x, 0, 1e-3f));
+    CHECK(bones.moveKeys(0, 0.5f, 0.75f, {}) && !bones.moveKeys(0, 0.5f, 0.8f, {}) && bones.removeKeys(0, 0.75f, {arm}) && !bones.removeKeys(0, 0.75f, {}));
+
+    // Pulling a hand: what is above it bends, and it keeps its direction.
+    ShapeBones man = ShapeBones::human({-0.4f, 0, -0.15f}, {0.4f, 1.8f, 0.15f});
+    const int hand = man.find("LeftHand"), foot = man.find("RightFoot");
+    std::vector<Mat4> nodes;
+    pose.assign(man.bones.size(), {});
+    man.place(pose, nodes);
+    for (std::size_t i = 0; i < nodes.size(); ++i) CHECK(length(translationOf(nodes[i]) - man.bones[i].from) < 1e-4f);
+    const Vec3 was = transformDirection(nodes[static_cast<std::size_t>(hand)], {0, 1, 0});
+    man.reach(pose, hand, {-0.3f, 1.3f, -0.35f}, 2);
+    man.place(pose, nodes);
+    CHECK(length(translationOf(nodes[static_cast<std::size_t>(hand)]) - Vec3{-0.3f, 1.3f, -0.35f}) < 0.01f);
+    CHECK(length(transformDirection(nodes[static_cast<std::size_t>(hand)], {0, 1, 0}) - was) < 1e-3f);
+    CHECK(length(translationOf(nodes[static_cast<std::size_t>(foot)]) - man.bones[static_cast<std::size_t>(foot)].from) < 1e-4f);
+    // The same in a mirror.
+    man.place(man.mirrored(pose), nodes);
+    CHECK(length(translationOf(nodes[static_cast<std::size_t>(man.find("RightHand"))]) - Vec3{0.3f, 1.3f, -0.35f}) < 0.01f);
+
+    // In a file, and as a rig for everything else.
+    const TempFolder folder("bones");
+    ShapeAsset shape;
+    shape.mesh = body;
+    shape.bones = bones;
+    CHECK(shape.write(folder.path / "arm.shape"));
+    ShapeAsset back;
+    CHECK(back.read(folder.path / "arm.shape") && back.bones.sameAs(bones) && back.mesh.weights == body.weights);
+    Json broken = shape.save();
+    broken["bones"][0]["parent"] = 2;
+    CHECK(!back.load(broken) && back.bones.sameAs(bones));
+    broken = shape.save();
+    broken["clips"][0]["tracks"][0]["keys"][0]["time"] = 9;
+    CHECK(!back.load(broken));
+    broken = shape.save();
+    broken["weights"][0] = Json::array({900, 1.0});  // A bone that is not there.
+    CHECK(back.load(broken) && near(back.mesh.weights[0].share[0], 0));
+
+    // Damaged files are refused, or something that can be drawn and played comes out.
+    {
+        ShapeAsset small;
+        small.mesh = box({0, 0, 0}, {1, 1, 1}, 1);
+        small.bones.add("A", -1, {0.5f, 0, 0.5f}, {0.5f, 0.5f, 0.5f});
+        small.bones.add("B", 0, {0.5f, 0.5f, 0.5f}, {0.5f, 1, 0.5f});
+        small.bones.clips.push_back({"Nod", 0.5f, true, true, {}});
+        small.bones.setKey(0, 1, 0, {});
+        small.bones.setKey(0, 1, 0.25f, {{}, bent, {1, 1, 1}});
+        CHECK(small.bones.share(small.mesh));
+        const std::string text = small.save().dump();
+        AssetLibrary assets;
+        std::mt19937 random(7);
+        int taken = 0;
+        for (int round = 0; round < 1500; ++round) {
+            std::string t = text;
+            for (int k = 0; k < 1 + round % 3; ++k) t[random() % t.size()] = "0123456789-.,[]{}e"[random() % 18];
+            ShapeAsset s;
+            if (!s.load(Json::parse(t, nullptr, false))) continue;
+            ++taken;
+            if (taken % 4 != 0) continue;
+            assets.putShape("damaged.shape", s.mesh, s.materials, s.bones);
+            if (const Rig* r = assets.rig("damaged.shape")) r->pose(0, 0.3f, -1, 0, 1, nodes);
+        }
+        CHECK(taken > 100 && taken < 1500);
+    }
+
+    World w;
+    w.assets.setRoot(folder.path);
+    const Entity e = w.scene.create("Arm");
+    w.scene.add<MeshRenderer>(e).mesh = "arm.shape";
+    Animator& a = w.scene.add<Animator>(e);
+    a.rig = "arm.shape";
+    a.clip = "Wave";
+    const Rig* rig = w.assets.rig("arm.shape");
+    CHECK(rig != nullptr && rig->nodes.size() == 3 && rig->joints.size() == 3 && rig->findClip("Wave") == 0);
+    const MeshAsset& mesh = w.assets.meshes()[static_cast<std::size_t>(w.assets.mesh("arm.shape"))];
+    CHECK(mesh.skin.size() == mesh.vertices.size() && mesh.radius > 0.8f);
+    w.startPlay();
+    for (int i = 0; i < 60; ++i) w.tick();
+    Mat4 end;
+    CHECK(w.animation.boneTransform(w.scene, w.assets, e, "Arm", end));
+    bones.sample(0, 1, pose);
+    bones.place(pose, nodes);
+    CHECK(length(transformDirection(end, {0, 1, 0}) - transformDirection(nodes[static_cast<std::size_t>(arm)], {0, 1, 0})) < 0.06f);
+    w.animation.buildPalettes(w.scene, w.assets, {}, 0);
+    CHECK(w.animation.paletteFor(w.scene, e) > 0);
+    w.stopPlay();
+    // Without bones it is stiff again.
+    ShapeAsset* there = w.assets.shape("arm.shape");
+    const std::uint64_t version = rig->version;
+    there->bones = {};
+    there->mesh.weights.clear();
+    w.assets.shapeChanged(*there);
+    CHECK(w.assets.rig("arm.shape") == nullptr && rig->version > version && w.assets.meshes()[static_cast<std::size_t>(w.assets.mesh("arm.shape"))].skin.empty());
+
+    // Something large in reasonable time.
+    PolyMesh large = box({-0.3f, 0, -0.15f}, {0.3f, 1.8f, 0.15f}, 6);
+    man = ShapeBones::human({-0.3f, 0, -0.15f}, {0.3f, 1.8f, 0.15f});
+    const auto begin = std::chrono::steady_clock::now();
+    CHECK(man.share(large) && sums(large));
+    std::printf("  %zu points and %zu bones: %.0f ms\n", large.points.size(), man.bones.size(), std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count());
+}
+
 // Scripts made of nodes.
 struct Flow {
     ScriptGraph g;
@@ -4830,7 +5044,7 @@ void testNavigation() {
 }
 
 const std::pair<const char*, void (*)()> kTests[] = {{"scene", testScene}, {"prefabs", testPrefabs}, {"serialization", testSerialization}, {"physics", testPhysics}, {"characters", testCharacters}, {"mesh_colliders", testMeshColliders}, {"animation", testAnimation}, {"animation_graph", testAnimationGraph}, {"terrain", testTerrain}, {"scatter", testScatter}, {"decals", testDecals}, {"water", testWater}, {"sequence", testSequence}, {"ragdoll", testRagdoll}, {"limbs", testLimbs}, {"crowd", testCrowd}, {"body_tree", testBodyTree}, {"body_changes", testBodyChanges}, {"zones", testZones}, {"large_scene", testLargeScene}, {"json_packer", testJsonPacker}, {"stages", testStages}, {"particles", testParticles},
-    {"material_graph", testMaterialGraph}, {"sculpting", testSculpting}, {"flow", testFlow}, {"unwrapping", testUnwrapping}, {"text_field", testTextField}, {"bending_lods", testBendingLods}, {"shapes", testShapes}, {"paths", testPaths}, {"navigation_start", testNavigationStart}, {"together", testTogether}, {"prediction", testPrediction}, {"lobby", testLobby}, {"strangers", testStrangers}, {"heap", testHeap}, {"tape", testTape}, {"world_state", testWorldState}, {"lua_order", testLuaOrder}, {"island_game", testIslandGame}, {"navigation", testNavigation}, {"joints", testJoints}, {"audio", testAudio}, {"acoustics", testAcoustics}, {"scripts", testScripts}, {"script_budget", testScriptBudget}, {"script_kit", testScriptKit}, {"assets", testAssets}, {"textures", testTextures}, {"import", testImport}, {"blender_import", testBlenderImport}, {"model_export", testModelExport}, {"shape_keys", testShapeKeys}, {"compressed_models", testCompressedModels}, {"import_hash", testHash}, {"jobs", testJobs},
+    {"material_graph", testMaterialGraph}, {"sculpting", testSculpting}, {"flow", testFlow}, {"unwrapping", testUnwrapping}, {"shape_bones", testShapeBones}, {"text_field", testTextField}, {"bending_lods", testBendingLods}, {"shapes", testShapes}, {"paths", testPaths}, {"navigation_start", testNavigationStart}, {"together", testTogether}, {"prediction", testPrediction}, {"lobby", testLobby}, {"strangers", testStrangers}, {"heap", testHeap}, {"tape", testTape}, {"world_state", testWorldState}, {"lua_order", testLuaOrder}, {"island_game", testIslandGame}, {"navigation", testNavigation}, {"joints", testJoints}, {"audio", testAudio}, {"acoustics", testAcoustics}, {"scripts", testScripts}, {"script_budget", testScriptBudget}, {"script_kit", testScriptKit}, {"assets", testAssets}, {"textures", testTextures}, {"import", testImport}, {"blender_import", testBlenderImport}, {"model_export", testModelExport}, {"shape_keys", testShapeKeys}, {"compressed_models", testCompressedModels}, {"import_hash", testHash}, {"jobs", testJobs},
                                                      {"render_graph", testRenderGraph}, {"audit", testAudit}, {"determinism", testDeterminism}, {"frame_rate", testFrameRate}};
 
 }  // namespace

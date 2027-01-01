@@ -36,6 +36,7 @@ struct ShapeState {
     PolyMesh mesh;
     std::vector<std::string> materials;
     PolySelection picked;
+    ShapeBones bones;
 };
 
 // A modeling tool with its numbers. The last one can still be changed after it was used.
@@ -239,7 +240,7 @@ private:
     ShapeAsset* editedShape(Entity* entity = nullptr);
     bool modelActive();  // The viewport picks parts of a shape instead of entities.
     void setModeling(bool on);
-    bool changeShape(const std::string& label, const std::function<bool(ShapeState&)>& change);
+    bool changeShape(const std::string& label, const std::function<bool(ShapeState&)>& change, int mirrored = -1);  // Mirrored: along this axis.
     bool runStep(const ModelStep& step, ShapeState& state);
     bool useStep(int kind);      // With the mouse if that is over the viewport, else with the numbers of the last time.
     bool applyStep(const ModelStep& step);
@@ -284,6 +285,53 @@ private:
     void movePoints(const std::string& shape, const std::vector<std::pair<int, Vec3>>& to);
     void sculptOverlay(const ImVec2& origin, const ImVec2& size);
     void drawSculptPanel(const ShapeAsset& s);
+
+    // Rigging.cpp: the bones of a shape, the skin they hold, and poses.
+    enum { kPlaceBones = 4, kPaintSkin, kPose };  // For modelTool_.
+    void setRigTool(int tool);
+    bool addBones(ShapeBones bones);  // To a shape that has none.
+    void removeBones();
+    bool changeBones(const std::string& label, const std::function<bool(ShapeState&)>& change);
+    bool rigView(const ImVec2& origin, const ImVec2& size, bool hovered);
+    void rigGizmo(const ShapeAsset& s, const Mat4& world, const std::vector<Mat4>& nodes, const ImVec2& origin, const ImVec2& size);
+    void rigOverlay(const ImVec2& origin, const ImVec2& size);
+    bool rigShortcut(const std::string& action);
+    void rigActions();
+    void dragBone(const Mat4& by);  // From where it was when the drag began, in the space of the shape.
+    void endRigDrag();
+    void paintSkin(ShapeAsset& s, const ImVec2& origin, const ImVec2& size, const Mat4& world, bool hovered);
+    void drawRigPanel(ShapeAsset& s);
+    void holdPose();  // Shows the pose, or the shape at rest while its parts are edited.
+    void keyPose(const std::string& label, const std::vector<int>& bones);
+    void drawClips(float dt);
+    struct Rigging {
+        std::string shape;
+        int bone = -1;
+        int end = 0;  // 1: its start, 2: its end.
+        int hover = -1, hoverEnd = 0;
+        bool both = true;  // The other side does the same.
+        bool dragging = false, moved = false, gizmo = false;
+        ImVec2 from{};
+        Vec3 held{};  // What the mouse took, in the space of the shape.
+        std::shared_ptr<const ShapeState> base;
+        std::shared_ptr<const ShapeState> before;  // To undo to, if that is not the base.
+        ShapeBones::Pose pose, basePose, copied;
+        int clip = -1;
+        float time = 0;
+        bool playing = false;
+        int chain = 2;
+        float keyFrom = -1, keyTo = -1;  // A key that is dragged in the panel.
+        int keyBone = -1;                // -1: of all bones.
+        // Painting.
+        int brush = 0;  // More, less, even.
+        float radius = 0.1f, strength = 0.5f;
+        bool stroke = false;
+        int face = -1;
+        Vec3 at{}, normal{};
+        std::uint64_t version = 0;
+        std::vector<std::vector<int>> beside;
+        std::vector<Vec3> normals;
+    } rig_;
 
     // NodePanel.cpp
     struct Wire {

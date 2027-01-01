@@ -2093,6 +2093,163 @@ int Editor::selfTest() {
         check(!laid(), "lay it by size again");
         undo();
         check(laid() && s.valid(s.findUuid(lumpId)), "undo that");
+
+        // Somebody with bones, by hand.
+        {
+            setModeling(false);
+            s.destroy(s.findUuid(lumpId));
+            const auto cubeOf = [](const Vec3& lo, const Vec3& hi) {
+                PolyMesh m = make(PolyRecipe{});
+                Vec3 a = m.points[0], b = a;
+                for (const Vec3& p : m.points) a = minVec(a, p), b = maxVec(b, p);
+                for (Vec3& p : m.points) p = lo + Vec3{(p.x - a.x) / (b.x - a.x) * (hi.x - lo.x), (p.y - a.y) / (b.y - a.y) * (hi.y - lo.y), (p.z - a.z) / (b.z - a.z) * (hi.z - lo.z)};
+                PolySelection every;
+                for (int f = 0; f < 6; ++f) every.faces.push_back(f);
+                m.subdivide(every, 3);
+                return m;
+            };
+            PolyMesh figure = cubeOf({-0.22f, 0.9f, -0.12f}, {0.22f, 1.5f, 0.12f});
+            for (const auto& [lo, hi] : {std::pair{Vec3{-0.85f, 1.38f, -0.06f}, Vec3{-0.2f, 1.49f, 0.06f}}, std::pair{Vec3{0.2f, 1.38f, -0.06f}, Vec3{0.85f, 1.49f, 0.06f}}, std::pair{Vec3{-0.19f, 0, -0.08f}, Vec3{-0.03f, 0.95f, 0.08f}},
+                                         std::pair{Vec3{0.03f, 0, -0.08f}, Vec3{0.19f, 0.95f, 0.08f}}, std::pair{Vec3{-0.13f, 1.46f, -0.13f}, Vec3{0.13f, 1.8f, 0.13f}}}) figure = combine(figure, cubeOf(lo, hi), Combine::Add);
+            const Entity man = createShape("Man", ModelStep{.kind = ModelStep::Make, .recipe = {}, .outline = {}});
+            const std::uint64_t manId = s.info(man).uuid;
+            const std::string manFile = s.get<MeshRenderer>(man)->mesh;
+            s.transform(man).position = {};
+            s.markDirty(man);
+            select(man);
+            changeShape("Figure", [&](ShapeState& now) { return now.mesh = figure, true; });
+            camera.yaw = 150;
+            camera.pitch = -8;
+            camera.focus = 4.2f;
+            camera.position = Vec3{0, 1, 0} - rotate(camera.rotation(), Vec3{0, 0, -1}) * camera.focus;
+            const auto bones = [&]() -> const ShapeBones& { return world_.assets.shape(manFile)->bones; };
+            const auto mesh = [&]() -> const MeshAsset& { return world_.assets.meshes()[static_cast<std::size_t>(world_.assets.mesh(manFile))]; };
+            const auto startOf = [&](const char* name) { return bones().bones[static_cast<std::size_t>(bones().find(name))].from; };
+            const auto endAt = [&](const char* name) { return bones().bones[static_cast<std::size_t>(bones().find(name))].to; };
+            const auto pull = [&](const ImVec2& from, const ImVec2& to) {
+                mouse = from;
+                run(3);
+                press(true);
+                mouse = ImVec2((from.x + to.x) * 0.5f, (from.y + to.y) * 0.5f);
+                run(2);
+                mouse = to;
+                run(3);
+                press(false);
+                run(3);
+            };
+            gizmo_ = 0;
+            const std::size_t first = undo_.size();
+            runAction("Add a skeleton");
+            run(4);
+            check(bones().bones.size() == 21 && s.get<Animator>(man) != nullptr && s.get<Animator>(man)->rig == manFile && !mesh().skin.empty() && undo_.size() == first + 1, "add a skeleton");
+            check(modelTool_ == kPlaceBones && world_.assets.rig(manFile) != nullptr, "and place it");
+            runAction("Undo");
+            run(3);
+            check(bones().empty() && s.get<Animator>(s.findUuid(manId)) == nullptr && mesh().skin.empty() && modelTool_ == 0, "undo it");
+            runAction("Redo");
+            run(3);
+            check(bones().bones.size() == 21 && s.get<Animator>(s.findUuid(manId)) != nullptr, "redo it");
+            runAction("Place bones");
+            gizmo_ = 0;
+            run(3);
+            show("bones_place");
+
+            // An elbow goes down, and the other one with it.
+            const Vec3 elbow = endAt("LeftUpperArm");
+            const ImVec2 was = onScreen(elbow);
+            pull(was, ImVec2(was.x, was.y + 20));
+            check(endAt("LeftUpperArm").y < elbow.y - 0.02f && std::fabs(startOf("LeftLowerArm").y - endAt("LeftUpperArm").y) < 1e-5f, "drag the end of a bone");
+            check(std::fabs(endAt("RightUpperArm").y - endAt("LeftUpperArm").y) < 1e-4f && std::fabs(endAt("RightUpperArm").x + endAt("LeftUpperArm").x) < 1e-4f && undo_.size() == first + 2, "the other side follows");
+            runAction("Undo");
+            run(2);
+            check(std::fabs(endAt("LeftUpperArm").y - elbow.y) < 1e-5f, "undo moving it");
+            // A new one, out of the hand.
+            io.AddKeyEvent(ImGuiMod_Shift, true);
+            const ImVec2 tip = onScreen(endAt("LeftHand"));
+            pull(tip, ImVec2(tip.x, tip.y + 30));
+            io.AddKeyEvent(ImGuiMod_Shift, false);
+            run(2);
+            check(bones().bones.size() == 23 && bones().find("LeftHand2") > 0 && bones().find("RightHand2") > 0 && bones().bones[static_cast<std::size_t>(rig_.bone)].name == "LeftHand2", "grow a bone");
+            runAction("Undo");
+            run(2);
+            check(bones().bones.size() == 21, "undo that as one step");
+
+            // A wrist is pulled up, and becomes a key.
+            showPanel("Clips");
+            runAction("Pose");
+            gizmo_ = 0;
+            run(4);
+            changeBones("New clip", [](ShapeState& now) { return now.bones.clips.push_back({"Wave", 1, true, true, {}}), true; });
+            rig_.clip = 0;
+            rig_.time = 0.5f;
+            run(3);
+            const ImVec2 palm = onScreen((startOf("LeftHand") + endAt("LeftHand")) * 0.5f);
+            const Vec3 rest = startOf("LeftHand");
+            pull(palm, ImVec2(palm.x, palm.y - 90));
+            std::vector<Mat4> nodes;
+            bones().place(rig_.pose, nodes);
+            const Vec3 lifted = translationOf(nodes[static_cast<std::size_t>(bones().find("LeftHand"))]);
+            check(lifted.y > rest.y + 0.2f && bones().clips[0].tracks.size() >= 2, "pull a hand");
+            check(world_.animation.held.size() == 1, "and see it");
+            show("bones_pose");
+            rig_.time = 0;
+            run(3);
+            bones().place(rig_.pose, nodes);
+            keyPose("Set key", {bones().find("LeftUpperArm"), bones().find("LeftLowerArm"), bones().find("LeftHand")});
+            check(bones().clips[0].tracks[0].keys.size() == 2, "a key for the beginning");
+            rig_.playing = true;
+            run(8);
+            check(rig_.time > 0, "play the clip");
+            rig_.playing = false;
+
+            runAction("Paint skin");
+            rig_.bone = bones().find("Head");
+            rig_.radius = 0.12f;
+            rig_.strength = 1;
+            run(3);
+            const auto much = [&] {
+                float sum = 0;
+                for (const PolyWeights& pw : world_.assets.shape(manFile)->mesh.weights) sum += pw.of(rig_.bone);
+                return sum;
+            };
+            const float had = much();
+            const ImVec2 chest = onScreen({0, 1.2f, -0.12f});
+            pull(chest, ImVec2(chest.x + 20, chest.y));
+            show("bones_skin");
+            check(much() > had + 0.2f && undo_.back().label == "Paint skin", "paint which bone holds the chest");
+            runAction("Undo");
+            run(2);
+            check(std::fabs(much() - had) < 1e-3f, "undo painting");
+
+            // Modeling goes on after that.
+            rig_.bone = -1;
+            runAction("Paint skin");
+            check(modelTool_ == 0, "back to parts");
+            const std::size_t points = world_.assets.shape(manFile)->mesh.points.size();
+            changeShape("Finer", [](ShapeState& now) {
+                PolySelection every;
+                for (int f = 0; f < static_cast<int>(now.mesh.faces.size()); ++f) every.faces.push_back(f);
+                return now.mesh.subdivide(every, 1);
+            });
+            check(world_.assets.shape(manFile)->mesh.weights.size() == world_.assets.shape(manFile)->mesh.points.size() && world_.assets.shape(manFile)->mesh.points.size() > points * 2, "finer, with its skin");
+            s.get<Animator>(s.findUuid(manId))->clip = "Wave";
+            play();
+            frames(20);
+            Mat4 now;
+            check(world_.animation.held.empty() && world_.animation.boneTransform(s, world_.assets, s.findUuid(manId), "LeftHand", now) && translationOf(now).y > rest.y + 0.03f, "it waves in the game");
+            stop();
+            run(3);
+            select(s.findUuid(manId));
+            run(2);
+            setModeling(true);
+            setRigTool(kPlaceBones);
+            run(2);
+            runAction("Remove all bones");
+            run(2);
+            check(bones().empty() && world_.assets.shape(manFile)->mesh.weights.empty() && s.get<Animator>(s.findUuid(manId)) == nullptr, "take all bones away");
+            panels_["Clips"] = false;
+            run(2);
+        }
         sculptBrush_ = {};
         openScene("scenes/shapes.scene");
         mouse = ImVec2(-1, -1);
