@@ -30,6 +30,8 @@ constexpr std::uint32_t kSunViewPass = kVelocityPass + 1;
 constexpr std::uint32_t kLocalPass = kSunViewPass + 1;  // Early, late, one per cascade, moving objects, sun view, then local shadow views.
 constexpr std::uint32_t kBounceCells = 32;
 constexpr std::uint32_t kVoxelCells = 64;
+constexpr std::ptrdiff_t kBounceLamps = 256;
+constexpr int kBounceSettle = 20;  // Updates of every probe until old light is gone. In a white room that takes long.
 constexpr std::uint32_t kSunViewSize = 512;
 constexpr VkFormat kSunViewFormat = VK_FORMAT_R32G32B32A32_UINT;
 constexpr std::uint32_t kMoved = 4;  // Instance flag, FLAG_MOVED in common.glsl.
@@ -1586,9 +1588,32 @@ void SceneRenderer::gatherLights(World& world, Frame& frame) {
         list.push_back(GpuLight{{m.m[3][0], m.m[3][1], m.m[3][2], l.range},
                                 {c.x * l.intensity, c.y * l.intensity, c.z * l.intensity, l.type == Light::Spot ? 1.0f : 0.0f},
                                 {d.x, d.y, d.z, outer},
-                                {inner, shadow, 0, 0}});
+                                {inner, shadow, l.bounces ? 1.0f : 0.0f, 0}});
     }
     stats_.lights = static_cast<std::uint32_t>(list.size());
+    // Those that can reach the grid of bounced light come first.
+    Bounce& b = bounce_;
+    const float half = b.cell * kBounceCells / 2;
+    const Vec3 middle = b.corner + Vec3{half, half, half};
+    const auto apart = [&](const GpuLight& l) {
+        const Vec3 d{std::max(std::fabs(l.positionRange[0] - middle.x) - half, 0.0f), std::max(std::fabs(l.positionRange[1] - middle.y) - half, 0.0f), std::max(std::fabs(l.positionRange[2] - middle.z) - half, 0.0f)};
+        return lengthSquared(d);
+    };
+    const auto reaching = std::stable_partition(list.begin(), list.end(), [&](const GpuLight& l) { return l.params[2] > 0 && apart(l) < l.positionRange[3] * l.positionRange[3]; });
+    if (reaching - list.begin() > kBounceLamps) {
+        std::stable_sort(list.begin(), reaching, [&](const GpuLight& x, const GpuLight& y) { return apart(x) < apart(y); });
+    }
+    b.lamps = static_cast<std::uint32_t>(std::min<std::ptrdiff_t>(reaching - list.begin(), kBounceLamps));
+    std::uint64_t state = 14695981039346656037ull;
+    for (std::uint32_t i = 0; i < b.lamps; ++i) {
+        GpuLight l = list[i];
+        l.params[1] = 0;  // Which shadow map it has does not matter.
+        std::uint32_t bits[sizeof(GpuLight) / 4];
+        std::memcpy(bits, &l, sizeof bits);
+        for (const std::uint32_t v : bits) state = (state ^ v) * 1099511628211ull;
+    }
+    b.lampsDirty = b.lampsDirty || state != b.lampState;
+    b.lampState = state;
     ensure(frame.buffers[Lights], std::max<std::size_t>(list.size(), 1) * sizeof(GpuLight), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true);
     if (!list.empty()) std::memcpy(frame.buffers[Lights].mapped, list.data(), list.size() * sizeof(GpuLight));
 }
@@ -1709,10 +1734,10 @@ std::uint32_t SceneRenderer::gatherDecals(World& world, Frame& frame) {
 
 void SceneRenderer::planBounceLight(const Environment& env, const RenderView& view, const Vec3& toSun, const Vec3& sunColor) {
     Bounce& b = bounce_;
-    b.draw = b.fresh = b.gather = false;
+    b.draw = b.fresh = b.gather = b.relight = false;
     constexpr float kCells = static_cast<float>(kBounceCells);
     constexpr float kStep = 4;  // Cells the grid moves by.
-    constexpr int kSweeps = 32;
+    constexpr int kSweeps = kBounceSettle + 24;
     const float cell = 2 * std::max(env.bounceDistance, 4.0f) / kCells;
     const float step = cell * kStep;
     // Most of the grid goes in front of the camera.
@@ -1742,7 +1767,7 @@ void SceneRenderer::planBounceLight(const Environment& env, const RenderView& vi
     ++b.age;
     if (left || (b.dirty && b.age >= 4)) {
         if (!b.valid || b.cell != cell) b.usable = false;
-        b.sweep = b.dirty || !b.usable ? 0 : std::min(b.sweep, 8);
+        b.sweep = b.dirty || !b.usable ? 0 : std::min(b.sweep, kBounceSettle);
         b.draw = b.valid = true;
         b.fresh = left;
         b.dirty = false;
@@ -1760,7 +1785,15 @@ void SceneRenderer::planBounceLight(const Environment& env, const RenderView& vi
         b.scale = Vec4{1 / radius, 1 / radius, 1 / (radius * 2 + 60.0f), texel};
         b.sampleArea = texel * texel;
     }
-    b.gather = b.draw || b.sweep < kSweeps;
+    // A flickering torch changes all the time.
+    ++b.lampAge;
+    b.relight = b.draw || (b.lampsDirty && b.lampAge >= 2);
+    if (b.relight) {
+        if (b.lampsDirty) b.sweep = 0;
+        b.lampsDirty = false;
+        b.lampAge = 0;
+    }
+    b.gather = b.relight || b.sweep < kSweeps;
 }
 
 // Fits the cascades to the view and decides which ones have to be drawn again. Cascades are spheres around
@@ -2518,7 +2551,7 @@ void SceneRenderer::render(VkCommandBuffer cmd, World& world, const RenderView& 
     ensure(shared_[Exposure], 16, storage, false);
     ensure(shared_[Clusters], kClusterWords * 4, storage, false);
     ensure(shared_[Stats], statsBytes, storage, false);
-    ensure(shared_[BounceCells], settings.bounceLight ? (VkDeviceSize{kVoxelCells} * kVoxelCells * kVoxelCells * 13 + kVoxelCells * kVoxelCells * kVoxelCells / 32 + kBounceCells * kBounceCells * kBounceCells * 13) * 4 : 1024, storage, false);
+    ensure(shared_[BounceCells], settings.bounceLight ? (VkDeviceSize{kVoxelCells} * kVoxelCells * kVoxelCells * 15 + kVoxelCells * kVoxelCells * kVoxelCells / 32 + kBounceCells * kBounceCells * kBounceCells * 13) * 4 : 1024, storage, false);
     ensure(frame.buffers[ArgsTemplate], argsBytes, 0, true);
 
     // One indirect command per mesh, LOD and pass. The culling shader only fills in instance counts.
@@ -2838,7 +2871,7 @@ void SceneRenderer::render(VkCommandBuffer cmd, World& world, const RenderView& 
         }
         vkCmdEndRendering(cmd);
     };
-    // Voxels: base color, light, sums of light (6) and glow (3), light direction, glow. Then masks and probes. The
+    // Voxels: base color, light, sums of light (6) and glow (3), light direction, glow. Then masks, probes, and lamps. The
     // sums and the base color have to start at zero.
     executors_["sun_view"] = [&](VkCommandBuffer) {
         constexpr std::uint32_t kVoxels = kVoxelCells * kVoxelCells * kVoxelCells;
@@ -2879,11 +2912,12 @@ void SceneRenderer::render(VkCommandBuffer cmd, World& world, const RenderView& 
             bounce(0, kSunViewSize * kSunViewSize, {}, {});
             bounce(1, kVoxelCells * kVoxelCells * kVoxelCells / 64, {}, {});
         }
+        if (b.relight) bounce(4, kVoxelCells * kVoxelCells * kVoxelCells, Vec4{static_cast<float>(b.lamps), 0, 0, 0}, {});
         const Vec4 before{b.published.x, b.published.y, b.published.z, b.usable ? 1.0f : 0.0f};
         if (b.fresh) bounce(2, kProbes, before, Vec4{1, 0, 0, 1});
         // React quickly with fixed directions, which cannot flicker. Then average over many directions.
-        const bool settle = b.sweep >= 8;
-        const float blend = settle ? 1.0f / static_cast<float>(b.sweep - 3) : 0.3f;
+        const bool settle = b.sweep >= kBounceSettle;
+        const float blend = settle ? 1.0f / static_cast<float>(b.sweep - kBounceSettle + 3) : (b.sweep < 4 ? 0.3f : 0.5f);
         const float turn = settle ? std::fmod(static_cast<float>(b.sweep) * 2.618034f, 6.2f) + 0.01f : 0.0f;
         bounce(2, kProbes / 8, before, Vec4{blend, turn, static_cast<float>(b.phase), 0});
         if (++b.phase == 8) {

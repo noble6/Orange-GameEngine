@@ -7,7 +7,7 @@ Linux and Vulkan 1.3. Developed on Arch based systems with RADV, tested in CI on
 | Area | State |
 | --- | --- |
 | Editor | Hierarchy, Inspector, Assets, Material, Environment, Terrain, Animation graph, Sequencer, Input, Console, Profiler, Render Graph, Optimizer, project hub, undo for every edit, play in editor, going back in a play session, export |
-| Rendering | GPU culling, detail levels, clustered lights, cached sun and lamp shadows, bounced sunlight, screen reflections, temporal anti-aliasing and upscaling, dynamic resolution, light in fog, ambient occlusion, bloom, depth of field, motion blur, eye adaptation, decals, water, transparency, particles |
+| Rendering | GPU culling, detail levels, clustered lights, cached sun and lamp shadows, bounced light from sun, sky and lamps, screen reflections, temporal anti-aliasing and upscaling, dynamic resolution, light in fog, ambient occlusion, bloom, depth of field, motion blur, eye adaptation, decals, water, transparency, particles |
 | Worlds | Terrain with erosion, sculpting and painting, grass, scattered plants, paths with roads and fences, water with waves that physics uses |
 | Animation | glTF skinning, shape keys, graphs with states, mixes, layers and events, cross fades, attachments to bones, feet, head and hands fitted to the world, ragdolls, sequences |
 | Prefabs | Linked instances with changes of their own, nesting, apply and revert |
@@ -26,7 +26,7 @@ Linux and Vulkan 1.3. Developed on Arch based systems with RADV, tested in CI on
 
 * Windows and macOS builds
 * Visual scripting. Logic is Lua
-* Light that bounces from lamps, and more than one bounce in detail. Ray tracing hardware is not used
+* Bounced light in fine detail: it is kept in cells, so small things take no part. Ray tracing hardware is not used
 * Worlds whose entities do not fit into memory. Zones save the work, and textures are streamed
 * Prediction for fast games over slow connections, encryption, finding other players
 * Sculpting, unwrapping by hand and rigging. Those are for Blender, whose files open directly

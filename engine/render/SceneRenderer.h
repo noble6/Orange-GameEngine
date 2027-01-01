@@ -480,6 +480,11 @@ private:
         int sweep = 0;               // Times every probe was updated since the last change.
         int phase = 0;
         int age = 0;
+        std::uint32_t lamps = 0;     // The first lights of the list, whose light is passed on.
+        std::uint64_t lampState = 0;
+        int lampAge = 0;
+        bool lampsDirty = false;
+        bool relight = false;        // Light from lamps on the voxels again.
         bool dirty = true;
         bool valid = false;
         bool enabled = false;

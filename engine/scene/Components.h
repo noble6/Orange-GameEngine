@@ -77,6 +77,7 @@ struct Light {
     float innerAngle = 20.0f;
     float outerAngle = 35.0f;
     bool castShadows = true;
+    bool bounces = true;
 
     template <class V>
     void reflect(V& v) {
@@ -87,6 +88,7 @@ struct Light {
         v.field("innerAngle", innerAngle, orange::range(0.0f, 89.0f, 0.2f, "Spot lights only"));
         v.field("outerAngle", outerAngle, orange::range(0.5f, 89.0f, 0.2f, "Spot lights only"));
         v.field("castShadows", castShadows, orange::range(0, 0, 0, "Point and spot shadows are cached and only redrawn when something in range moves"));
+        v.field("bounces", bounces, orange::range(0, 0, 0, "Its light is passed on by what it falls on. Not for lamps that are there to imitate just that"));
     }
 };
 

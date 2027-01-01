@@ -1472,6 +1472,37 @@ int Editor::selfTest() {
         const auto left = lit.color(0.3, 0.4, 0.36, 0.5);
         std::printf("bounce light: back wall %.0f, was %.0f; next to the red wall %.0f %.0f %.0f\n", wall[1], dark[1], left[0], left[1], left[2]);
         check(dark[1] < 12 && wall[1] > 50, "light bounces into a room");
+        // A lamp from far away throws the same light as the sun, so what bounces has to be the same as well.
+        const Entity sun = s.find("Sun");
+        const Vec3 along = rotate(s.transform(sun).rotation, Vec3{0, 0, 1});
+        s.transform(sun).position = along * 200.0f;
+        s.markDirty(sun);
+        *s.get<Light>(sun) = {.type = Light::Spot, .intensity = 4 * 200 * 200, .range = 2000, .innerAngle = 10, .outerAngle = 12};
+        s.pool<Light>().touch();
+        app_.renderer.settings.bounceLight = false;
+        frames(20);
+        const auto unlit = shoot().color(0.4, 0.35, 0.6, 0.45);
+        app_.renderer.settings.bounceLight = true;
+        frames(300);
+        const Picture lamp = shoot();
+        show("bounce_lamp");
+        const auto same = lamp.color(0.4, 0.35, 0.6, 0.45);
+        const auto reddish = lamp.color(0.3, 0.4, 0.36, 0.5);
+        std::printf("the same from a lamp: %.0f, was %.0f; next to the red wall %.0f %.0f %.0f\n", same[1], unlit[1], reddish[0], reddish[1], reddish[2]);
+        check(unlit[1] < 12 && std::fabs(same[1] - wall[1]) < 12 && std::fabs(reddish[0] - left[0]) < 15 && std::fabs(reddish[1] - left[1]) < 15, "light of lamps bounces like that of the sun");
+        // Gone with the lamp.
+        s.get<Light>(sun)->intensity = 0;
+        s.pool<Light>().touch();
+        for (int i = 0; i < 5; ++i) {
+            frames(60);
+            std::printf("after %d frames without it: %.0f\n", (i + 1) * 60, shoot().color(0.4, 0.35, 0.6, 0.45)[1]);
+        }
+        check(shoot().color(0.4, 0.35, 0.6, 0.45)[1] < 12, "and goes out with it");
+        s.transform(sun).position = {};
+        s.markDirty(sun);
+        *s.get<Light>(sun) = {.type = Light::Directional, .intensity = 4};
+        s.pool<Light>().touch();
+        frames(60);
         // A mirror for a floor shows the red wall above it, which the plain sky and the probes cannot.
         std::ofstream(root / "materials" / "mirror.mat") << R"({"baseColor":[0.9,0.9,0.9,1],"roughness":0.02,"metallic":1})";
         s.get<MeshRenderer>(s.find("Floor"))->material = "materials/mirror.mat";

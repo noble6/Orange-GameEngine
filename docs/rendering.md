@@ -2,6 +2,16 @@
 
 Everything here can be switched off in Window, Render Settings. What a scene does not use costs nothing: the passes are not even recorded.
 
+## Bounced light
+
+What the sun, the sky, lamps and glowing surfaces light up passes that light on, in its own color and as often as it takes. A lamp in a red room makes the room red. Nothing is baked: open a door or switch a lamp off, and the light follows within about a second.
+
+The scene around the camera is kept in 64 x 64 x 64 cells, and 32 x 32 x 32 probes trace rays through them. **Bounce distance** in the Environment panel sets how far that reaches, and so how fine it is. Things smaller than a cell take no part.
+
+The 256 nearest lamps count. Lamps were often added to imitate bounced light: switch **Bounces** off for those, or remove them.
+
+While light changes, this takes about 0.35 ms at 1080p, with 1 flickering lamp or with 256. Once everything is still, it stops. Measured on a Radeon RX 6600.
+
 ## Light in fog
 
 With fog in the Environment panel, the sun and all lamps light the air. Shadows cut shafts into it, and a lamp glows in mist. **Fog light** sets how strong that is.
