@@ -304,6 +304,24 @@ private:
     bool pasteFlow(const std::string& text, Vec2 by);
     bool flowShortcut(const std::string& action);
     void drawFlow();
+    void drawPictureLayout();
+    bool saveLayout(const std::string& shape, const std::string& file, int side);
+    // The Picture layout panel.
+    struct PictureView {
+        enum { None, Box, Move, Turn, Scale, Point };
+        std::string shape;
+        Vec2 center{0.5f, 0.5f};
+        float zoom = 0;  // Pixels for the whole picture. 0: not seen yet.
+        bool points = false;
+        bool strain = false;
+        bool snap = false;
+        int drag = None;
+        int handle = 0;  // Clockwise from the top left.
+        bool moved = false;
+        Vec2 from{}, low{}, high{};
+        std::shared_ptr<const ShapeState> base;
+        ImVec2 origin{}, room{};
+    } picture_;
     void drawFlowCanvas(const ImVec2& size, int wrong, std::function<bool(ScriptGraph&)>& change);
     void drawFlowDetails(std::function<bool(ScriptGraph&)>& change);
     bool flowValue(Json& value, FlowPin::Type type, FlowPin::Hint hint, const std::string& beside);

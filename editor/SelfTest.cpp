@@ -2022,6 +2022,73 @@ int Editor::selfTest() {
         run(2);
         const auto laid = [&] { return std::all_of(body().faces.begin(), body().faces.end(), [](const PolyFace& f) { return f.uv.size() == f.points.size(); }); };
         check(laid() && undo_.size() == steps + 4, "unwrap it");
+        // The pieces, by hand.
+        showPanel("Picture layout");
+        picked_.clear();
+        modeling_ = false;
+        mouse = ImVec2(-1, -1);
+        run(6);
+        {
+            const auto there = [&](const Vec2& p) { return ImVec2(picture_.origin.x + picture_.room.x * 0.5f + (p.x - picture_.center.x) * picture_.zoom, picture_.origin.y + picture_.room.y * 0.5f + (p.y - picture_.center.y) * picture_.zoom); };
+            const auto boxOf = [&](const std::vector<int>& which) {
+                Vec2 lo{9, 9}, hi{-9, -9};
+                for (const int f : which) {
+                    for (const Vec2& uv : body().faces[static_cast<std::size_t>(f)].uv) {
+                        lo = {std::min(lo.x, uv.x), std::min(lo.y, uv.y)};
+                        hi = {std::max(hi.x, uv.x), std::max(hi.y, uv.y)};
+                    }
+                }
+                return std::make_pair(lo, hi);
+            };
+            const auto dragTo = [&](const Vec2& from, const Vec2& to) {
+                mouse = there(from);
+                run(2);
+                press(true);
+                mouse = ImVec2((there(from).x + there(to).x) * 0.5f, (there(from).y + there(to).y) * 0.5f);
+                run(2);
+                mouse = there(to);
+                run(2);
+                press(false);
+                run(2);
+            };
+            check(picture_.zoom > 0 && picture_.room.y > 60, "the picture layout is there");
+            const std::vector<std::vector<int>> pieces = body().pieces();
+            const std::vector<int> piece = *std::max_element(pieces.begin(), pieces.end(), [](const auto& a, const auto& b) { return a.size() < b.size(); });
+            Vec2 on{};
+            for (const Vec2& uv : body().faces[static_cast<std::size_t>(piece[0])].uv) on = {on.x + uv.x, on.y + uv.y};
+            const float corners = static_cast<float>(body().faces[static_cast<std::size_t>(piece[0])].uv.size());
+            on = {on.x / corners, on.y / corners};
+            const std::size_t done = undo_.size();
+            const auto [low1, high1] = boxOf(piece);
+            dragTo(on, {on.x + 0.25f, on.y - 0.125f});
+            check(picked_.mode == PolySelection::Faces && picked_.faces == piece, "click a piece of the picture");
+            const auto [low2, high2] = boxOf(piece);
+            check(std::fabs(low2.x - low1.x - 0.25f) < 0.01f && std::fabs(low2.y - low1.y + 0.125f) < 0.01f && undo_.size() == done + 1, "move it");
+            dragTo(high2, {high2.x + (high2.x - low2.x), high2.y});
+            const auto [low3, high3] = boxOf(piece);
+            check(std::fabs(high3.x - low3.x - 2 * (high1.x - low1.x)) < 0.03f && std::fabs(low3.x - low2.x) < 0.001f && undo_.size() == done + 2, "make it larger");
+            show("picture_layout");
+            runAction("Undo");
+            runAction("Undo");
+            run(2);
+            check(std::fabs(boxOf(piece).first.x - low1.x) < 1e-5f && undo_.size() == done, "undo both");
+            picture_.strain = picture_.points = true;
+            run(3);
+            const Vec2 point = body().faces[static_cast<std::size_t>(piece[0])].uv[0];
+            picture_.center = point;  // These faces are small.
+            picture_.zoom = 2000;
+            run(2);
+            dragTo(point, {point.x + 0.05f, point.y});
+            check(std::fabs(body().faces[static_cast<std::size_t>(piece[0])].uv[0].x - point.x - 0.05f) < 0.004f && undo_.size() == done + 1, "move a point of it");
+            show("picture_strain");
+            undo();
+            picture_.strain = picture_.points = false;
+            check(saveLayout(s.get<MeshRenderer>(primary())->mesh, "textures/layout.png", 256) && fs::file_size(root / "textures" / "layout.png") > 300, "save its lines");
+            fs::remove(root / "textures" / "layout.png");
+            panels_["Picture layout"] = false;
+            mouse = ImVec2(-1, -1);
+            run(2);
+        }
         runAction("Lay everything by size");
         check(!laid(), "lay it by size again");
         undo();

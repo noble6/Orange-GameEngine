@@ -3155,6 +3155,40 @@ void testUnwrapping() {
     CHECK(half.unwrap(89) == 1 && bent(half) < 0.002 && cover(half) > 0.5f);
     // A seam cuts it.
     CHECK(half.unwrap(89, {PolyMesh::edge(12, 13)}) == 2);
+
+    // Pieces can be found again, moved, and packed after that.
+    PolyRecipe recipe;
+    recipe.kind = PolyRecipe::Arch;
+    PolyMesh arch = make(recipe);
+    CHECK(arch.pieces().size() <= arch.faces.size());
+    const int count = arch.unwrap(60);
+    const auto groups = arch.pieces();
+    CHECK(count > 2 && static_cast<int>(groups.size()) == count);
+    const Vec2 grain = arch.grain(0);
+    CHECK(grain.x > 0 && grain.y < grain.x * 1.02f);
+    const Json packed = arch.save();
+    CHECK(!arch.placePicture({}, {}, 0, {1, 1}, {}) && !arch.placePicture(groups[0], {}, 0, {0, 1}, {}));
+    CHECK(arch.placePicture(groups[0], {0.5f, 0.5f}, 90, {2, 3}, {0.25f, 0}));
+    const Vec2 pulled = arch.grain(groups[0][0]);
+    CHECK(near(pulled.x, grain.x * 2, grain.x * 0.05f) && near(pulled.y, grain.x * 3, grain.x * 0.05f) && arch.pieces().size() == groups.size());
+    CHECK(arch.placePicture(groups[0], {0.75f, 0.5f}, -90, {1, 1}, {}) && arch.placePicture(groups[0], {0.75f, 0.5f}, 0, {0.5f, 1.0f / 3}, {-0.25f, 0}));
+    bool same = true;
+    PolyMesh before;
+    CHECK(before.load(packed));
+    for (std::size_t f = 0; f < arch.faces.size(); ++f) {
+        for (std::size_t c = 0; c < arch.faces[f].uv.size(); ++c) same = same && near(arch.faces[f].uv[c].x, before.faces[f].uv[c].x, 1e-4f) && near(arch.faces[f].uv[c].y, before.faces[f].uv[c].y, 1e-4f);
+    }
+    CHECK(same);
+    for (std::size_t g = 0; g < groups.size(); ++g) CHECK(arch.placePicture(groups[g], {}, 0, {1 + static_cast<float>(g), 1 + static_cast<float>(g)}, {5, -3}));
+    CHECK(arch.packPicture() == count && cover(arch) > 0.4f && arch.pieces().size() == groups.size());
+    for (std::size_t f = 1; f < arch.faces.size(); ++f) CHECK(near(arch.grain(static_cast<int>(f)).x, arch.grain(0).x, arch.grain(0).x * 0.05f));
+    // A shape whose pictures lie by size looks the same after its corners are fixed.
+    PolyMesh plain = make(PolyRecipe{});
+    plain.faces[1].angle = 30;
+    plain.faces[1].repeat = {2, 1};
+    const Vec2 corner = plain.uvAt(1, 2);
+    plain.fixPicture({1});
+    CHECK(near(plain.uvAt(1, 2).x, corner.x, 1e-5f) && near(plain.uvAt(1, 2).y, corner.y, 1e-5f) && plain.faces[1].uv.size() == 4 && plain.faces[0].uv.empty());
 }
 
 // Scripts made of nodes.

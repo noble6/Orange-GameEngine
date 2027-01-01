@@ -96,6 +96,7 @@ void Editor::defaultPanels() {
     panels_["Animation"] = false;
     panels_["Nodes"] = false;
     panels_["Script nodes"] = false;
+    panels_["Picture layout"] = false;
     panels_["Sequencer"] = false;
 }
 
@@ -1211,7 +1212,7 @@ void Editor::defaultLayout(ImGuiID dockspace) {
     for (const char* name : {"Viewport", "Script", "Render Graph"}) ImGui::DockBuilderDockWindow(name, center);
     ImGui::DockBuilderDockWindow("Hierarchy", left);
     for (const char* name : {"Inspector", "Model", "Material", "Terrain", "Environment", "Render Settings", "Input"}) ImGui::DockBuilderDockWindow(name, right);
-    for (const char* name : {"Assets", "Console", "Animation", "Nodes", "Script nodes", "Sequencer", "Profiler", "Optimizer", "Sound"}) ImGui::DockBuilderDockWindow(name, bottom);
+    for (const char* name : {"Assets", "Console", "Animation", "Nodes", "Script nodes", "Picture layout", "Sequencer", "Profiler", "Optimizer", "Sound"}) ImGui::DockBuilderDockWindow(name, bottom);
     ImGui::DockBuilderFinish(dockspace);
 }
 
@@ -1220,7 +1221,7 @@ bool Editor::beginPanel(const char* name, ImGuiWindowFlags flags) {
     if (!open) return false;
     if (focusPanel_ == name) ImGui::SetNextWindowFocus();
     // A panel that a saved layout does not know yet joins the one it belongs with.
-    const bool low = std::string(name) == "Animation" || std::string(name) == "Nodes" || std::string(name) == "Script nodes" || std::string(name) == "Sequencer" || std::string(name) == "Profiler" || std::string(name) == "Optimizer" || std::string(name) == "Sound";
+    const bool low = std::string(name) == "Animation" || std::string(name) == "Nodes" || std::string(name) == "Script nodes" || std::string(name) == "Picture layout" || std::string(name) == "Sequencer" || std::string(name) == "Profiler" || std::string(name) == "Optimizer" || std::string(name) == "Sound";
     if (const ImGuiWindow* beside = ImGui::FindWindowByName(low ? "Assets" : "Inspector"); beside != nullptr && beside->DockId != 0) ImGui::SetNextWindowDockID(beside->DockId, ImGuiCond_FirstUseEver);
     const bool visible = ImGui::Begin(name, &open, flags | ImGuiWindowFlags_NoCollapse);
     if (visible) {
@@ -1720,6 +1721,7 @@ RenderView Editor::frame(float dt) {
     drawAnimation();
     drawNodes();
     drawFlow();
+    drawPictureLayout();
     drawSequencer(dt);
     drawTerrain();
     drawModel();

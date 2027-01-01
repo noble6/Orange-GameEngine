@@ -241,6 +241,40 @@ float settle(std::vector<Piece>& pieces, const std::vector<std::size_t>& order, 
     return height;
 }
 
+// Lays pieces into a square picture, as large as possible.
+void pack(std::vector<PolyFace>& faces, std::vector<Piece>& pieces, float margin) {
+    std::vector<std::size_t> order(pieces.size());
+    std::iota(order.begin(), order.end(), 0u);
+    std::stable_sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) { return pieces[a].size.y > pieces[b].size.y; });
+    double all = 0;
+    float widest = 0;
+    for (const Piece& p : pieces) {
+        all += static_cast<double>(p.size.x) * p.size.y;
+        widest = std::max(widest, p.size.x);
+    }
+    const float side = std::max(static_cast<float>(std::sqrt(all)), 1e-6f);
+    const float gap = side * std::clamp(margin, 0.0f, 0.1f);
+    float best = FLT_MAX, width = side;
+    for (int k = 0; k < 24; ++k) {
+        const float w = std::max(side * (1 + static_cast<float>(k) * 0.04f), widest + gap);
+        const float square = std::max(settle(pieces, order, w, gap), w);
+        if (square >= best) continue;
+        best = square;
+        width = w;
+    }
+    settle(pieces, order, width, gap);
+    for (const Piece& p : pieces) {
+        for (std::size_t i = 0; i < p.faces.size(); ++i) {
+            PolyFace& f = faces[at(p.faces[i])];
+            f.uv = p.uv[i];
+            for (Vec2& uv : f.uv) uv = {(uv.x + p.place.x) / best, 1 - (uv.y + p.place.y) / best};
+            f.shift = {};
+            f.angle = 0;
+            f.repeat = {1, 1};
+        }
+    }
+}
+
 }  // namespace
 
 int PolyMesh::unwrap(float degrees, const std::vector<PolyEdge>& seams, float margin) {
@@ -302,37 +336,115 @@ int PolyMesh::unwrap(float degrees, const std::vector<PolyEdge>& seams, float ma
     }
     Jobs::inPieces(pieces.size(), 1, [&](std::size_t i) { layOut(*this, pieces[i]); });
 
-    std::vector<std::size_t> order(pieces.size());
-    std::iota(order.begin(), order.end(), 0u);
-    std::stable_sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) { return pieces[a].size.y > pieces[b].size.y; });
-    double all = 0;
-    float widest = 0;
-    for (const Piece& p : pieces) {
-        all += static_cast<double>(p.size.x) * p.size.y;
-        widest = std::max(widest, p.size.x);
+    pack(faces, pieces, margin);
+    return static_cast<int>(pieces.size());
+}
+
+void PolyMesh::fixPicture(const std::vector<int>& which) {
+    for (const int f : which) {
+        PolyFace& face = faces[at(f)];
+        std::vector<Vec2> uv;
+        for (int c = 0; c < static_cast<int>(face.points.size()); ++c) uv.push_back(uvAt(f, c));
+        face.uv = std::move(uv);
+        face.shift = {};
+        face.angle = 0;
+        face.repeat = {1, 1};
     }
-    const float side = std::max(static_cast<float>(std::sqrt(all)), 1e-6f);
-    const float gap = side * std::clamp(margin, 0.0f, 0.1f);
-    float best = FLT_MAX, width = side;
-    for (int k = 0; k < 24; ++k) {
-        const float w = std::max(side * (1 + static_cast<float>(k) * 0.04f), widest + gap);
-        const float square = std::max(settle(pieces, order, w, gap), w);
-        if (square >= best) continue;
-        best = square;
-        width = w;
-    }
-    settle(pieces, order, width, gap);
-    for (const Piece& p : pieces) {
-        for (std::size_t i = 0; i < p.faces.size(); ++i) {
-            PolyFace& f = faces[at(p.faces[i])];
-            f.uv = p.uv[i];
-            for (Vec2& uv : f.uv) uv = {(uv.x + p.place.x) / best, 1 - (uv.y + p.place.y) / best};
-            f.shift = {};
-            f.angle = 0;
-            f.repeat = {1, 1};
+}
+
+std::vector<std::vector<int>> PolyMesh::pieces() const {
+    std::vector<int> top(faces.size());
+    std::iota(top.begin(), top.end(), 0);
+    const auto find = [&](int f) {
+        while (top[at(f)] != f) f = top[at(f)] = top[at(top[at(f)])];
+        return f;
+    };
+    const auto lies = [&](int f, int point) {
+        const std::vector<int>& p = faces[at(f)].points;
+        return uvAt(f, static_cast<int>(std::find(p.begin(), p.end(), point) - p.begin()));
+    };
+    const auto same = [](const Vec2& a, const Vec2& b) { return std::fabs(a.x - b.x) < 1e-5f && std::fabs(a.y - b.y) < 1e-5f; };
+    for (const auto& [e, there] : edges()) {
+        for (std::size_t i = 1; i < there.size(); ++i) {
+            if (same(lies(there[0], e.first), lies(there[i], e.first)) && same(lies(there[0], e.second), lies(there[i], e.second))) top[at(find(there[i]))] = find(there[0]);
         }
     }
-    return static_cast<int>(pieces.size());
+    std::vector<std::vector<int>> out;
+    std::unordered_map<int, std::size_t> index;
+    for (int f = 0; f < static_cast<int>(faces.size()); ++f) {
+        const auto [it, fresh] = index.emplace(find(f), out.size());
+        if (fresh) out.emplace_back();
+        out[it->second].push_back(f);
+    }
+    return out;
+}
+
+bool PolyMesh::placePicture(const std::vector<int>& which, const Vec2& around, float angle, const Vec2& scale, const Vec2& by) {
+    if (which.empty() || !std::isfinite(angle + scale.x + scale.y + by.x + by.y) || scale.x == 0 || scale.y == 0) return false;
+    fixPicture(which);
+    const float c = std::cos(radians(angle)), s = std::sin(radians(angle));
+    for (const int f : which) {
+        for (Vec2& uv : faces[at(f)].uv) {
+            const Vec2 p{(uv.x - around.x) * scale.x, (uv.y - around.y) * scale.y};
+            uv = {around.x + p.x * c - p.y * s + by.x, around.y + p.x * s + p.y * c + by.y};
+        }
+    }
+    return true;
+}
+
+Vec2 PolyMesh::grain(int face) const {
+    // The largest triangle stands for the face.
+    const std::vector<int> t = triangles(face);
+    const std::vector<int>& p = faces[at(face)].points;
+    float most = 0;
+    Vec2 out;
+    for (std::size_t i = 0; i + 2 < t.size(); i += 3) {
+        const Vec3 &a = points[at(p[at(t[i])])], &b = points[at(p[at(t[i + 1])])], &c = points[at(p[at(t[i + 2])])];
+        const float area = length(cross(b - a, c - a));
+        if (area <= most) continue;
+        most = area;
+        const Vec3 x = normalizedOrZero(b - a), y = normalizedOrZero(cross(cross(b - a, c - a), x));
+        const float bx = length(b - a), cx = dot(c - a, x), cy = dot(c - a, y);
+        const Vec2 u = uvAt(face, t[i]), v = uvAt(face, t[i + 1]), w = uvAt(face, t[i + 2]);
+        // What one meter along x and along y is in the picture.
+        const Vec2 dx{(v.x - u.x) / bx, (v.y - u.y) / bx};
+        const Vec2 dy{(w.x - u.x - dx.x * cx) / cy, (w.y - u.y - dx.y * cx) / cy};
+        const float e = dx.x * dx.x + dx.y * dx.y, g = dy.x * dy.x + dy.y * dy.y, h = dx.x * dy.x + dx.y * dy.y;
+        const float middle = (e + g) * 0.5f, off = std::sqrt((e - g) * (e - g) * 0.25f + h * h);
+        out = {std::sqrt(std::max(middle - off, 0.0f)), std::sqrt(middle + off)};
+    }
+    return out;
+}
+
+int PolyMesh::packPicture(float margin, bool even) {
+    if (faces.empty()) return 0;
+    std::vector<Piece> laid;
+    for (std::vector<int>& group : pieces()) {
+        Piece& piece = laid.emplace_back();
+        piece.faces = std::move(group);
+        Vec2 lo{FLT_MAX, FLT_MAX}, hi{-FLT_MAX, -FLT_MAX};
+        double real = 0, flat = 0;
+        for (const int f : piece.faces) {
+            std::vector<Vec2>& uv = piece.uv.emplace_back();
+            for (int c = 0; c < static_cast<int>(faces[at(f)].points.size()); ++c) {
+                const Vec2 p = uvAt(f, c);
+                uv.push_back({p.x, -p.y});
+                lo = {std::min(lo.x, p.x), std::min(lo.y, -p.y)};
+                hi = {std::max(hi.x, p.x), std::max(hi.y, -p.y)};
+            }
+            double twice = 0;
+            for (std::size_t i = 0; i < uv.size(); ++i) twice += static_cast<double>(uv[i].x) * uv[(i + 1) % uv.size()].y - static_cast<double>(uv[i].y) * uv[(i + 1) % uv.size()].x;
+            flat += std::fabs(twice) * 0.5;
+            real += area(f);
+        }
+        const float grow = even && flat > 1e-20 && real > 0 ? static_cast<float>(std::sqrt(real / flat)) : 1.0f;
+        piece.size = {(hi.x - lo.x) * grow, (hi.y - lo.y) * grow};
+        for (std::vector<Vec2>& uv : piece.uv) {
+            for (Vec2& p : uv) p = {(p.x - lo.x) * grow, (p.y - lo.y) * grow};
+        }
+    }
+    pack(faces, laid, margin);
+    return static_cast<int>(laid.size());
 }
 
 }  // namespace orange

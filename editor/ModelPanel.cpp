@@ -229,6 +229,7 @@ void Editor::drawModel() {
     if (ImGui::CollapsingHeader("One picture around it")) {
         number("Cut above", &unwrapAngle_, 0.5f, 5, 89, "%.0f deg", "A new piece begins where faces turn away by more than this. Larger angles make fewer pieces that are more distorted");
         tool("Unwrap", "Unwrap", "Lays all faces out flat next to each other, so that a painted picture fits around the shape. Picked edges are cut as well");
+        if (button("Arrange...", "Opens the Picture layout panel, to move, turn and scale the pieces by hand")) showPanel("Picture layout");
         tool("Lay all by size", "Lay everything by size", "Back to one repeat per meter");
         ImGui::NewLine();
         const float side = std::min(width, 320.0f);

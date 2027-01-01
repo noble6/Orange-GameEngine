@@ -66,6 +66,17 @@ Pictures lie on a shape by size: one repeat per meter of the object's own space,
 
 **Unwrap**, under *One picture around it*, lays all faces out flat next to each other, as large as they are, so that one painted picture fits around the whole shape. It cuts where the surface turns away by more than *Cut above*, and along the edges that are picked. The panel shows the result over the picture of the material. A shape with 384 faces takes less than a millisecond, one with 98,000 about 1.5 s.
 
+**Arrange...** opens the *Picture layout* panel, where the pieces can be laid out by hand:
+
+* Click a piece to pick it, Shift adds or takes away, Alt picks a single face. Drag over free space to pick all pieces inside the box. What is picked here is picked in the viewport as well.
+* Drag a piece to move it (Shift: only along one direction). The squares around it scale it, and the corners keep its proportions unless Shift is held. The round handle turns it.
+* *Snap* goes to steps of 1/16 and turns by 15 degrees. Ctrl does the opposite while it is held.
+* *Points* moves single corners. Corners in the same place of the picture move together.
+* *Strain* colors the faces: blue shows the picture larger than the rest, red smaller or pulled to one side.
+* *Pack* lays all pieces next to each other again with the same grain, and leaves how they are cut.
+* *Save lines* writes the layout as a PNG with a clear ground into `textures/`, to paint below the lines in another program.
+* The wheel zooms, the right or middle button moves the view, F shows what is picked.
+
 If an object was scaled, **Apply scale** makes the scale part of the shape and the pictures keep their size.
 
 ## Out to Blender and other programs
@@ -80,4 +91,4 @@ Some things have no place in such a file, and the console names them: the nodes 
 * Shapes are saved with the scene, and kept with it in case of a crash. A new shape that no object uses any more gets no file.
 * Detail levels are made when you let go of the mouse, so dragging stays quick.
 * Edges smoother than *Smooth below* look round, others stay sharp.
-* There is no rigging, and pieces of an unwrapped picture cannot be moved by hand. For characters use Blender: [its files open directly](assets.md).
+* There is no rigging. For characters use Blender: [its files open directly](assets.md).

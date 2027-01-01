@@ -98,6 +98,14 @@ public:
     // Lays all faces out flat in a picture, without overlap and as large as they are. Cuts where faces turn away by more
     // than that many degrees, and along seams. Margin is part of the picture. Returns the number of pieces.
     int unwrap(float degrees = 60, const std::vector<PolyEdge>& seams = {}, float margin = 0.01f);
+    // How the picture lies is a matter of corners from here on, and no longer of sizes and angles.
+    void fixPicture(const std::vector<int>& which);
+    std::vector<std::vector<int>> pieces() const;  // Groups of faces that lie next to each other in the picture as well.
+    // Turns by degrees and scales around a place in the picture, then moves.
+    bool placePicture(const std::vector<int>& which, const Vec2& around, float angle, const Vec2& scale, const Vec2& by);
+    // Lays the pieces out next to each other again, and leaves how each is cut. even: all with the same grain.
+    int packPicture(float margin = 0.01f, bool even = true);
+    Vec2 grain(int face) const;  // Pictures per meter, along where it is pressed together least and most.
     bool flatten(const PolySelection& s);  // Into the plane that fits best.
 
     PolyMesh part(const std::vector<int>& which) const;
