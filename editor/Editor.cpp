@@ -1534,6 +1534,12 @@ void Editor::drawDialogs() {
             ImGui::TextUnformatted("Creates a folder with the player, shaders and this project.");
             ImGui::TextDisabled("%s", (project_.root / "build").string().c_str());
             ImGui::TextDisabled("Start scene: %s", project_.startScene.c_str());
+            ImGui::Spacing();
+            ImGui::TextUnformatted("Relay for playing over the internet");
+            ImGui::SetNextItemWidth(-1);
+            ImGui::InputTextWithHint("##relay", "none, or the address of a server that runs orange_relay", &project_.relay);
+            if (ImGui::IsItemDeactivatedAfterEdit()) project_.save();
+            ImGui::Spacing();
             if (accept("Export")) exportGame(dialogMessage_);
             if (!dialogMessage_.empty()) ImGui::TextWrapped("%s", dialogMessage_.c_str());
             break;

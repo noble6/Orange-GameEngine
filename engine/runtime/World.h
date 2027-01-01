@@ -41,6 +41,7 @@ struct CameraView {
 // interpolates between the last two, so motion is smooth at any refresh rate and runs stay reproducible.
 class Session;
 class Finder;
+class MeetingList;
 struct FoundGame;
 struct WorldState;
 
@@ -86,9 +87,11 @@ public:
         int port = 0;
         std::string title{};  // Of the game to host.
         std::string password{};
+        int online = 0;  // Session::Online.
     } wish;
     // Games in the local network, while nobody plays together here. For the menu.
-    const std::vector<FoundGame>& findGames(const std::vector<int>& ports);
+    std::vector<FoundGame> findGames(const std::vector<int>& ports, bool online = false);  // Online: also at the relay.
+    std::string relay;  // Of the project.
     std::string sessionTrouble;  // Why the last one did not start or ended.
     int localPlayer = 0;  // The number of the one in front of this screen.
     Session* session = nullptr;
@@ -182,6 +185,7 @@ public:
 private:
     friend class Session;
     std::shared_ptr<Finder> finder_;
+    std::shared_ptr<MeetingList> list_;
     std::uint64_t content_ = 0;
     bool guessing_ = false;  // This tick may be taken back, so the scene is not changed in it.
     // Where things are drawn beside their place, after it turned out to be another one. Goes away within moments.

@@ -369,10 +369,16 @@ void World::simulate() {
     changeScene();
 }
 
-const std::vector<FoundGame>& World::findGames(const std::vector<int>& ports) {
+std::vector<FoundGame> World::findGames(const std::vector<int>& ports, bool online) {
     if (finder_ == nullptr) finder_ = std::make_shared<Finder>();
     if (content_ == 0) content_ = Session::contentOf(*this);
-    return finder_->look(content_, ports);
+    std::vector<FoundGame> out = finder_->look(content_, ports);
+    if (online && !relay.empty()) {
+        if (list_ == nullptr) list_ = std::make_shared<MeetingList>();
+        const std::vector<FoundGame>& more = list_->look(relay, content_);
+        out.insert(out.end(), more.begin(), more.end());
+    }
+    return out;
 }
 
 namespace {

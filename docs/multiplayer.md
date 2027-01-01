@@ -25,9 +25,10 @@ orange_player MyGame --host --password=melon     # only for those who know it. T
 | `Scene.camera()` | The camera of the player this script belongs to |
 | `Scene.players()` | A list of all player entities. Enemies look here for the nearest |
 | `Input.player()` | The number of the player this script belongs to, 1 is the host |
-| `Game.host(scene, port, name, password)` | Starts a scene that others can join. Only the scene is needed |
-| `Game.find(port)` | The games in the local network that can be joined, as a list of `{name, address, port, players, locked}`, locked ones need a password. Call it all the time while the list is shown |
-| `Game.join(address, port, password)` | Joins it |
+| `Game.host(scene, port, name, password, online)` | Starts a scene that others can join. Only the scene is needed. `"code"` as the last one also lets people in over the internet, and with `"list"` everybody can find the game, see below |
+| `Game.code()` | The code for joining over the internet, or nil while there is none. To be shown, not for decisions in the game |
+| `Game.find(port, online)` | The games in the local network that can be joined, as a list of `{name, address, port, players, locked, online}`, locked ones need a password. With `true` as the second one also those in the list of the relay. Call it all the time while the list is shown |
+| `Game.join(address, port, password)` | Joins it. A code such as `K7QF-92MX` can stand in place of the address |
 | `Game.leave()` | Leaves, and starts the first scene of the project again |
 | `Game.trouble()` | Why joining failed or the game ended, or nil. For the menu, not for decisions in the game |
 
@@ -68,7 +69,34 @@ return Lobby
 * `Scene.load` takes everyone along.
 * Zones stay around every player.
 
-`Game.find` asks the local network once a second, and hosts of the same game with the same files answer with the name given in `Game.host`. Nothing is sent to the internet. For a game over the internet, the host opens the port in the router and tells the others the address.
+`Game.find` asks the local network once a second, and hosts of the same game with the same files answer with the name given in `Game.host`. Nothing is sent to the internet unless you ask for it.
+
+## Over the internet
+
+There are two ways. The host can open the port in the router and tell the others the address. Or everybody calls a *relay*, a small program on a server that passes on what they say to each other. Then nobody has to change anything at home.
+
+There is no public relay. Whoever publishes a game runs one: `orange_relay` comes with the engine, is one file without any needs, and any small server on the internet will do.
+
+```bash
+./orange_relay                      # on the server, port 27651
+```
+
+Write its address into the project, either as **Relay** in File, Export Game or as `"relay": "play.example.org"` in `project.json`. Then
+
+```lua
+Game.host("scenes/main.scene", nil, "Anna's island", nil, "code")
+```
+
+gets a code such as `K7QF-92MX` from `Game.code()`, which the others type in where an address would go. With `"list"` instead of `"code"` the game also shows up in `Game.find(nil, true)` of everybody who has the same game.
+
+```bash
+orange_player MyGame --host --online            # prints the code
+orange_player MyGame --join=K7QF-92MX
+```
+
+* The first half of a code is where the relay finds the game. The second half is a part of the password, and the relay never hears of it. So not even the relay can read along or get in between. Games in the list have `OPEN` there, and without a password their players have to trust the relay.
+* Input has to go to the relay and on from there. So it should stand near the players. `--lag` shows what a distance feels like.
+* It limits how many connections one address may hold, how often it may ask and how much it may send. `--help` tells the numbers. It writes down nobody's address.
 
 ## What happens on the line
 
@@ -109,5 +137,5 @@ The method is CPace with X25519, XChaCha20-Poly1305 and BLAKE2b from [Monocypher
 * After an hour of play, a newcomer has an hour to run through. That can take minutes in a heavy scene.
 * There is no judgement of hits by what the shooter saw. Over a slow connection you have to aim a little ahead of other players, and something you hit on your screen may turn out to have moved.
 * Every machine knows the whole world, so a changed program can see through walls. Play with people you trust, use a password, and only open the port while you play.
-* If the host leaves, the game is over.
+* If the host leaves, the game is over. So it is when the relay stops, for everybody who came through it.
 * The editor plays alone. Recording and replaying are for games with one player.

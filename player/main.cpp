@@ -60,6 +60,8 @@ struct Options {
     double lag = 0;
     std::string join;
     std::string password;
+    std::string relay;
+    Session::Online online = Session::Offline;
 };
 
 void usage() {
@@ -90,6 +92,9 @@ void usage() {
         "  --record=FILE      keep every input of this session, to see it again\n"
         "  --host[=PORT]      let others join, on port 27650 unless you name one\n"
         "  --join=ADDRESS[:PORT]  play along with a host\n"
+        "  --online           for --host: also through the relay of the project. Prints a code for --join=CODE\n"
+        "  --online=list      the same, and everybody can find the game\n"
+        "  --relay=ADDRESS    another relay than that of the project\n"
         "  --password=TEXT    for --host: who joins has to know it, for --join: the one of the host.\n"
         "                     Others on this computer can see it in the list of programs. ORANGE_PASSWORD hides it\n"
         "  --delay=N          ticks between a key of the host and its effect, 2 if you do not say. Guests adapt\n"
@@ -178,6 +183,9 @@ int main(int argc, char** argv) {
         else if (a == "--host") o.host = Session::kPort;
         else if (const char* v14 = value("--host=")) o.host = std::clamp(std::atoi(v14), 1, 65535);
         else if (const char* v15 = value("--join=")) o.join = v15;
+        else if (a == "--online") o.online = Session::WithCode;
+        else if (a == "--online=list") o.online = Session::Listed;
+        else if (const char* v19 = value("--relay=")) o.relay = v19;
         else if (const char* v18 = value("--password=")) o.password = v18;
         else if (const char* v16 = value("--delay=")) o.delay = std::atoi(v16);
         else if (const char* v17 = value("--lag=")) o.lag = std::atof(v17);
@@ -243,6 +251,8 @@ int main(int argc, char** argv) {
     session.returns = o.join.empty();
     const char* hidden = std::getenv("ORANGE_PASSWORD");
     session.password = o.password.empty() && hidden != nullptr ? hidden : o.password;
+    session.relay = o.relay.empty() ? project.relay : o.relay;
+    session.online = o.online;
     session.predict = o.predict;
     session.lag = std::clamp(o.lag, 0.0, 2000.0) / 1000;
     session.jitter = session.lag * 0.1;
@@ -294,6 +304,7 @@ int main(int argc, char** argv) {
         }
         world.assets.setRoot(project.root);
         world.audio.setRoot(project.root);
+        world.relay = session.relay;
         world.audio.load(project.audio);
         if (!o.replay.empty()) return tape.load(o.replay);
         // A recording and the others who play along need the whole scene.

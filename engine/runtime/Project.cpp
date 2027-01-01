@@ -17,6 +17,7 @@ bool Project::load(const std::filesystem::path& directory) {
         name = j.value("name", std::string("Untitled"));
         startScene = j.value("startScene", std::string());
         about = j.value("about", std::string());
+        relay = j.value("relay", std::string());
         render = j.value("render", nlohmann::json());
         input = j.value("input", nlohmann::json());
         audio = j.value("audio", nlohmann::json());
@@ -32,6 +33,7 @@ bool Project::save() const {
     std::ofstream out(root / "project.json");
     nlohmann::json j{{"name", name}, {"startScene", startScene}};
     if (!about.empty()) j["about"] = about;
+    if (!relay.empty()) j["relay"] = relay;
     if (render.is_object()) j["render"] = render;
     if (input.is_object() && !input.empty()) j["input"] = input;
     if (audio.is_object() && !audio.empty()) j["audio"] = audio;

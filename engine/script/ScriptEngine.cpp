@@ -1536,14 +1536,17 @@ int uiImage(lua_State* L) {
 // All machines run the scripts of all players. Whether to leave, each player decides alone.
 bool decidesHere(lua_State* L) { return worldOf(L).shownHere(engineOf(L).current()); }
 
-// Game.host("scenes/main.scene", port, "name", "password"): starts the scene and lets others in.
+// Game.host("scenes/main.scene", port, "name", "password", "code" or "list"): starts the scene and lets others in.
 int gameHost(lua_State* L) {
     const char* scene = luaL_checkstring(L, 1);
-    if (decidesHere(L)) worldOf(L).wish = {World::Wish::Host, scene, static_cast<int>(std::clamp<lua_Integer>(luaL_optinteger(L, 2, Session::kPort), 1, 65535)), luaL_optstring(L, 3, ""), luaL_optstring(L, 4, "")};
+    static const char* const kinds[] = {"", "code", "list", nullptr};
+    const int online = luaL_checkoption(L, 5, "", kinds);
+    if (decidesHere(L)) worldOf(L).wish = {World::Wish::Host, scene, static_cast<int>(std::clamp<lua_Integer>(luaL_optinteger(L, 2, Session::kPort), 1, 65535)), luaL_optstring(L, 3, ""), luaL_optstring(L, 4, ""), online};
     return 0;
 }
 
-// Game.find(port): the games in the local network, as {name, address, port, players, locked}. To be called all the time while
+// Game.find(port, online): the games in the local network, and those in the list of the relay if online is true, as
+// {name, address, port, players, locked, online}. To be called all the time while
 // the list is on the screen.
 int gameFind(lua_State* L) {
     World& w = worldOf(L);
@@ -1551,7 +1554,7 @@ int gameFind(lua_State* L) {
     const int port = static_cast<int>(std::clamp<lua_Integer>(luaL_optinteger(L, 1, Session::kPort), 1, 65535));
     if (w.session != nullptr) return 1;  // All machines have to see the same.
     int n = 0;
-    for (const FoundGame& g : w.findGames({port})) {
+    for (const FoundGame& g : w.findGames({port}, lua_toboolean(L, 2) != 0)) {
         if (g.players >= Session::kMaxPlayers) continue;
         lua_createtable(L, 0, 4);
         lua_pushlstring(L, g.name.data(), g.name.size());
@@ -1564,6 +1567,8 @@ int gameFind(lua_State* L) {
         lua_setfield(L, -2, "players");
         lua_pushboolean(L, g.locked ? 1 : 0);
         lua_setfield(L, -2, "locked");
+        lua_pushboolean(L, g.online ? 1 : 0);
+        lua_setfield(L, -2, "online");
         lua_rawseti(L, -2, ++n);
     }
     return 1;
@@ -1578,6 +1583,15 @@ int gameJoin(lua_State* L) {
 int gameLeave(lua_State* L) {
     if (decidesHere(L)) worldOf(L).wish = {World::Wish::Leave, {}, 0};
     return 0;
+}
+
+// Game.code(): what others type in to join over the internet, or nil while there is none. To be shown, not to decide.
+int gameCode(lua_State* L) {
+    const Session* s = worldOf(L).session;
+    const std::string code = s != nullptr ? s->code() : std::string();
+    if (code.empty()) lua_pushnil(L);
+    else lua_pushstring(L, code.c_str());
+    return 1;
 }
 
 int gameTrouble(lua_State* L) {
@@ -1846,7 +1860,7 @@ void ScriptEngine::start(unsigned seed) {
     setFunctions(L, "UI", {{"text", uiText}, {"rect", uiRect}, {"image", uiImage}, {"size", uiSize}});
     setFunctions(L, "Debug", {{"line", debugLine}});
     setFunctions(L, "Time", {{"scale", timeScale}, {"now", timeNow}});
-    setFunctions(L, "Game", {{"quit", gameQuit}, {"pause", gamePause}, {"host", gameHost}, {"join", gameJoin}, {"leave", gameLeave}, {"trouble", gameTrouble}, {"find", gameFind}});
+    setFunctions(L, "Game", {{"quit", gameQuit}, {"pause", gamePause}, {"host", gameHost}, {"join", gameJoin}, {"leave", gameLeave}, {"trouble", gameTrouble}, {"code", gameCode}, {"find", gameFind}});
     lua_pushcfunction(L, luaPrint);
     lua_setglobal(L, "print");
     lua_pushcfunction(L, luaRequire);

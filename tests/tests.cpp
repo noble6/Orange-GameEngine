@@ -33,6 +33,7 @@
 #include "engine/runtime/Project.h"
 #include "engine/runtime/SceneAudit.h"
 #include "engine/net/Finder.h"
+#include "engine/net/Relay.h"
 #include "engine/net/Session.h"
 #include "engine/runtime/World.h"
 #include "engine/runtime/WorldState.h"
@@ -2497,7 +2498,7 @@ return M)");
     CHECK(a.w.session == &a.s && a.w.scene.find("Hero") != kNoEntity && a.w.players.size() == 1);
     // The other one sees it in its menu, and a program with other files does not.
     Finder stranger;
-    const auto seen = [&]() -> const std::vector<FoundGame>& { return b.w.findGames({27655}); };
+    const auto seen = [&] { return b.w.findGames({27655}); };
     for (int i = 0; i < 3000 && seen().empty(); ++i) {
         step(a);
         stranger.look(1, {27655});
@@ -2631,6 +2632,169 @@ void testStrangers() {
     }
     CHECK(refused == 260 && host.active() && w.players.size() == 1);
     host.leave(w);
+}
+
+// Two games that only know a server in between: by code and from its list, with and without a password.
+void testRelay() {
+    MeetingCode parsed;
+    CHECK(MeetingCode::parse("k7qf-92mx", parsed) && parsed.room == "K7QF" && parsed.own == "92MX" && parsed.text() == "K7QF-92MX");
+    CHECK(MeetingCode::parse("K7QF OPEN", parsed) && parsed.own.empty() && parsed.text() == "K7QF-OPEN");
+    for (const char* address : {"127.0.0.1", "localhost", "K7QF", "ABCD-92MX", "K7QF-92M0", "K7QF-92MXA", "", "game.example.org"}) CHECK(!MeetingCode::parse(address, parsed));
+
+    const TempFolder folder("relay");
+    Relay::Limits limits;
+    limits.each = 60;
+    limits.asks = 100000;
+    Relay relay(limits);
+    CHECK(relay.open(0));
+    const std::string where = "127.0.0.1:" + std::to_string(relay.port());
+    std::atomic<bool> stop{false};
+    std::thread server([&] {
+        while (!stop) relay.pump(5);
+    });
+    struct Machine {
+        World w;
+        Session s;
+    };
+    const auto build = [&](Machine& m, const std::string& password) {
+        m.w.assets.setRoot(folder.path);
+        m.w.scene.add<Camera>(m.w.scene.create("Eye"));
+        m.w.scene.add<PlayerEntity>(m.w.scene.create("Hero"));
+        m.s.relay = m.w.relay = where;
+        m.s.password = password;
+    };
+    const auto step = [](Machine& m) {
+        m.s.pump(m.w);
+        if (m.w.session != nullptr && m.s.ready(m.w)) m.w.tick();
+    };
+    const auto until = [](const auto& done, const auto& meanwhile) {
+        const auto started = std::chrono::steady_clock::now();
+        while (!done() && std::chrono::steady_clock::now() - started < std::chrono::seconds(12)) {
+            meanwhile();
+            std::this_thread::sleep_for(std::chrono::microseconds(300));
+        }
+        return done();
+    };
+    for (const bool listed : {false, true}) {
+        Machine host, guest;
+        build(host, listed ? "melon" : "");
+        build(guest, listed ? "melon" : "");
+        host.s.title = "Anna's island";
+        host.s.online = listed ? Session::Listed : Session::WithCode;
+        CHECK(host.s.host(host.w, 0, 1));
+        CHECK(until([&] { return !host.s.code().empty(); }, [&] { host.s.pump(host.w); }));
+        std::string code = host.s.code();
+        CHECK(code.size() == 9 && code.ends_with("-OPEN") == listed && relay.trouble().empty());
+        // Only what may be seen is in the list.
+        std::vector<FoundGame> found;
+        const auto asked = std::chrono::steady_clock::now();
+        const auto seen = [&] { return !found.empty() && found.back().online; };
+        until([&] {
+            found = guest.w.findGames({host.s.port()}, true);
+            return seen() || (!listed && std::chrono::steady_clock::now() - asked > std::chrono::seconds(1));
+        }, [&] { host.s.pump(host.w); });
+        if (listed) {
+            CHECK(seen() && found.back().name == "Anna's island" && found.back().address == code && found.back().locked && found.back().players == 1);
+        } else {
+            CHECK(!seen() && found.size() == 1);  // That from the local network.
+        }
+        const auto join = [&](Machine& m, const std::string& with) {
+            std::atomic<int> result{-1};
+            std::thread t([&] { result = m.s.join(m.w, with, 1) ? 1 : 0; });
+            while (result < 0) {
+                host.s.pump(host.w);
+                std::this_thread::yield();
+            }
+            t.join();
+            return result == 1;
+        };
+        std::string wrong = code;
+        wrong[wrong.size() - 1] = wrong.back() == '2' ? '3' : '2';
+        if (!listed) CHECK(!join(guest, wrong) && guest.s.trouble().find("code") != std::string::npos);
+        wrong = code;
+        wrong[0] = wrong[0] == 'A' ? 'B' : 'A';
+        CHECK(!join(guest, wrong) && guest.s.trouble() == "there is no game with this code");
+        CHECK(join(guest, code) && guest.s.code() == code);
+        CHECK(until([&] { return guest.w.players.size() == 2 && guest.s.tick() > 130 && host.s.compared() > 1; }, [&] {
+            step(host);
+            for (int i = 0; i < 3; ++i) step(guest);
+        }));
+        CHECK(relay.passed() > 1000);
+        host.s.leave(host.w);
+        CHECK(until([&] { return guest.w.session == nullptr; }, [&] { step(guest); }));
+    }
+    // Nonsense, half sentences and silence. The relay goes on.
+    std::mt19937 random(3);
+    std::vector<int> open;
+    int answered = 0;
+    for (int i = 0; i < 200; ++i) {
+        const int s = socket(AF_INET, SOCK_STREAM, 0);
+        sockaddr_in at{};
+        at.sin_family = AF_INET;
+        at.sin_port = htons(static_cast<std::uint16_t>(relay.port()));
+        at.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        CHECK(connect(s, reinterpret_cast<sockaddr*>(&at), sizeof at) == 0);
+        std::string say;
+        switch (i % 10) {
+            case 0: for (int k = 0; k < 2000; ++k) say.push_back(static_cast<char>(random())); break;
+            case 1: say = "ORANGE 1 JOIN \n"; break;
+            case 2: say = "ORANGE 1 ACCEPT AAAAAAAAAAAAAAAAAAAAAAAAAA\nhello"; break;
+            case 3: say = "ORANGE 2 LIST 0\n"; break;
+            case 4: say = "ORANGE 1 HOST 00 1 0 1 zz\n"; break;
+            case 5: say = "ORANGE 1 HOST 00 1 0 1 41\nPLAYERS 99999999999999999999\nGUEST x\n"; break;
+            case 6: say = "ORANGE 1 LIST ../..\n"; break;
+            case 7: say = "ORANGE 1 HO"; break;
+            case 8: say = "GET / HTTP/1.1\r\n\r\n"; break;
+            default: say = "ORANGE 1 LIST 00\n"; break;
+        }
+        CHECK(::send(s, say.data(), say.size(), MSG_NOSIGNAL) == static_cast<ssize_t>(say.size()));
+        if (i % 10 == 7 && open.size() < 20) {
+            open.push_back(s);
+            continue;
+        }
+        shutdown(s, SHUT_WR);
+        const timeval patience{5, 0};
+        setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &patience, sizeof patience);
+        char part[512];
+        ssize_t n = 0;
+        while ((n = recv(s, part, sizeof part, 0)) > 0) {}
+        answered += n == 0 || errno == ECONNRESET ? 1 : 0;
+        ::close(s);
+    }
+    CHECK(answered == 180);
+    for (const int s : open) ::close(s);
+    stop = true;
+    server.join();
+    for (int i = 0; i < 20; ++i) relay.pump(5);
+    CHECK(relay.connections() == 0 && relay.rooms() == 0 && relay.pairs() == 0);
+    // Who calls too often, or holds too many connections, has to wait.
+    Relay::Limits small;
+    small.each = 3;
+    small.asks = 2;
+    Relay strict(small);
+    CHECK(strict.open(0));
+    std::vector<int> many;
+    for (int i = 0; i < 5; ++i) {
+        const int s = socket(AF_INET, SOCK_STREAM, 0);
+        sockaddr_in at{};
+        at.sin_family = AF_INET;
+        at.sin_port = htons(static_cast<std::uint16_t>(strict.port()));
+        at.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        CHECK(connect(s, reinterpret_cast<sockaddr*>(&at), sizeof at) == 0);
+        many.push_back(s);
+        strict.pump(50);
+    }
+    CHECK(strict.connections() == 3);
+    std::string heard;
+    for (int i = 0; i < 3; ++i) {
+        CHECK(::send(many[static_cast<std::size_t>(i)], "ORANGE 1 LIST 00\n", 17, MSG_NOSIGNAL) == 17);
+        for (int k = 0; k < 5; ++k) strict.pump(10);
+        char part[200];
+        const ssize_t n = recv(many[static_cast<std::size_t>(i)], part, sizeof part, 0);
+        heard.append(part, static_cast<std::size_t>(std::max<ssize_t>(n, 0)));
+    }
+    CHECK(heard == "END\nEND\nNO too many calls, try again in a minute\n");
+    for (const int s : many) ::close(s);
 }
 
 // A straight arm that bends at the elbow. Seen from afar it must still bend, and the detail levels have to know how
@@ -5231,7 +5395,7 @@ void testNavigation() {
 }
 
 const std::pair<const char*, void (*)()> kTests[] = {{"scene", testScene}, {"prefabs", testPrefabs}, {"serialization", testSerialization}, {"physics", testPhysics}, {"characters", testCharacters}, {"mesh_colliders", testMeshColliders}, {"animation", testAnimation}, {"animation_graph", testAnimationGraph}, {"terrain", testTerrain}, {"scatter", testScatter}, {"decals", testDecals}, {"water", testWater}, {"sequence", testSequence}, {"ragdoll", testRagdoll}, {"limbs", testLimbs}, {"crowd", testCrowd}, {"body_tree", testBodyTree}, {"body_changes", testBodyChanges}, {"zones", testZones}, {"large_scene", testLargeScene}, {"json_packer", testJsonPacker}, {"stages", testStages}, {"particles", testParticles},
-    {"material_graph", testMaterialGraph}, {"sculpting", testSculpting}, {"flow", testFlow}, {"unwrapping", testUnwrapping}, {"shape_bones", testShapeBones}, {"text_field", testTextField}, {"bending_lods", testBendingLods}, {"shapes", testShapes}, {"paths", testPaths}, {"navigation_start", testNavigationStart}, {"secret", testSecret}, {"together", testTogether}, {"prediction", testPrediction}, {"lobby", testLobby}, {"strangers", testStrangers}, {"heap", testHeap}, {"tape", testTape}, {"world_state", testWorldState}, {"lua_order", testLuaOrder}, {"island_game", testIslandGame}, {"navigation", testNavigation}, {"joints", testJoints}, {"audio", testAudio}, {"acoustics", testAcoustics}, {"scripts", testScripts}, {"script_budget", testScriptBudget}, {"script_kit", testScriptKit}, {"assets", testAssets}, {"textures", testTextures}, {"import", testImport}, {"blender_import", testBlenderImport}, {"model_export", testModelExport}, {"shape_keys", testShapeKeys}, {"compressed_models", testCompressedModels}, {"import_hash", testHash}, {"jobs", testJobs},
+    {"material_graph", testMaterialGraph}, {"sculpting", testSculpting}, {"flow", testFlow}, {"unwrapping", testUnwrapping}, {"shape_bones", testShapeBones}, {"text_field", testTextField}, {"bending_lods", testBendingLods}, {"shapes", testShapes}, {"paths", testPaths}, {"navigation_start", testNavigationStart}, {"secret", testSecret}, {"together", testTogether}, {"prediction", testPrediction}, {"lobby", testLobby}, {"strangers", testStrangers}, {"relay", testRelay}, {"heap", testHeap}, {"tape", testTape}, {"world_state", testWorldState}, {"lua_order", testLuaOrder}, {"island_game", testIslandGame}, {"navigation", testNavigation}, {"joints", testJoints}, {"audio", testAudio}, {"acoustics", testAcoustics}, {"scripts", testScripts}, {"script_budget", testScriptBudget}, {"script_kit", testScriptKit}, {"assets", testAssets}, {"textures", testTextures}, {"import", testImport}, {"blender_import", testBlenderImport}, {"model_export", testModelExport}, {"shape_keys", testShapeKeys}, {"compressed_models", testCompressedModels}, {"import_hash", testHash}, {"jobs", testJobs},
                                                      {"render_graph", testRenderGraph}, {"audit", testAudit}, {"determinism", testDeterminism}, {"frame_rate", testFrameRate}};
 
 }  // namespace

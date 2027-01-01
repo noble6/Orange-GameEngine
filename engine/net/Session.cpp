@@ -176,6 +176,8 @@ bool Session::host(World& world, int port, unsigned seed, int delay) {
     world.session = this;
     begin(world, start_);
     ORANGE_INFO("Others can join at port %d", port_);
+    if (online != Offline && relay.empty()) ORANGE_WARN("The project names no relay, so nobody can join over the internet");
+    if (online != Offline && !relay.empty()) meeting_ = std::make_unique<Meeting>(relay, content_, online == Listed, !password.empty(), title);
     return true;
 }
 
@@ -188,12 +190,25 @@ bool Session::join(World& world, const std::string& address, int port, double se
         close();
         return false;
     };
+    content_ = contentOf(world);
+    auto link = std::make_unique<Link>();
+    MeetingCode code;
+    const bool coded = !relay.empty() && MeetingCode::parse(address, code);
     addrinfo hints{};
     hints.ai_socktype = SOCK_STREAM;
     addrinfo* found = nullptr;
-    if (getaddrinfo(address.c_str(), std::to_string(port).c_str(), &hints, &found) != 0) return fail("there is no such address");
-    content_ = contentOf(world);
-    auto link = std::make_unique<Link>();
+    if (coded) {
+        Call call(relay);
+        for (const double started = now(); call.state() == Call::Calling && now() - started < seconds;) poll(nullptr, 0, 5);
+        if (call.state() != Call::Open) return fail("the relay does not answer");
+        const std::string room = "ORANGE 1 JOIN " + code.room + "\n";
+        link->socket = call.take();
+        link->out.assign(room.begin(), room.end());
+        link->called = true;
+        code_ = code.text();
+    } else if (getaddrinfo(address.c_str(), std::to_string(port).c_str(), &hints, &found) != 0) {
+        return fail("there is no such address");
+    }
     for (const addrinfo* a = found; a != nullptr && link->socket < 0; a = a->ai_next) {
         const int s = socket(a->ai_family, a->ai_socktype, a->ai_protocol);
         if (s < 0) continue;
@@ -208,11 +223,11 @@ bool Session::join(World& world, const std::string& address, int port, double se
         if (good) link->socket = s;
         else ::close(s);
     }
-    freeaddrinfo(found);
+    if (found != nullptr) freeaddrinfo(found);
     if (link->socket < 0) return fail("nobody answers");
     links_.push_back(std::move(link));
     Link& host = *links_.back();
-    host.secret = std::make_unique<Secret>(false, password);
+    host.secret = std::make_unique<Secret>(false, coded ? code.password(password) : password);
     Bytes first{static_cast<std::uint8_t>(kProtocol)};
     first.insert(first.end(), host.secret->hello().begin(), host.secret->hello().end());
     send(host, 'S', first);
@@ -245,6 +260,8 @@ void Session::close() {
     listener_ = -1;
     if (answers_ >= 0) ::close(answers_);
     answers_ = -1;
+    meeting_.reset();
+    code_.clear();
     active_ = false;
     asked_ = false;
     members_.clear();
@@ -317,6 +334,7 @@ void Session::serve(World& world, const std::string& firstScene, unsigned seed) 
     if (wish.what == World::Wish::Host) {
         title = wish.title;
         password = wish.password;
+        online = static_cast<Online>(wish.online);
     }
     if (wish.what == World::Wish::Host && host(world, wish.port, seed)) return;
     world.sessionTrouble = wish.what == World::Wish::Host ? trouble_ : lost;
@@ -381,7 +399,20 @@ bool Session::receive(Link& link) {
     return true;
 }
 
+// Whether the relay has brought both sides together. Its answer comes before everything else.
+bool Session::connected(Link& link) {
+    if (!link.called) return true;
+    const auto end = std::find(link.in.begin(), link.in.end(), '\n');
+    if (end == link.in.end()) return false;
+    const std::string line(link.in.begin(), end);
+    link.in.erase(link.in.begin(), end + 1);
+    link.called = false;
+    if (line != "OK") link.gone = line.starts_with("NO ") && line.size() < 100 ? line.substr(3) : "the relay does not answer as it should";
+    return link.gone.empty();
+}
+
 bool Session::nextMessage(Link& link, char& type, Bytes& payload) {
+    if (!connected(link)) return false;
     std::uint32_t size = 0;
     std::size_t at = 0;
     if (!link.gone.empty() || !get(link.in, at, size)) return false;
@@ -392,7 +423,7 @@ bool Session::nextMessage(Link& link, char& type, Bytes& payload) {
     if (link.secret != nullptr && link.secret->ready()) {
         if (link.in.size() < 4 + std::size_t{size}) return false;
         if (size <= Secret::kSeal || !link.secret->open(payload, link.in.data(), 4, link.in.data() + 4, size)) {
-            link.gone = link.trusted ? "somebody changed what was sent" : "the password is not right";
+            link.gone = link.trusted ? "somebody changed what was sent" : (code_.empty() ? "the password is not right" : "the code or the password is not right");
             if (!link.trusted) patience_ = now() + kRefusal;
             return false;
         }
@@ -413,7 +444,7 @@ bool Session::nextMessage(Link& link, char& type, Bytes& payload) {
 void Session::greet(Link& link) {
     if (link.asks.empty() || now() < patience_) return;
     const Bytes asks = std::exchange(link.asks, {});
-    auto secret = std::make_unique<Secret>(true, password);
+    auto secret = std::make_unique<Secret>(true, link.relayed && meeting_ != nullptr ? meeting_->parts().password(password) : password);
     const Bytes own(secret->hello().begin(), secret->hello().end());
     if (!secret->meet(asks.data())) {
         link.gone = "it sends something else than a game";
@@ -512,6 +543,17 @@ void Session::pump(World& world) {
             link->heard = link->born = now();
             links_.push_back(std::move(link));
             if (links_.size() >= kMaxPlayers) links_.back()->gone = "the game is full";
+        }
+        if (meeting_ != nullptr) {
+            for (const auto& [s, word] : meeting_->pump(static_cast<int>(members_.size()))) {
+                auto link = std::make_unique<Link>();
+                link->socket = s;
+                link->out.assign(word.begin(), word.end());
+                link->called = link->relayed = true;
+                link->heard = link->born = now();
+                links_.push_back(std::move(link));
+                if (links_.size() >= kMaxPlayers) links_.back()->gone = "the game is full";
+            }
         }
     }
     // While somebody is waited for, the others would seem to be gone as well.

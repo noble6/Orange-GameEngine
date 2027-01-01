@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "engine/core/Reruns.h"
+#include "engine/net/Meeting.h"
 #include "engine/net/Secret.h"
 #include "engine/scene/Scene.h"
 
@@ -56,6 +57,11 @@ public:
     std::string title;  // What others read who look for games in the local network.
     // Of the game to host, or of the one to join. All that is sent is encrypted, also without one.
     std::string password;
+    // For playing over the internet without opening a port: where orange_relay runs, and whether to host there as well.
+    // Guests join with the code instead of an address, or find the game in the list.
+    std::string relay;
+    enum Online { Offline, WithCode, Listed } online = Offline;
+    std::string code() const { return meeting_ != nullptr ? meeting_->code() : code_; }  // Empty while there is none.
     static std::uint64_t contentOf(const World& world);  // Of all files that decide what happens.
 
     bool predict = false;
@@ -89,6 +95,8 @@ private:
         bool trusted = false;  // It sent something that only the password can have sealed.
         Bytes asks;            // Its hello, which has to wait after a wrong password.
         double born = 0;
+        bool called = false;   // It comes through the relay, which has yet to say OK.
+        bool relayed = false;
         bool greeted = false;
         bool wants = false;  // Has caught up and wants to play.
         Json actions;
@@ -111,6 +119,7 @@ private:
     void greet(Link& link);
     void flush(Link& link);
     bool receive(Link& link);
+    bool connected(Link& link);
     bool nextMessage(Link& link, char& type, Bytes& payload);
     void fromPlayer(Link& link, char type, const Bytes& payload);
     void fromHost(World& world, char type, const Bytes& payload);
@@ -149,6 +158,8 @@ private:
     int listener_ = -1;
     int answers_ = -1;  // Where those who look for games ask.
     std::uint64_t id_ = 0;
+    std::unique_ptr<Meeting> meeting_;
+    std::string code_;  // That a guest came with.
     double patience_ = 0;  // When the next one may try a password.
     int port_ = 0;
     int delay_ = 2;

@@ -13,6 +13,7 @@ struct Project {
     nlohmann::json render;  // RenderSettings, null for the defaults.
     nlohmann::json input;   // Actions and their controls, see Input::actions.
     nlohmann::json audio;   // Volumes of the sound groups, see AudioEngine::settings.
+    std::string relay;      // Where orange_relay runs, for playing over the internet.
     std::filesystem::path root;
 
     bool load(const std::filesystem::path& directory);

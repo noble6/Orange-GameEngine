@@ -17,6 +17,7 @@ struct FoundGame {
     std::uint64_t id = 0;  // Of the session, as one host can be reached at several addresses.
     double heard = 0;
     bool locked = false;  // It needs a password.
+    bool online = false;  // Found at a relay. The address is a code then.
 };
 
 class Finder {
