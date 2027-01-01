@@ -2438,6 +2438,126 @@ return N)");
     ScriptMemory::pooled = pooled;
 }
 
+// Somebody far away shoots at somebody who runs to and fro. What was on the target on the own screen hits, on every
+// machine, although the target was somewhere else by then.
+void testFairAim() {
+    const bool pooled = std::exchange(ScriptMemory::pooled, true);
+    const TempFolder folder("fair_aim");
+    fs::create_directories(folder.path / "scripts");
+    folder.write("scripts/duel.lua", R"(
+local D = {angle = 0, shots = 0, fair = 0, plain = 0, off = 0}
+function D:start() self.number = Input.player() end
+function D:update()
+  local dx = Input.mouse()
+  self.angle = self.angle + dx
+  if self.number == 1 then
+    local go = (Input.key("d") and 0.15 or 0) - (Input.key("a") and 0.15 or 0)
+    self.entity.position = self.entity.position + vec3(0, 0, go)
+  end
+  if Input.pressed("f") then
+    local from, way = self.entity.position, vec3(math.cos(self.angle), 0, math.sin(self.angle))
+    self.shots = self.shots + 1
+    local hit = Physics.aim(from, way, 100, self.entity)
+    if hit and hit.entity.name == "Hero" then
+      self.fair = self.fair + 1
+      self.off = math.max(self.off, (hit.seen - hit.point):length())
+    end
+    local hard = Physics.raycast(from, way, 100, self.entity)
+    if hard and hard.entity.name == "Hero" then self.plain = self.plain + 1 end
+    local strict = Physics.aim(from, way, 100, self.entity, 0)
+    assert((strict ~= nil) == (hard ~= nil))
+  end
+end
+function D:pack() return {shots = self.shots, fair = self.fair, plain = self.plain, off = self.off} end
+return D)");
+    struct Machine {
+        World w;
+        Session s;
+    };
+    Machine host, guest;
+    for (Machine* m : {&host, &guest}) m->w.assets.setRoot(folder.path);
+    Scene& s = host.w.scene;
+    s.seedUuids(3);
+    s.add<Camera>(s.create("Eye"));
+    const Entity hero = s.create("Hero");
+    s.add<PlayerEntity>(hero).spacing = 15;
+    s.add<Collider>(hero).size = Vec3{0.7f, 1.8f, 0.7f};
+    s.add<Script>(hero).file = "scripts/duel.lua";
+    s.updateTransforms();
+    guest.s.predict = true;
+    guest.s.lag = 0.04;
+    CHECK(host.s.host(host.w, 0, 7, 2));
+    std::atomic<int> result{-1};
+    std::thread t([&] { result = guest.s.join(guest.w, "127.0.0.1", host.s.port()) ? 1 : 0; });
+    while (result < 0) {
+        host.s.pump(host.w);
+        std::this_thread::yield();
+    }
+    t.join();
+    CHECK(result == 1);
+    // Four times as fast as in reality.
+    std::array<std::chrono::steady_clock::time_point, 2> next{std::chrono::steady_clock::now(), std::chrono::steady_clock::now()};
+    const int keys[2] = {Input::scancode("A"), Input::scancode("D")};
+    const int fire = Input::scancode("F");
+    double angle = 0;
+    int steps = 0;
+    const auto run = [&](double seconds, bool duel) {
+        const auto until = std::chrono::steady_clock::now() + std::chrono::duration<double>(seconds);
+        while (std::chrono::steady_clock::now() < until && host.w.session != nullptr && guest.w.session != nullptr) {
+            for (Machine* m : {&host, &guest}) {
+                auto& when = next[m == &host ? 0 : 1];
+                m->s.pump(m->w);
+                if (m->w.session == nullptr || std::chrono::steady_clock::now() < when || !m->s.ready(m->w)) continue;
+                when = std::max(when + std::chrono::microseconds(4000), std::chrono::steady_clock::now() - std::chrono::milliseconds(40));
+                if (m == &host) {
+                    const int way = m->s.tick() / 13 % 2;
+                    m->w.input.setKey(keys[way], duel);
+                    m->w.input.setKey(keys[1 - way], false);
+                } else if (duel && guest.s.ahead() == 0) {
+                    // At the middle of what is seen there, every few ticks.
+                    const World::Player* me = guest.w.playerWith(2);
+                    const World::Player* they = guest.w.playerWith(1);
+                    if (me != nullptr && they != nullptr) {
+                        const Vec3 to = guest.w.shownAt(they->entity) - guest.w.shownAt(me->entity);
+                        const float turn = static_cast<float>(std::atan2(to.z, to.x) - angle);
+                        guest.w.input.addMouse(turn, 0);
+                        angle += static_cast<double>(turn);
+                        guest.w.input.setKey(fire, ++steps % 7 == 0);
+                    }
+                } else {
+                    guest.w.input.setKey(fire, false);
+                }
+                m->w.tick();
+            }
+            std::this_thread::sleep_for(std::chrono::microseconds(200));
+        }
+    };
+    run(1, false);
+    CHECK(guest.w.localPlayer == 2 && guest.s.guesses() && host.w.aims);
+    // Places alone are no reason to go back.
+    const std::uint32_t calm = guest.s.corrected();
+    run(0.5, false);
+    CHECK(guest.s.corrected() == calm);
+    run(4, true);
+    run(1, false);
+    int shots = 0, fair = 0, plain = 0;
+    float off = 0;
+    const Json kept = host.w.playerWith(2) != nullptr ? host.w.scripts.pack(host.w.playerWith(2)->entity) : Json();
+    CHECK(kept.is_object());
+    if (!kept.is_object()) return;
+    shots = kept.value("shots", 0);
+    fair = kept.value("fair", 0);
+    plain = kept.value("plain", 0);
+    off = kept.value("off", 0.0f);
+    std::printf("  %d shots, %d hit what was seen, %d would hit without, up to %.2f m beside\n", shots, fair, plain, static_cast<double>(off));
+    CHECK(shots > 60 && fair >= shots - 2 && plain < shots * 9 / 10 && off > 0.5f);
+    CHECK(host.s.compared() > 3 && guest.w.session != nullptr && host.w.players.size() == 2);
+    CHECK(host.w.scripts.errors() == 0 && guest.w.scripts.errors() == 0);
+    host.s.leave(host.w);
+    guest.s.leave(guest.w);
+    ScriptMemory::pooled = pooled;
+}
+
 // The same from a menu: scripts ask, and whoever runs the world serves it.
 void testLobby() {
     const TempFolder folder("lobby");
@@ -2587,11 +2707,11 @@ void testStrangers() {
         setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &patience, sizeof patience);
         if (i >= 240) {
             // Beginnings that are none.
-            bytes = message('S', std::string(1, 3) + std::string(static_cast<std::size_t>(i % 2 == 0 ? 32 : i - 230), i % 4 == 0 ? 0 : 'x'));
+            bytes = message('S', std::string(1, 4) + std::string(static_cast<std::size_t>(i % 2 == 0 ? 32 : i - 230), i % 4 == 0 ? 0 : 'x'));
             if (i % 4 == 2) bytes += bytes;
         } else if (i >= 120) {
             Secret own(false, "");
-            const std::string hello(own.hello().begin(), own.hello().end()), first = message('S', std::string(1, 3) + hello);
+            const std::string hello(own.hello().begin(), own.hello().end()), first = message('S', std::string(1, 4) + hello);
             CHECK(::send(s, first.data(), first.size(), MSG_NOSIGNAL) == static_cast<ssize_t>(first.size()));
             std::uint8_t answer[37]{};
             std::size_t got = 0;
@@ -5395,7 +5515,7 @@ void testNavigation() {
 }
 
 const std::pair<const char*, void (*)()> kTests[] = {{"scene", testScene}, {"prefabs", testPrefabs}, {"serialization", testSerialization}, {"physics", testPhysics}, {"characters", testCharacters}, {"mesh_colliders", testMeshColliders}, {"animation", testAnimation}, {"animation_graph", testAnimationGraph}, {"terrain", testTerrain}, {"scatter", testScatter}, {"decals", testDecals}, {"water", testWater}, {"sequence", testSequence}, {"ragdoll", testRagdoll}, {"limbs", testLimbs}, {"crowd", testCrowd}, {"body_tree", testBodyTree}, {"body_changes", testBodyChanges}, {"zones", testZones}, {"large_scene", testLargeScene}, {"json_packer", testJsonPacker}, {"stages", testStages}, {"particles", testParticles},
-    {"material_graph", testMaterialGraph}, {"sculpting", testSculpting}, {"flow", testFlow}, {"unwrapping", testUnwrapping}, {"shape_bones", testShapeBones}, {"text_field", testTextField}, {"bending_lods", testBendingLods}, {"shapes", testShapes}, {"paths", testPaths}, {"navigation_start", testNavigationStart}, {"secret", testSecret}, {"together", testTogether}, {"prediction", testPrediction}, {"lobby", testLobby}, {"strangers", testStrangers}, {"relay", testRelay}, {"heap", testHeap}, {"tape", testTape}, {"world_state", testWorldState}, {"lua_order", testLuaOrder}, {"island_game", testIslandGame}, {"navigation", testNavigation}, {"joints", testJoints}, {"audio", testAudio}, {"acoustics", testAcoustics}, {"scripts", testScripts}, {"script_budget", testScriptBudget}, {"script_kit", testScriptKit}, {"assets", testAssets}, {"textures", testTextures}, {"import", testImport}, {"blender_import", testBlenderImport}, {"model_export", testModelExport}, {"shape_keys", testShapeKeys}, {"compressed_models", testCompressedModels}, {"import_hash", testHash}, {"jobs", testJobs},
+    {"material_graph", testMaterialGraph}, {"sculpting", testSculpting}, {"flow", testFlow}, {"unwrapping", testUnwrapping}, {"shape_bones", testShapeBones}, {"text_field", testTextField}, {"bending_lods", testBendingLods}, {"shapes", testShapes}, {"paths", testPaths}, {"navigation_start", testNavigationStart}, {"secret", testSecret}, {"together", testTogether}, {"prediction", testPrediction}, {"fair_aim", testFairAim}, {"lobby", testLobby}, {"strangers", testStrangers}, {"relay", testRelay}, {"heap", testHeap}, {"tape", testTape}, {"world_state", testWorldState}, {"lua_order", testLuaOrder}, {"island_game", testIslandGame}, {"navigation", testNavigation}, {"joints", testJoints}, {"audio", testAudio}, {"acoustics", testAcoustics}, {"scripts", testScripts}, {"script_budget", testScriptBudget}, {"script_kit", testScriptKit}, {"assets", testAssets}, {"textures", testTextures}, {"import", testImport}, {"blender_import", testBlenderImport}, {"model_export", testModelExport}, {"shape_keys", testShapeKeys}, {"compressed_models", testCompressedModels}, {"import_hash", testHash}, {"jobs", testJobs},
                                                      {"render_graph", testRenderGraph}, {"audit", testAudit}, {"determinism", testDeterminism}, {"frame_rate", testFrameRate}};
 
 }  // namespace

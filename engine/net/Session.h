@@ -141,6 +141,7 @@ private:
         std::unique_ptr<WorldState> before;
         std::vector<std::pair<int, Bytes>> inputs;
         std::uint64_t print = 0;
+        std::uint32_t aimed = 0;  // Players that looked at where they saw the others.
         bool whole = true;
     };
     bool open(const Bytes& bundle, Opened& out);
@@ -151,6 +152,7 @@ private:
     std::vector<std::pair<int, Bytes>> guess(std::uint32_t tick) const;
     void dropGuess();
     Bytes sample(World& world) const;
+    static bool sameInputs(const std::vector<std::pair<int, Bytes>>& a, const std::vector<std::pair<int, Bytes>>& b, std::uint32_t aimed);
     void close();
     void end(World& world, const std::string& why);
 

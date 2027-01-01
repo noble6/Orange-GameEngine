@@ -15,7 +15,7 @@ Linux and Vulkan 1.3. Developed on Arch based systems with RADV, tested in CI on
 | Navigation | Walkable ground from colliders, paths, agents that avoid each other |
 | Scripting | Lua 5.4 with hot reload, scripts of nodes that become Lua and show live values, input actions, menus, tasks, saved progress |
 | Large worlds | Zones that come and go with the camera and keep their state. Scenes are read in pieces, and what is far away takes 30 bytes per entity |
-| Playing together | Up to 8 players by exchanging input only, finding games in the local network, a relay with codes and a list for the internet, joining late, adapting to the connection, encryption and passwords, guests run ahead and go back where the others did something else |
+| Playing together | Up to 8 players by exchanging input only, finding games in the local network, a relay with codes and a list for the internet, joining late, adapting to the connection, encryption and passwords, shots judged by what the shooter saw, guests run ahead and go back where the others did something else |
 | Audio | Echo and muffling from the colliders, streamed Ogg Vorbis, WAV files, synthesized effects, groups, ducking, limiter |
 | Node materials | 42 kinds of nodes for patterns, pictures, time and math, pictures of every step, a shader for each graph made in the background, holes, see-through and glowing surfaces, undo, ordinary materials turned into nodes |
 | Modeling | Shapes as files: points, edges, faces, extrude, inset, bevel, loop cut, cut along a line, bridge, fill, dissolve, subdivide, smooth, mirror, drawn footprints, booleans, materials and picture placement per face, any plain mesh as a start, sculpting brushes, unwrapping with a layout that can be arranged by hand, undo, collision, detail levels |
@@ -27,7 +27,6 @@ Linux and Vulkan 1.3. Developed on Arch based systems with RADV, tested in CI on
 
 * Windows and macOS builds
 * Bounced light in fine detail: it is kept in cells, so small things take no part. Ray tracing hardware is not used
-* Judging hits by what the shooter saw
 
 ## The original prototype
 

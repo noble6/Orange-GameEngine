@@ -54,7 +54,15 @@ public:
         float aspect = 16.0f / 9.0f;
         Entity entity = kNoEntity;
         Entity camera = kNoEntity;
+        // How far from their true places this player saw the others when this tick's keys were pressed, by number.
+        std::array<Vec3, 9> seen{};
     };
+    // Like Physics.raycast, but the other players are where the one whose script this is saw them, at most so far off.
+    // off: how far the one that was hit was from there.
+    bool aim(Entity script, const Vec3& origin, const Vec3& direction, float distance, RayHit& hit, Entity ignore, float most, Vec3& off);
+    Vec3 shownAt(Entity e);  // On the screen after this tick, which may still slide to where it is.
+    bool aims = false;         // Whether scripts use this. Only then the places are sent.
+    std::uint32_t aimed = 0;   // In this tick: a bit for each player.
     static constexpr float kTick = 1.0f / 60.0f;
 
     World() : scripts(*this) {

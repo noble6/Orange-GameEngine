@@ -1784,6 +1784,15 @@ bool PhysicsWorld::rayBody(const Body& b, const Vec3& origin, const Vec3& dir, f
 }
 
 bool PhysicsWorld::raycast(const Vec3& origin, const Vec3& direction, float maxDistance, RayHit& hit, Entity ignore) const {
+    return nearest(origin, direction, maxDistance, hit, [ignore](Entity e) { return e != ignore; });
+}
+
+bool PhysicsWorld::raycast(const Vec3& origin, const Vec3& direction, float maxDistance, RayHit& hit, const std::function<bool(Entity)>& counts) const {
+    return nearest(origin, direction, maxDistance, hit, counts);
+}
+
+template <class Counts>
+bool PhysicsWorld::nearest(const Vec3& origin, const Vec3& direction, float maxDistance, RayHit& hit, const Counts& counts) const {
     const Vec3 dir = normalizedOrZero(direction);
     if (lengthSquared(dir) == 0) return false;
     bool found = false;
@@ -1791,7 +1800,7 @@ bool PhysicsWorld::raycast(const Vec3& origin, const Vec3& direction, float maxD
     int last = -1;
     tree_.ray(origin, dir, maxDistance, [&](int i) {
         const Body& b = bodies_[static_cast<std::size_t>(i)];
-        if (b.trigger || b.entity == ignore) return best;
+        if (b.trigger || !counts(b.entity)) return best;
         // Bounding sphere rejection first, it is much cheaper than the exact test.
         const Vec3 to = (b.mesh != nullptr ? (b.aabbMin + b.aabbMax) * 0.5f : b.position) - origin;
         const float reach = b.mesh != nullptr ? length(b.aabbMax - b.aabbMin) * 0.5f : (b.shape == Collider::Box ? length(b.half) : b.halfSegment + b.radius);

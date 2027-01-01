@@ -1,5 +1,6 @@
 #pragma once
 
+#include <functional>
 #include <array>
 #include <cstdint>
 #include <unordered_map>
@@ -51,6 +52,8 @@ public:
     void refresh(Scene& scene) { sync(scene); }
 
     bool raycast(const Vec3& origin, const Vec3& direction, float maxDistance, RayHit& hit, Entity ignore = kNoEntity) const;
+    // Only things that counts() agrees to.
+    bool raycast(const Vec3& origin, const Vec3& direction, float maxDistance, RayHit& hit, const std::function<bool(Entity)>& counts) const;
     // For sound: only what stands still or is moved on purpose counts, not characters and loose things.
     float wallDistance(const Vec3& origin, const Vec3& direction, float maxDistance) const;
     // For particles: the flat piece that a ray meets, of things that stand still or are moved on purpose. It is
@@ -78,6 +81,8 @@ public:
     std::size_t bodyCount() const { return bodies_.size(); }
 
 private:
+    template <class Counts>
+    bool nearest(const Vec3& origin, const Vec3& direction, float maxDistance, RayHit& hit, const Counts& counts) const;
     friend class NavMap;  // Looks at the static bodies.
     struct Body {
         Entity entity = kNoEntity;

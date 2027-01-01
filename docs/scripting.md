@@ -63,7 +63,7 @@ Properties: `name`, `active`, `position`, `rotation` (degrees), `scale`, `veloci
 | --- | --- |
 | `Scene` | `find(name)`, `create(name)`, `instantiate(prefab, position, rotation)`, `load(scene)`, `with(component)`, `camera()`, `players()`, `decal(material, point, normal, {size, depth, angle, life, fade, opacity, order, on})` |
 | `Input` | `key(name)`, `pressed(name)`, `button(n)`, `button_pressed(n)`, `mouse()`, `wheel()`, `axis(name)`, `lock_mouse(on)`, `cursor()`, `player()`, and actions, see below |
-| `Physics` | `raycast(origin, direction, distance, ignore)` returns `{entity, point, normal, distance}` or nil, `overlap_sphere(center, radius)` |
+| `Physics` | `raycast(origin, direction, distance, ignore)` returns `{entity, point, normal, distance}` or nil, `aim(...)` is the same for shots at [other players](multiplayer.md), `overlap_sphere(center, radius)` |
 | `Nav` | Paths and places to stand, see [navigation](navigation.md) |
 | `Terrain` | `ground(x, z)` returns height, normal and layer (1 to 4), or nil |
 | `Path` | `at(e, distance)`, `length(e)`, `nearest(e, point)`, see [paths](paths.md) |

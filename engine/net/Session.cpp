@@ -34,7 +34,7 @@
 namespace orange {
 namespace {
 
-constexpr int kProtocol = 3;
+constexpr int kProtocol = 4;
 constexpr std::size_t kFromGuest = 1u << 16;  // No message of a guest is longer.
 constexpr std::size_t kFromHost = 1u << 28;
 constexpr std::uint32_t kCompareEvery = 60;
@@ -81,7 +81,14 @@ void prepare(int socket) {
     fcntl(socket, F_SETFD, FD_CLOEXEC);
 }
 
-std::size_t stateSize() { return Input().state().size() + sizeof(float); }
+// The input of a player: what is pressed, the shape of the picture, and where that player sees the others from the own
+// place: for each number whether, and three numbers in steps of 1/64 m.
+constexpr std::size_t kOthers = 8;
+constexpr std::size_t kSeen = kOthers * 7;
+static_assert(kOthers == Session::kMaxPlayers);
+constexpr float kFine = 64;
+
+std::size_t stateSize() { return Input().state().size() + sizeof(float) + kSeen; }
 
 void begin(World& world, const Json& start) {
     world.stopPlay();
@@ -97,7 +104,7 @@ std::vector<std::uint8_t> goesOn(const std::vector<std::uint8_t>& state) {
     input.setState(state);
     input.endTick();
     std::vector<std::uint8_t> out = input.state();
-    out.insert(out.end(), state.end() - sizeof(float), state.end());  // The shape of the picture.
+    out.insert(out.end(), state.end() - sizeof(float) - kSeen, state.end());  // The shape of the picture, and the rest.
     return out;
 }
 
@@ -597,6 +604,19 @@ void Session::pump(World& world) {
 Session::Bytes Session::sample(World& world) const {
     Bytes state = world.input.state();
     put(state, world.aspect);
+    std::array<std::uint8_t, kSeen> seen{};
+    // What is on the screen right now is what the keys are pressed for.
+    const World::Player* me = world.aims ? world.playerWith(world.localPlayer) : nullptr;
+    for (const World::Player& p : world.players) {
+        if (me == nullptr || p.number == me->number || p.number > static_cast<int>(kOthers) || !world.scene.valid(p.entity) || !world.scene.valid(me->entity)) continue;
+        const Vec3 off = (world.shownAt(p.entity) - world.shownAt(me->entity)) * kFine;
+        if (!(std::fabs(off.x) < 32000 && std::fabs(off.y) < 32000 && std::fabs(off.z) < 32000)) continue;
+        std::uint8_t* to = seen.data() + static_cast<std::size_t>(p.number - 1) * 7;
+        const std::int16_t fine[3] = {static_cast<std::int16_t>(std::lround(off.x)), static_cast<std::int16_t>(std::lround(off.y)), static_cast<std::int16_t>(std::lround(off.z))};
+        to[0] = 1;
+        std::memcpy(to + 1, fine, sizeof fine);
+    }
+    state.insert(state.end(), seen.begin(), seen.end());
     world.input.endTick();
     return state;
 }
@@ -758,11 +778,21 @@ bool Session::enter(World& world, const Opened& o) {
 }
 
 void Session::press(World& world, const std::vector<std::pair<int, Bytes>>& inputs) {
+    world.aimed = 0;
     for (const auto& [number, state] : inputs) {
         World::Player* p = world.playerWith(number);
         if (p == nullptr) continue;
         p->input.setState(state);
-        std::memcpy(&p->aspect, state.data() + state.size() - sizeof(float), sizeof(float));
+        std::memcpy(&p->aspect, state.data() + state.size() - kSeen - sizeof(float), sizeof(float));
+        p->seen.fill({});
+        for (const World::Player& other : world.players) {
+            const std::uint8_t* from = state.data() + state.size() - kSeen + static_cast<std::size_t>(other.number - 1) * 7;
+            if (other.number == number || other.number > static_cast<int>(kOthers) || from[0] != 1 || !world.scene.valid(other.entity) || !world.scene.valid(p->entity)) continue;
+            std::int16_t fine[3];
+            std::memcpy(fine, from + 1, sizeof fine);
+            const Vec3 saw = translationOf(world.scene.transform(p->entity).world) + Vec3{static_cast<float>(fine[0]), static_cast<float>(fine[1]), static_cast<float>(fine[2])} * (1 / kFine);
+            p->seen[static_cast<std::size_t>(other.number)] = saw - translationOf(world.scene.transform(other.entity).world);
+        }
         if (!(p->aspect > 0.05f && p->aspect < 20)) p->aspect = 16.0f / 9.0f;
     }
 }
@@ -827,6 +857,14 @@ std::vector<std::pair<int, Session::Bytes>> Session::guess(std::uint32_t tick) c
     return out;
 }
 
+// Where somebody saw the others only matters in a tick in which that was asked for.
+bool Session::sameInputs(const std::vector<std::pair<int, Bytes>>& a, const std::vector<std::pair<int, Bytes>>& b, std::uint32_t aimed) {
+    return a.size() == b.size() && std::equal(a.begin(), a.end(), b.begin(), [&](const auto& x, const auto& y) {
+        const std::size_t rest = (aimed >> x.first & 1) != 0 ? 0 : kSeen;
+        return x.first == y.first && x.second.size() == y.second.size() && std::equal(x.second.begin(), x.second.end() - static_cast<std::ptrdiff_t>(rest), y.second.begin());
+    });
+}
+
 void Session::dropGuess() {
     spare_.push_back(std::move(guesses_.front().before));
     guesses_.pop_front();
@@ -866,7 +904,7 @@ void Session::step(World& world) {
         bundles_.pop_front();
         Opened o;
         bool good = open(bundle, o);
-        if (good && !guesses_.empty() && guesses_.front().whole && o.events.empty() && guesses_.front().inputs == o.inputs) {
+        if (good && !guesses_.empty() && guesses_.front().whole && o.events.empty() && sameInputs(guesses_.front().inputs, o.inputs, guesses_.front().aimed)) {
             dropGuess();
             ++tick_;
             if (tick_ % kCompareEvery == 0) sendPrint(guesses_.empty() ? world.fingerprint() : guesses_.front().print);
@@ -914,6 +952,7 @@ void Session::step(World& world) {
         world.guessing_ = true;
         run(shown_);
         world.guessing_ = false;
+        g.aimed = world.aimed;
         g.whole = world.nextScene_.empty();  // Everyone goes to another scene at a tick that is certain.
         guesses_.push_back(std::move(g));
     }

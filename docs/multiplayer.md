@@ -23,6 +23,7 @@ orange_player MyGame --host --password=melon     # only for those who know it. T
 | Call | Meaning |
 | --- | --- |
 | `Scene.camera()` | The camera of the player this script belongs to |
+| `Physics.aim(origin, direction, distance, ignore, most)` | Like `Physics.raycast`, for shots at other players. See below |
 | `Scene.players()` | A list of all player entities. Enemies look here for the nearest |
 | `Input.player()` | The number of the player this script belongs to, 1 is the host |
 | `Game.host(scene, port, name, password, online)` | Starts a scene that others can join. Only the scene is needed. `"code"` as the last one also lets people in over the internet, and with `"list"` everybody can find the game, see below |
@@ -120,6 +121,24 @@ Try it on one computer with `--lag=100`, which pretends that the connection of a
 
 Whoever joins gets the scene as it was at the start and all input since then, and runs through it as fast as it can while the others play on. Once a second all machines compare the fingerprints of their worlds, and a machine that went another way is dropped with a message instead of showing something else.
 
+## Shots that hit what was seen
+
+On the screen of somebody far away, the other players are where they will probably be. When their input arrives they may have turned around, and a shot that was right on them goes past. `Physics.aim` judges by what the shooter saw:
+
+```lua
+local hit = Physics.aim(eye, direction, 200, self.entity)
+if hit and hit.entity.name == "Hero" then ... end
+```
+
+Along with its keys, each machine then sends where it sees the other players, and every machine tests the ray against them there. The answer has one field more than that of a raycast: `point` is on the body where it truly is, good for blood and sparks, and `seen` is where the shooter saw that spot. For scripts that belong to no player, and when somebody plays alone, it is the same as `Physics.raycast`.
+
+* The last argument says how many meters somebody may have been from there, 4 if left out. Whoever is hit may already have been behind a corner for a moment. A smaller number is kinder to them, a larger one to the shooter.
+* It is only about where players are, in steps of 16 mm, not about how they were turned or posed. Enemies and things are where they truly are.
+* A changed program could claim to have seen something else. It gains those meters at most.
+* It is sent only if a script says `Physics.aim`, and costs a few bytes per player and tick.
+
+In the test for this, somebody runs to and fro at 9 m/s and turns around every 0.2 seconds, over a connection like one of 160 ms. Of 142 shots that were on the target on the screen of the shooter all 142 hit, and with `Physics.raycast` it was one.
+
 ## Who can listen, and who can join
 
 Everything between the machines is encrypted, with keys that are made for each connection and thrown away after it. Nobody on the way can read or change what is sent, also not with a recording and a password that is found out later.
@@ -135,7 +154,7 @@ The method is CPace with X25519, XChaCha20-Poly1305 and BLAKE2b from [Monocypher
 * Everyone needs the same build of the engine and the same scripts, scenes, prefabs and models. The files are compared when joining.
 * A computer that cannot keep up with 60 ticks per second slows everybody down. Somebody who is silent for 10 seconds is dropped.
 * After an hour of play, a newcomer has an hour to run through. That can take minutes in a heavy scene.
-* There is no judgement of hits by what the shooter saw. Over a slow connection you have to aim a little ahead of other players, and something you hit on your screen may turn out to have moved.
+* Only shots with `Physics.aim` are judged by what the shooter saw. Blows, explosions and things that fly meet others where they truly are.
 * Every machine knows the whole world, so a changed program can see through walls. Play with people you trust, use a password, and only open the port while you play.
 * If the host leaves, the game is over. So it is when the relay stops, for everybody who came through it.
 * The editor plays alone. Recording and replaying are for games with one player.

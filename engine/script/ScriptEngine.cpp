@@ -1167,6 +1167,30 @@ int inputLock(lua_State* L) {
     return 0;
 }
 
+// Physics.aim(origin, direction, distance, ignore, most): a shot. See World::aim.
+int physicsAim(lua_State* L) {
+    RayHit hit;
+    Vec3 off;
+    const float distance = static_cast<float>(luaL_optnumber(L, 3, 1000.0));
+    const float most = std::clamp(static_cast<float>(luaL_optnumber(L, 5, 4.0)), 0.0f, 100.0f);
+    if (!worldOf(L).aim(engineOf(L).current(), toVec3(L, 1), toVec3(L, 2), distance, hit, optEntity(L, 4), most, off)) {
+        lua_pushnil(L);
+        return 1;
+    }
+    lua_createtable(L, 0, 5);
+    pushEntity(L, hit.entity);
+    lua_setfield(L, -2, "entity");
+    pushVec3(L, hit.point);
+    lua_setfield(L, -2, "point");
+    pushVec3(L, hit.point + off);
+    lua_setfield(L, -2, "seen");
+    pushVec3(L, hit.normal);
+    lua_setfield(L, -2, "normal");
+    lua_pushnumber(L, static_cast<double>(hit.distance));
+    lua_setfield(L, -2, "distance");
+    return 1;
+}
+
 int physicsRaycast(lua_State* L) {
     RayHit hit;
     const Vec3 origin = toVec3(L, 1);
@@ -1848,7 +1872,7 @@ void ScriptEngine::start(unsigned seed) {
                               {"mouse", inputMouse}, {"wheel", inputWheel}, {"axis", inputAxis}, {"lock_mouse", inputLock}, {"action", inputAction}, {"action_pressed", inputActionPressed}, {"control_pressed", inputControlPressed}, {"_typed", inputTyped},
                               {"bind", inputBind}, {"last_pressed", inputLast}, {"pad_used", inputPadUsed}, {"cursor", inputCursor}, {"player", inputPlayer}});
     setFunctions(L, "Save", {{"get", saveGet}, {"set", saveSet}, {"clear", saveClear}});
-    setFunctions(L, "Physics", {{"raycast", physicsRaycast}, {"overlap_sphere", physicsOverlap}});
+    setFunctions(L, "Physics", {{"raycast", physicsRaycast}, {"aim", physicsAim}, {"overlap_sphere", physicsOverlap}});
     setFunctions(L, "Nav", {{"path", navPath}, {"nearest", navNearest}, {"random", navRandom}, {"clear", navClear}, {"rebuild", navRebuild}});
     setFunctions(L, "Terrain", {{"ground", terrainGround}});
     setFunctions(L, "Ragdoll", {{"start", ragdollStart}, {"stop", ragdollStop}, {"active", ragdollActive}, {"part", ragdollPart}, {"owner", ragdollOwner}});
@@ -1948,6 +1972,7 @@ int ScriptEngine::loadClass(const std::string& file) {
     flowTrouble_.erase(file);
     c.nodes = std::move(code.nodes);
     const std::string& text = code.lua;
+    if (text.find("Physics.aim") != std::string::npos) world_.aims = true;  // Before the first shot.
     if (luaL_loadbufferx(lua_, text.data(), text.size(), ("@" + file).c_str(), "t") != LUA_OK) {
         ++errors_;
         ORANGE_ERROR("%s", flowNames(lua_tostring(lua_, -1)).c_str());

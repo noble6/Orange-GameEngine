@@ -431,6 +431,48 @@ World::Player* World::playerWith(int number) {
     return it != players.end() ? &*it : nullptr;
 }
 
+Vec3 World::shownAt(Entity e) {
+    Vec3 at = translationOf(scene.transform(e).world);
+    for (const Slip& s : slips_) {
+        if (s.entity == e) at = at + s.offset;
+    }
+    return at;
+}
+
+bool World::aim(Entity script, const Vec3& origin, const Vec3& direction, float distance, RayHit& hit, Entity ignore, float most, Vec3& off) {
+    off = {};
+    aims = true;
+    const Player* me = playerOf(script);
+    if (me == nullptr || session == nullptr) return physics.raycast(origin, direction, distance, hit, ignore);
+    aimed |= 1u << me->number;
+    struct Other {
+        Entity entity;
+        Vec3 off;
+    };
+    std::vector<Other> others;
+    for (const Player& p : players) {
+        Vec3 d = p.number != me->number ? me->seen[static_cast<std::size_t>(p.number)] : Vec3{};
+        const float far = length(d);
+        if (far < 0.02f || !scene.valid(p.entity)) continue;  // Places are sent in steps of 16 mm.
+        if (far > most) d = d * (most / far);
+        others.push_back({p.entity, d});
+    }
+    const auto partOf = [&](Entity e, Entity top) {
+        while (e != top && scene.valid(e)) e = scene.transform(e).parent;
+        return e == top;
+    };
+    bool found = physics.raycast(origin, direction, distance, hit, [&](Entity e) { return e != ignore && std::none_of(others.begin(), others.end(), [&](const Other& o) { return partOf(e, o.entity); }); });
+    for (const Other& o : others) {
+        // Moving the ray the other way is the same as moving the body.
+        RayHit one;
+        if (!physics.raycast(origin - o.off, direction, found ? hit.distance : distance, one, [&](Entity e) { return e != ignore && partOf(e, o.entity); })) continue;
+        hit = one;
+        off = o.off;
+        found = true;
+    }
+    return found;
+}
+
 World::Player* World::playerOf(Entity e) {
     if (players.empty()) return nullptr;
     for (; scene.valid(e); e = scene.transform(e).parent) {
