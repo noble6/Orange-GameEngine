@@ -342,6 +342,7 @@ void AudioEngine::stop(std::uint32_t id, float fade) {
 }
 
 void AudioEngine::music(const std::string& name, float volume, float fade) {
+    musicVolume_ = volume;
     if (name == musicName_ && music_ != 0) {
         change(music_, volume, 1, fade);
         return;

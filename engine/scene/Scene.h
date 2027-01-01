@@ -111,6 +111,11 @@ public:
     Scene() = default;
     Scene(const Scene&) = delete;
     Scene& operator=(const Scene&) = delete;
+    // Takes over everything from another one, numbers of entities and changes included.
+    void copyFrom(const Scene& other);
+    // Goes up when copyFrom has set the scene back. What changed since some version is then not known to those who were
+    // not set back along with it.
+    std::uint64_t epoch = 1;
 
     Entity create(std::string name = "Entity", Entity parent = kNoEntity, std::uint64_t uuid = 0);
     void destroy(Entity entity);  // Also destroys children.

@@ -397,6 +397,7 @@ private:
     std::vector<std::uint32_t> transparent_;
     std::uint64_t poolVersion_ = 0;
     std::uint64_t hierarchyVersion_ = 0;
+    std::uint64_t sceneEpoch_ = 0;
     std::vector<Entity> changed_;
     std::vector<std::uint32_t> skinnedSlots_;  // Shown or not.
     void retractInstance(std::size_t slot);

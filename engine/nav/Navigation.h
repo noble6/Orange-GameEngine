@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <unordered_map>
+#include <memory>
 #include <vector>
 
 #include "engine/physics/PhysicsWorld.h"
@@ -40,6 +41,7 @@ public:
     int lastExpanded() const { return expanded_; }
     float cell() const { return cell_; }
     double buildMs() const { return buildMs_; }
+    std::uint64_t version() const { return version_; }  // No two maps in one program have the same one.
     // For drawing: every walkable cell with its column and which sides are an edge.
     template <class Fn>
     void each(Fn&& fn) const {
@@ -104,6 +106,7 @@ private:
     std::vector<Region> regions_;
     std::vector<std::uint32_t> regionLinks_;
     double buildMs_ = 0;
+    std::uint64_t version_ = 0;
 
     // Search state, reused. A stamp instead of clearing.
     struct Node {
@@ -134,7 +137,16 @@ public:
     std::uint64_t nextPick() { return ++picks_ * 0x9E3779B97F4A7C15ull; }
     NavMap map;
 
+    struct State {
+        std::vector<Entity> waiting, arrived;
+        std::uint64_t picks = 0, updates = 0;
+        std::shared_ptr<const NavMap> map;
+    };
+    void keep(State& out) const;  // The map is large, and only copied again after it has changed.
+    void putBack(const State& state);
+
 private:
+    mutable std::shared_ptr<const NavMap> copy_;
     static constexpr int kBudget = 20000;  // Cells looked at per tick. More requests wait for the next one.
     std::vector<Entity> waiting_;
     std::vector<Entity> arrived_;

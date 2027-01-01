@@ -75,6 +75,7 @@ public:
 
     const std::vector<CollisionEvent>& events() const { return events_; }
     const PhysicsStats& stats() const { return stats_; }
+    std::size_t bodyCount() const { return bodies_.size(); }
 
 private:
     friend class NavMap;  // Looks at the static bodies.

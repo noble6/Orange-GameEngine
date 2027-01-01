@@ -32,6 +32,7 @@
 #include "engine/runtime/SceneAudit.h"
 #include "engine/net/Session.h"
 #include "engine/runtime/World.h"
+#include "engine/runtime/WorldState.h"
 #include "engine/script/ScriptGraph.h"
 #include "engine/water/Water.h"
 
@@ -1446,6 +1447,87 @@ void testLuaOrder() {
 }
 
 // A session with real input, seen again, taken over, written to a file, and compared after a script changed.
+// A moment of a whole game is kept and put back, and the game goes on from it as it did the first time.
+void testWorldState() {
+    const bool pooled = std::exchange(ScriptMemory::pooled, true);
+    for (const char* game : {"templates/first_person", "templates/third_person", "templates/top_down", "templates/island", "samples"}) {
+        std::error_code ec;
+        const fs::path root = fs::path(ORANGE_PROJECTS) / game;
+        for (const auto& entry : fs::directory_iterator(root / "scenes", ec)) {
+            if (entry.path().extension() != ".scene") continue;
+            const std::string name = std::string(game) + "/" + entry.path().filename().string();
+            World w;
+            w.assets.setRoot(root);
+            w.saves.frozen = true;
+            std::ifstream project(root / "project.json");
+            w.input.setActions(Json::parse(project, nullptr, false).value("input", Json::object()));
+            CHECK(w.scene.loadFile(entry.path().string()));
+            Tape tape;
+            tape.record(w, 42);
+            w.saves.frozen = true;
+            const auto press = [&](int tick) {
+                unsigned dice = static_cast<unsigned>(tick / 11) * 2654435761u;
+                for (const char* key : {"W", "A", "D", "S", "Space", "F", "Return", "Left Shift"}) {
+                    dice = dice * 1664525u + 1013904223u;
+                    w.input.setKey(Input::scancode(key), (dice >> 16) % 5 < 2);
+                }
+                w.input.setButton(1, (dice >> 9) % 3 == 0);
+                w.input.addMouse(static_cast<float>(dice >> 12 & 7) - 3, 1);
+            };
+            // Everything that can be written down, and the memory of the scripts byte by byte. Only what Lua keeps at the
+            // start is left out: there it notes at which address of the engine it has seen a text.
+            constexpr std::size_t kHead = 4096;
+            // Lua's text buffers leave addresses of the C stack behind, which the address sanitizer moves around.
+#if defined(__SANITIZE_ADDRESS__)
+            constexpr bool kBytes = false;
+#else
+            constexpr bool kBytes = true;
+#endif
+            const auto all = [&] {
+                WorldState now;
+                CHECK(w.keep(now));
+                const std::string scene = (w.ticks % 8 == 0 ? w.scene.save().dump() : std::string()) + w.saves.values.dump() + std::to_string(w.particles.count()) + std::to_string(w.ui.size());
+                return std::array{ImportCache::hash(scene.data(), scene.size(), 1), kBytes ? ImportCache::hash(now.scripts.image.bytes.data() + kHead, now.scripts.image.bytes.size() - kHead, 1) : 0, w.fingerprint()};
+            };
+            std::map<int, WorldState> moments;
+            std::vector<std::array<std::uint64_t, 3>> first;
+            constexpr int kTicks = 420;
+            for (int t = 0; t < kTicks; ++t) {
+                if (t == 5 || t == 130 || t == 290) CHECK(w.keep(moments[t]));
+                press(t);
+                w.tick();
+                first.push_back(all());
+            }
+            const int errors = w.scripts.errors();
+            for (const int from : {290, 5, 130, 5}) {
+                w.tape = nullptr;
+                w.putBack(moments.at(from));
+                int wrong = -1;
+                for (int t = from; t < std::min(from + 200, kTicks) && wrong < 0; ++t) {
+                    press(t);
+                    w.tick();
+                    const auto now = all();
+                    if (now != first[static_cast<std::size_t>(t)]) {
+                        wrong = t;
+                        std::printf("  %s from %d: tick %d differs in%s%s%s\n", name.c_str(), from, t, now[0] != first[static_cast<std::size_t>(t)][0] ? " scene" : "", now[1] != first[static_cast<std::size_t>(t)][1] ? " scripts" : "", now[2] != first[static_cast<std::size_t>(t)][2] ? " places" : "");
+                    }
+                }
+                CHECK(wrong < 0);
+            }
+            CHECK(w.scripts.errors() <= errors);
+            const auto begin = std::chrono::steady_clock::now();
+            WorldState timed;
+            w.keep(timed);
+            const double kept = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count();
+            const auto back = std::chrono::steady_clock::now();
+            w.putBack(timed);
+            std::printf("  %-36s %5zu entities, scripts %4zu kB, kept in %.2f ms, back in %.2f ms\n", name.c_str(), w.scene.entityCount(), timed.scripts.image.bytes.size() / 1024, kept, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - back).count());
+            w.stopPlay();
+        }
+    }
+    ScriptMemory::pooled = pooled;
+}
+
 void testTape() {
     const TempFolder folder("tape");
     fs::copy(fs::path(ORANGE_PROJECTS) / "templates" / "third_person", folder.path, fs::copy_options::recursive | fs::copy_options::overwrite_existing);
@@ -1498,6 +1580,49 @@ void testTape() {
     live(120);
     const std::uint64_t other = w.fingerprint();
     CHECK(tape.length() == 570 && other != end);
+
+    // With whole moments kept on the way, every tick is as it was, in whatever order they are visited.
+    {
+        const bool pooled = std::exchange(ScriptMemory::pooled, true);
+        World m;
+        m.assets.setRoot(folder.path);
+        m.saves.frozen = true;
+        CHECK(m.scene.loadFile((folder.path / "scenes" / "main.scene").string()));
+        Tape kept;
+        kept.marks = true;
+        kept.record(m, 77);
+        std::vector<std::uint64_t> seen{m.fingerprint()};
+        for (int i = 0; i < 1500; ++i) {
+            m.input.setKey(Input::scancode("W"), i % 100 < 70);
+            m.input.setKey(Input::scancode("Space"), i % 90 < 5);
+            m.input.addMouse(static_cast<float>(i % 7) - 2, 0);
+            m.tick();
+            seen.push_back(m.fingerprint());
+        }
+        CHECK(kept.markCount() == 5);
+        for (const std::uint32_t to : {1499u, 1u, 900u, 899u, 901u, 1203u, 300u, 450u}) {
+            if (!kept.jump(m, to) && to < kept.position()) kept.rewind(m);
+            CHECK(kept.position() <= to && to - kept.position() < 300);
+            while (kept.position() < to) m.tick();
+            CHECK(m.fingerprint() == seen[to] && kept.differs() == -1);
+        }
+        // What is done by hand is not on the tape, and must not be in what is kept.
+        kept.forget();
+        kept.rewind(m);
+        m.scene.transform(m.scene.find("Player")).position.y += 20;
+        kept.edited();
+        while (kept.position() < 650) m.tick();
+        CHECK(kept.markCount() == 0);
+        kept.rewind(m);
+        while (kept.position() < 650) m.tick();
+        CHECK(kept.markCount() == 3 && m.fingerprint() == seen[650]);
+        // Another future forgets what came after.
+        CHECK(kept.jump(m, 400));
+        kept.takeOver(m);
+        CHECK(kept.markCount() == 2 && kept.length() == 300);
+        m.stopPlay();
+        ScriptMemory::pooled = pooled;
+    }
 
     // Through a file, in a world of its own.
     const std::string file = (folder.path / "session.tape").string();
@@ -4272,7 +4397,7 @@ void testNavigation() {
 }
 
 const std::pair<const char*, void (*)()> kTests[] = {{"scene", testScene}, {"prefabs", testPrefabs}, {"serialization", testSerialization}, {"physics", testPhysics}, {"characters", testCharacters}, {"mesh_colliders", testMeshColliders}, {"animation", testAnimation}, {"animation_graph", testAnimationGraph}, {"terrain", testTerrain}, {"scatter", testScatter}, {"decals", testDecals}, {"water", testWater}, {"sequence", testSequence}, {"ragdoll", testRagdoll}, {"limbs", testLimbs}, {"crowd", testCrowd}, {"body_tree", testBodyTree}, {"body_changes", testBodyChanges}, {"zones", testZones}, {"stages", testStages}, {"particles", testParticles},
-    {"material_graph", testMaterialGraph}, {"sculpting", testSculpting}, {"flow", testFlow}, {"unwrapping", testUnwrapping}, {"text_field", testTextField}, {"bending_lods", testBendingLods}, {"shapes", testShapes}, {"paths", testPaths}, {"navigation_start", testNavigationStart}, {"together", testTogether}, {"lobby", testLobby}, {"strangers", testStrangers}, {"heap", testHeap}, {"tape", testTape}, {"lua_order", testLuaOrder}, {"island_game", testIslandGame}, {"navigation", testNavigation}, {"joints", testJoints}, {"audio", testAudio}, {"acoustics", testAcoustics}, {"scripts", testScripts}, {"script_budget", testScriptBudget}, {"script_kit", testScriptKit}, {"assets", testAssets}, {"textures", testTextures}, {"import", testImport}, {"blender_import", testBlenderImport}, {"shape_keys", testShapeKeys}, {"compressed_models", testCompressedModels}, {"import_hash", testHash}, {"jobs", testJobs},
+    {"material_graph", testMaterialGraph}, {"sculpting", testSculpting}, {"flow", testFlow}, {"unwrapping", testUnwrapping}, {"text_field", testTextField}, {"bending_lods", testBendingLods}, {"shapes", testShapes}, {"paths", testPaths}, {"navigation_start", testNavigationStart}, {"together", testTogether}, {"lobby", testLobby}, {"strangers", testStrangers}, {"heap", testHeap}, {"tape", testTape}, {"world_state", testWorldState}, {"lua_order", testLuaOrder}, {"island_game", testIslandGame}, {"navigation", testNavigation}, {"joints", testJoints}, {"audio", testAudio}, {"acoustics", testAcoustics}, {"scripts", testScripts}, {"script_budget", testScriptBudget}, {"script_kit", testScriptKit}, {"assets", testAssets}, {"textures", testTextures}, {"import", testImport}, {"blender_import", testBlenderImport}, {"shape_keys", testShapeKeys}, {"compressed_models", testCompressedModels}, {"import_hash", testHash}, {"jobs", testJobs},
                                                      {"render_graph", testRenderGraph}, {"audit", testAudit}, {"determinism", testDeterminism}, {"frame_rate", testFrameRate}};
 
 }  // namespace

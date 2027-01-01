@@ -1450,7 +1450,7 @@ bool SceneRenderer::updateInstances(World& world) {
     Pool<MeshRenderer>& pool = scene.pool<MeshRenderer>();
     changed_.clear();
     std::vector<Entity> moved;
-    if (poolVersion_ == 0 || instanceMaterialVersion_ != assets_->materialVersion - assets_->textureArrivals || instanceMeshVersion_ != assets_->meshVersion) return false;
+    if (poolVersion_ == 0 || sceneEpoch_ != scene.epoch || instanceMaterialVersion_ != assets_->materialVersion - assets_->textureArrivals || instanceMeshVersion_ != assets_->meshVersion) return false;
     if (!pool.changes().since(poolVersion_, changed_) || !scene.hierarchy.since(hierarchyVersion_, moved)) return false;
     for (const Entity e : moved) {
         if (scene.valid(e)) scene.collectSubtree(e, changed_);
@@ -1506,6 +1506,7 @@ void SceneRenderer::syncInstances(World& world, Frame& frame) {
     }
     poolVersion_ = pool.version();
     hierarchyVersion_ = scene.hierarchy.version();
+    sceneEpoch_ = scene.epoch;
     paletteLayout_ = world.animation.layoutVersion();
     instanceMaterialVersion_ = assets_->materialVersion - assets_->textureArrivals;
     instanceMeshVersion_ = assets_->meshVersion;

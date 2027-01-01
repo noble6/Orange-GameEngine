@@ -170,7 +170,7 @@ int Editor::selfTest() {
     select(s.find("Sun"));
     const auto end = static_cast<std::int64_t>(tape_.position());
     const float endHeight = high();
-    check(end > 20 && tape_.mode() == Tape::Record, "a play session is recorded");
+    check(end > 20 && tape_.mode() == Tape::Record && (tape_.markCount() == 1 || !ScriptMemory::pooled), "a play session is recorded");
     seek(end / 2);
     settle();
     const float halfHeight = high();

@@ -75,6 +75,7 @@ void NavMap::clear() {
     tileHeights_.clear();
     tileCounts_.clear();
     width_ = depth_ = 0;
+    version_ = 0;
 }
 
 void NavMap::build(Scene& scene, AssetLibrary& assets, const NavArea& settings, const Vec3& middle) {
@@ -112,6 +113,8 @@ void NavMap::rebuild(Scene& scene, AssetLibrary& assets, const Vec3& lo, const V
         sample(world, waters, x, z, tileHeights_[t], tileCounts_[t]);
     });
     assemble();
+    static std::atomic<std::uint64_t> versions{0};
+    version_ = ++versions;
     buildMs_ = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count();
 }
 

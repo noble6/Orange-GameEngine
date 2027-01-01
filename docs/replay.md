@@ -14,7 +14,7 @@ The simulation is deterministic: the same scene and the same input give the same
 
 The checkbox at the right end turns step 4 off. A yellow line on the timeline marks where things were first seen to go another way than in the recording. After a change that is expected.
 
-Going back runs the game again from the start of the session, as fast as the computer can. How long that takes depends on the game: a minute of Beacon Island takes about a second.
+While the game runs, the editor keeps whole moments of it: every body, script variable, waiting task and spark. Going somewhere starts at the last one before it. In a session of five minutes of Beacon Island that takes 45 ms on average and 108 ms at most on an i9-10900K, and keeping a moment takes 0.2 ms. There are never more than 40 of them or 400 MB, so they lie further apart the longer the session is. Only after a change to a script does the session run again from its start.
 
 ## Recordings
 

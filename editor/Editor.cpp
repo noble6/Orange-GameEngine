@@ -372,6 +372,7 @@ void Editor::play() {
     world_.paused = false;
     world_.quitRequested = false;
     inputSetup_.actions = world_.input.actions;
+    tape_.marks = true;
     tape_.record(world_, 1234);
     seekTarget_ = -1;
     gameFocused_ = true;
@@ -458,7 +459,10 @@ void Editor::record(const std::string& label, const Snapshot& before, const std:
 }
 
 void Editor::push(Change change) {
-    if (playing()) return;  // Play mode edits are thrown away on stop.
+    if (playing()) {  // Play mode edits are thrown away on stop.
+        tape_.edited();
+        return;
+    }
     ++edits_;
     if (savedAt_ > undo_.size()) savedAt_ = static_cast<std::size_t>(-1);  // The saved state was in the redo branch.
     undo_.push_back(std::move(change));
@@ -1669,7 +1673,10 @@ RenderView Editor::frame(float dt) {
         pollBlends();
         world_.assets.pollChanges(!playing());
         if (playing()) {
-            if (world_.scripts.reloadChanged() > 0 && world_.paused && rerunOnChange_ && tape_.position() > 0) seek(seekTarget_ >= 0 ? seekTarget_ : tape_.position(), true);
+            if (world_.scripts.reloadChanged() > 0) {
+                tape_.forget();  // The moments that were kept still know the old scripts.
+                if (world_.paused && rerunOnChange_ && tape_.position() > 0) seek(seekTarget_ >= 0 ? seekTarget_ : tape_.position(), true);
+            }
         }
         else if (world_.prefabsChanged()) refreshPrefabs();
         pollShaders();

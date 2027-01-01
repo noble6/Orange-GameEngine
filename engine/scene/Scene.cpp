@@ -52,6 +52,23 @@ std::uint64_t Scene::newUuid() {
     }
 }
 
+void Scene::copyFrom(const Scene& o) {
+    environment = o.environment;
+    structureVersion = o.structureVersion;
+    hierarchy = o.hierarchy;
+    pools_ = o.pools_;
+    generations_ = o.generations_;
+    alive_ = o.alive_;
+    free_ = o.free_;
+    roots_ = o.roots_;
+    dirty_ = o.dirty_;
+    moved_ = o.moved_;
+    byUuid_ = o.byUuid_;
+    uuidState_ = o.uuidState_;
+    transformEpoch_ = o.transformEpoch_;
+    ++epoch;
+}
+
 Entity Scene::create(std::string name, Entity parent, std::uint64_t uuid) {
     std::uint32_t index;
     if (!free_.empty()) {

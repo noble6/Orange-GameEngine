@@ -40,6 +40,7 @@ struct CameraView {
 // A scene plus everything needed to run it. The simulation advances in fixed 60 Hz ticks; drawing
 // interpolates between the last two, so motion is smooth at any refresh rate and runs stay reproducible.
 class Session;
+struct WorldState;
 
 class World {
 public:
@@ -151,6 +152,23 @@ public:
 
     void flushDestroyed();  // Carries out requestDestroy now.
 
+    // Between two ticks. False if this cannot be done.
+    bool keep(WorldState& out) const;
+    void putBack(const WorldState& state);
+    struct SourceVoice {
+        std::uint32_t id = 0;
+        float volume = 0;
+        float pitch = 0;
+    };
+    struct Private {
+        Json playerCopy, cameraCopy;
+        std::vector<Entity> interpolated, destroyQueue;
+        std::string nextScene;
+        int sinceSave = 0;
+        unsigned seed = 0;
+        std::unordered_map<Entity, SourceVoice> voices;
+    };
+
 private:
     void placePlayer(Player& player);
     void endInput();
@@ -174,11 +192,6 @@ private:
     std::unordered_map<std::string, std::filesystem::file_time_type> sourceTimes_;
     std::uint64_t models_ = 1;  // How often models had been read again by then.
     std::vector<std::string> loadingPrefabs_;
-    struct SourceVoice {
-        std::uint32_t id = 0;
-        float volume = 0;
-        float pitch = 0;
-    };
     std::unordered_map<Entity, SourceVoice> voices_;  // Of every AudioSource, 0 if it is silent.
     std::vector<std::pair<Entity, std::uint32_t>> carried_;  // Sounds that go where an entity goes.
 };

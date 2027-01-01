@@ -363,7 +363,7 @@ void Editor::drawNavigation() {
         seen = navBuilt_;
     } else {
         navBuilt_ = 0;
-        seen = seen / 30 * 2 + 1;
+        seen = (seen / 30 + s.epoch * 1000003u) * 2 + 1;
     }
     if (seen != navSeen_) {
         navSeen_ = seen;

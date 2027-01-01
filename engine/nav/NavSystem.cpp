@@ -8,6 +8,20 @@
 
 namespace orange {
 
+void NavSystem::keep(State& out) const {
+    if (copy_ == nullptr || copy_->version() != map.version()) copy_ = std::make_shared<const NavMap>(map);
+    out = {waiting_, arrived_, picks_, updates_, copy_};
+}
+
+void NavSystem::putBack(const State& s) {
+    waiting_ = s.waiting;
+    arrived_ = s.arrived;
+    picks_ = s.picks;
+    updates_ = s.updates;
+    if (map.version() != s.map->version()) map = *s.map;
+    copy_ = s.map;
+}
+
 void NavSystem::stop() {
     map.clear();
     waiting_.clear();

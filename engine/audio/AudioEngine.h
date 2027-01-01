@@ -73,7 +73,13 @@ public:
     void stop(std::uint32_t voice, float fade = 0.01f);
     // One piece at a time. A new one fades in while the old one fades out, the same one just goes on.
     void music(const std::string& clip, float volume, float fade);
+    const std::string& playingMusic(float* volume) const {
+        *volume = musicVolume_;
+        return musicName_;
+    }
     void stopAll(bool butMusic = false);
+    std::uint32_t ids() const { return nextId_; }  // The number that the next sound gets.
+    void setIds(std::uint32_t next) { nextId_ = next; }
     void setListener(const Vec3& position, const Vec3& right);
     void setRoom(const RoomSound& room);
     void setPaused(bool paused);
@@ -140,6 +146,7 @@ private:
     std::uint32_t nextId_ = 1;
     std::uint32_t music_ = 0;
     std::string musicName_;
+    float musicVolume_ = 1;
     Vec3 listener_{};
     Vec3 listenerRight_{1, 0, 0};
     bool paused_ = false;

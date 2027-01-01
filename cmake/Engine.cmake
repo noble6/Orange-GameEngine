@@ -119,7 +119,7 @@ add_library(orange_engine STATIC
     engine/render/TextureStreaming.cpp
     engine/runtime/Input.cpp
     engine/runtime/Tape.cpp
-    engine/runtime/World.cpp
+    engine/runtime/World.cpp engine/runtime/WorldState.cpp
     engine/runtime/Zones.cpp
     engine/net/Session.cpp
     engine/runtime/Project.cpp

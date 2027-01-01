@@ -72,6 +72,26 @@ public:
     World& world() { return world_; }
 
 private:
+    struct Class {
+        int ref = -2;
+        std::filesystem::file_time_type modified{};
+        std::vector<int> nodes;  // For each line, if it is made of nodes.
+        bool marked = false;
+    };
+
+public:
+    // All that scripts know. Not in the middle of a call.
+    struct State {
+        std::shared_ptr<ScriptMemory> memory;
+        ScriptMemory::Image image;
+        lua_State* lua = nullptr;
+        std::unordered_map<std::string, Class> classes;
+        int errors = 0;
+    };
+    bool keep(State& out) const;
+    void putBack(const State& state);
+
+private:
     bool ensureInstance(Entity e);
     int loadClass(const std::string& file);
     // file and method are for the message if it fails.
@@ -80,14 +100,8 @@ private:
     void callMethod(Entity e, const char* method, int extraArgs);
 
     World& world_;
-    std::unique_ptr<ScriptMemory> memory_;
+    std::shared_ptr<ScriptMemory> memory_;
     lua_State* lua_ = nullptr;
-    struct Class {
-        int ref = -2;
-        std::filesystem::file_time_type modified{};
-        std::vector<int> nodes;  // For each line, if it is made of nodes.
-        bool marked = false;
-    };
     std::unordered_map<std::string, Class> classes_;
     std::string flowNames(std::string text);
     std::string watched_;

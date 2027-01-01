@@ -1744,7 +1744,7 @@ void ScriptEngine::start(unsigned seed) {
     seen_.clear();
     flowTrouble_.clear();
     errors_ = 0;
-    memory_ = std::make_unique<ScriptMemory>();
+    memory_ = std::make_shared<ScriptMemory>();
     lua_ = lua_newstate(ScriptMemory::allocate, memory_.get());
     lua_State* L = lua_;
     *static_cast<ScriptEngine**>(lua_getextraspace(L)) = this;
@@ -1847,6 +1847,27 @@ void ScriptEngine::start(unsigned seed) {
     lua_pushinteger(L, 0);
     lua_call(L, 2, 0);
     lua_pop(L, 1);
+}
+
+bool ScriptEngine::keep(State& out) const {
+    if (lua_ == nullptr || depth_ > 0 || !memory_->keep(out.image)) return false;
+    out.memory = memory_;
+    out.lua = lua_;
+    out.classes = classes_;
+    out.errors = errors_;
+    return true;
+}
+
+// Also brings back a Lua state that was closed since then: its memory is still there, and gets its content again.
+void ScriptEngine::putBack(const State& state) {
+    if (lua_ != nullptr && lua_ != state.lua) lua_close(lua_);
+    memory_ = state.memory;
+    memory_->putBack(state.image);
+    lua_ = state.lua;
+    classes_ = state.classes;
+    errors_ = state.errors;
+    current_ = kNoEntity;
+    seen_.clear();
 }
 
 void ScriptEngine::stop() {

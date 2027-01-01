@@ -20,6 +20,7 @@ void Editor::seek(std::int64_t tick, bool again) {
         seekTarget_ = -1;
         return;
     }
+    if (again) tape_.forget();  // Scripts are not what they were.
     if (again || tick < tape_.position()) {
         std::vector<std::uint64_t> ids;
         for (const Entity e : selection_) {
@@ -28,7 +29,10 @@ void Editor::seek(std::int64_t tick, bool again) {
         // What was selected may only appear later on, so it is looked up when the seek is done.
         if (seekTarget_ < 0) seekSelection_ = std::move(ids);
         selection_.clear();
-        tape_.rewind(world_);
+        if (!tape_.jump(world_, static_cast<std::uint32_t>(tick))) tape_.rewind(world_);
+        world_.paused = true;
+    } else {
+        tape_.jump(world_, static_cast<std::uint32_t>(tick));
         world_.paused = true;
     }
     seekTarget_ = tick;

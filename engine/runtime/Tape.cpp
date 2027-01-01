@@ -12,6 +12,7 @@
 
 #include "engine/core/Log.h"
 #include "engine/runtime/World.h"
+#include "engine/runtime/WorldState.h"
 
 namespace orange {
 namespace {
@@ -88,6 +89,9 @@ bool applyRuns(const std::vector<std::uint8_t>& in, std::size_t& cursor, std::ve
 
 void Tape::record(World& world, unsigned seed) {
     closeFile();
+    marked_.clear();
+    markEvery_ = 300;
+    clean_ = true;
     start_ = Json{{"scene", world.scene.save()}, {"seed", seed}, {"saves", world.saves.values}, {"actions", world.input.saveActions()}, {"volume", world.audio.masterVolume}, {"volumes", world.audio.groupVolume}};
     data_.clear();
     cursor_ = position_ = length_ = 0;
@@ -99,6 +103,45 @@ void Tape::record(World& world, unsigned seed) {
     world.tape = this;
 }
 
+Tape::Tape() = default;
+Tape::~Tape() { closeFile(); }
+
+void Tape::mark(World& world) {
+    const auto after = std::lower_bound(marked_.begin(), marked_.end(), position_, [](const Mark& m, std::uint32_t p) { return m.position < p; });
+    if (after != marked_.end() && after->position == position_) return;
+    Mark m{position_, cursor_, state_, std::make_shared<WorldState>(), 0};
+    if (!world.keep(*m.world)) return;
+    m.bytes = m.world->bytes();
+    marked_.insert(after, std::move(m));
+    const auto all = [&] {
+        std::size_t sum = 0;
+        for (const Mark& k : marked_) sum += k.bytes;
+        return sum;
+    };
+    while (marked_.size() > 2 && (marked_.size() > kMarks || all() > kMarkBytes)) {
+        markEvery_ *= 2;
+        std::erase_if(marked_, [&](const Mark& k) { return k.position % markEvery_ != 0; });
+    }
+}
+
+bool Tape::jump(World& world, std::uint32_t tick) {
+    const auto after = std::upper_bound(marked_.begin(), marked_.end(), tick, [](std::uint32_t p, const Mark& m) { return p < m.position; });
+    if (after == marked_.begin()) return false;
+    const Mark& m = *std::prev(after);
+    if (tick >= position_ && m.position <= position_) return false;
+    closeFile();
+    world.putBack(*m.world);
+    cursor_ = m.cursor;
+    position_ = m.position;
+    state_ = m.state;
+    clean_ = true;
+    if (differs_ > position_) differs_ = -1;
+    mode_ = Replay;
+    world.saves.frozen = true;
+    world.tape = this;
+    return true;
+}
+
 void Tape::rewind(World& world) {
     if (empty()) return;
     closeFile();
@@ -108,12 +151,14 @@ void Tape::rewind(World& world) {
     cursor_ = position_ = 0;
     state_.clear();
     differs_ = -1;
+    clean_ = true;
     mode_ = Replay;
     world.saves.frozen = true;
     world.tape = this;
 }
 
 void Tape::takeOver(World& world) {
+    std::erase_if(marked_, [&](const Mark& m) { return m.position > position_; });
     data_.resize(cursor_);
     length_ = position_;
     mode_ = Record;
@@ -139,6 +184,7 @@ bool Tape::readTick(std::vector<std::uint8_t>& state) {
 
 void Tape::before(World& world) {
     if (mode_ == Off) return;
+    if (marks && clean_ && differs_ < 0 && position_ % markEvery_ == 0) mark(world);
     std::vector<std::uint8_t> now = world.input.state();
     float aspect = world.aspect;
     now.resize(now.size() + sizeof aspect);
@@ -240,6 +286,8 @@ bool Tape::load(const std::string& path, std::string* error) {
     if (!start.is_object() || !start.contains("scene") || !start["scene"].is_object()) return fail("the start of it is damaged");
     closeFile();
     start_ = std::move(start);
+    marked_.clear();
+    markEvery_ = 300;
     data_.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
     mode_ = Off;
     position_ = length_ = 0;
