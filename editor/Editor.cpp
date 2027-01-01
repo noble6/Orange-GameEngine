@@ -470,6 +470,10 @@ void Editor::apply(const Change& change, bool forward) {
         applyTerrain(change, forward);
         return;
     }
+    if (!change.sculptedTo.empty()) {
+        movePoints(change.shape, forward ? change.sculptedTo : change.sculptedFrom);
+        return;
+    }
     if (!change.shape.empty()) {
         if (const auto& state = forward ? change.shapeAfter : change.shapeBefore; state != nullptr) {
             showShape(change.shape, *state, true);

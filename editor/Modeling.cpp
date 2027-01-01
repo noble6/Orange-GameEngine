@@ -305,6 +305,7 @@ void Editor::adjustStep() {
 
 void Editor::settleModel() {
     endLive(false);
+    endSculptStroke();
     boxing_ = false;
     if (modelDrag_) {
         modelDrag_ = false;
@@ -633,6 +634,19 @@ void Editor::modelActions() {
         modelHint_ = "Only a mesh without bones and with less than 60,000 triangles can become a shape";
         modelHintUntil_ = ImGui::GetTime() + 5;
     }, [this] { return !playing() && world_.scene.valid(primary()) && world_.scene.get<MeshRenderer>(primary()) != nullptr && editedShape() == nullptr; });
+    add("Sculpt", ICON_FA_PAINTBRUSH, ImGuiKey_V, [this] {
+        const bool on = modelTool_ != 3;
+        if (on && !modeling_) setModeling(true);
+        settleModel();
+        modelTool_ = on ? 3 : 0;
+        modelLine_.clear();
+    }, [this] { return !playing() && editedShape() != nullptr; });
+    add("Finer everywhere", "", 0, change("Finer everywhere", [](ShapeState& s) {
+        PolySelection all;
+        for (std::size_t f = 0; f < s.mesh.faces.size(); ++f) all.faces.push_back(static_cast<int>(f));
+        s.picked.clear();
+        return s.mesh.faces.size() < 250000 && s.mesh.subdivide(all, 1);
+    }), shape);
     add("Draw a footprint", ICON_FA_PENCIL, 0, [this] {
         settleModel();
         modelTool_ = 2;
@@ -1008,6 +1022,7 @@ PolySelection Editor::modelBox(const ImVec2& origin, const ImVec2& size, const I
 bool Editor::modelView(const ImVec2& origin, const ImVec2& size, bool hovered) {
     panelVisible_["Viewport"] = hovered;
     const ImGuiIO& io = ImGui::GetIO();
+    if (!sculptShape_.empty() && !(modelTool_ == 3 && modelActive() && editedShape()->name == sculptShape_)) leaveSculpture();
     if (fieldBase_ != nullptr && !ImGui::IsAnyItemActive()) {
         pushShape(fieldLabel_, fieldShape_, fieldBase_);
         fieldBase_.reset();
@@ -1075,6 +1090,7 @@ bool Editor::modelView(const ImVec2& origin, const ImVec2& size, bool hovered) {
         if (modelLive_ || modelDrag_) settleModel();
         return false;
     }
+    if (modelTool_ == 3) return sculptView(origin, size, hovered);
     Entity e = kNoEntity;
     ShapeAsset* s = editedShape(&e);
     modelCache();
@@ -1284,6 +1300,11 @@ void Editor::modelOverlay(const ImVec2& origin, const ImVec2& size) {
     const ShapeAsset* s = modelActive() ? editedShape(&e) : nullptr;
     if (s == nullptr) {
         if (ImGui::GetTime() < modelHintUntil_) hint(modelHint_, 14);
+        list->PopClipRect();
+        return;
+    }
+    if (modelTool_ == 3) {
+        sculptOverlay(origin, size);
         list->PopClipRect();
         return;
     }

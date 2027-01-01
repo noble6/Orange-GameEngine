@@ -14,6 +14,7 @@
 #include <string>
 #include <vector>
 
+#include "engine/geometry/Sculpt.h"
 #include "engine/runtime/App.h"
 #include "engine/runtime/Project.h"
 #include "engine/runtime/SceneAudit.h"
@@ -72,6 +73,7 @@ struct Change {
     std::string shape;
     std::shared_ptr<const ShapeState> shapeBefore;
     std::shared_ptr<const ShapeState> shapeAfter;
+    std::vector<std::pair<int, Vec3>> sculptedFrom, sculptedTo;  // Or only points that moved.
     std::uint64_t step = 0;  // The modeling tool that did it, if its numbers can be changed.
 };
 
@@ -271,6 +273,15 @@ private:
     void makeShapeOwn();
     void modelActions();
     void drawModel();    // ModelPanel.cpp
+
+    // Sculpting.cpp
+    bool sculptView(const ImVec2& origin, const ImVec2& size, bool hovered);
+    bool sculptReady(ShapeAsset& s);
+    void endSculptStroke();
+    void leaveSculpture();
+    void movePoints(const std::string& shape, const std::vector<std::pair<int, Vec3>>& to);
+    void sculptOverlay(const ImVec2& origin, const ImVec2& size);
+    void drawSculptPanel(const ShapeAsset& s);
 
     // NodePanel.cpp
     struct Wire {
@@ -571,7 +582,17 @@ private:
     ImVec2 boxFrom_{};
     bool boxTwice_ = false;
     bool modelXray_ = false;
-    int modelTool_ = 0;           // 1: cut along a line, 2: draw a footprint.
+    Sculptor sculptor_;
+    SculptBrush sculptBrush_;
+    std::string sculptShape_;     // What the sculptor knows, and shows without detail levels.
+    std::uint64_t sculptRevision_ = 0;
+    bool sculptRefine_ = false;   // The brush makes faces finer.
+    bool sculptStroke_ = false;
+    std::set<int> sculptFaces_;   // To be made finer.
+    int sculptFace_ = -1;         // Under the mouse.
+    Vec3 sculptAt_{}, sculptNormal_{}, sculptFrom_{};  // In the space of the object.
+    ImVec2 sculptMouse_{};
+    int modelTool_ = 0;           // 1: cut along a line, 2: draw a footprint, 3: sculpt.
     std::vector<Vec3> modelLine_;
     PolyRecipe shapeRecipe_;
     float drawHeight_ = 3;

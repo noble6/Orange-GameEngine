@@ -22,6 +22,7 @@
 #include <chrono>
 #include <thread>
 
+#include "engine/geometry/Sculpt.h"
 #include "engine/assets/ImportCache.h"
 #include "engine/core/Jobs.h"
 #include "engine/core/Log.h"
@@ -2669,6 +2670,131 @@ void testParticles() {
 }
 
 // Materials made of nodes: what a program works out, what it leaves out, and what it refuses.
+void testSculpting() {
+    const auto equal = [](const Vec3& x, const Vec3& y) { return lengthSquared(x - y) == 0; };
+    const auto allEqual = [&](const std::vector<Vec3>& x, const std::vector<Vec3>& y) { return std::equal(x.begin(), x.end(), y.begin(), y.end(), equal); };
+    PolyRecipe r;
+    r.kind = PolyRecipe::Box;
+    PolyMesh m = make(r);
+    for (Vec3& p : m.points) p.y -= 1;  // Around the origin.
+    PolySelection all;
+    for (int k = 0; k < 5; ++k) {
+        all.clear();
+        for (std::size_t f = 0; f < m.faces.size(); ++f) all.faces.push_back(static_cast<int>(f));
+        m.subdivide(all, 1);
+    }
+    const PolyMesh box = m;
+    Sculptor sculptor;
+    sculptor.reset(m);
+    float distance = 100;
+    const int top = sculptor.ray(m, {0.01f, 5, 0.01f}, {0, -1, 0}, distance);
+    CHECK(top >= 0 && near(distance, 4, 1e-4f) && m.normal(top).y > 0.99f);
+    distance = 3;
+    CHECK(sculptor.ray(m, {0.01f, 5, 0.01f}, {0, -1, 0}, distance) < 0);
+
+    SculptBrush b;
+    b.radius = 0.5f;
+    b.strength = 1;
+    const auto volume = m.volume();
+    for (int i = 0; i < 20; ++i) CHECK(sculptor.dab(m, b, {0, 1, 0}, top, 1 / 60.0f));
+    CHECK(m.volume() > volume + 0.01f && m.check().empty() && m.closed());
+    for (std::size_t i = 0; i < m.points.size(); ++i) {
+        const Vec3 d = m.points[i] - box.points[i];
+        if (std::hypot(box.points[i].x, box.points[i].z) >= 0.5f || box.points[i].y < 0.99f) CHECK(lengthSquared(d) == 0);
+        else CHECK(d.y >= 0 && std::fabs(d.x) < 0.02f);
+    }
+    // What moved can be put back.
+    const auto moved = sculptor.moved(m);
+    CHECK(!moved.empty() && moved.size() < 300);
+    PolyMesh back = m;
+    for (const auto& [p, was] : moved) back.points[static_cast<std::size_t>(p)] = was;
+    CHECK(allEqual(back.points, box.points));
+
+    // Smoothing takes the bump away again, and lowering makes a dent.
+    const float bump = m.volume();
+    b.mode = SculptBrush::Smooth;
+    for (int i = 0; i < 60; ++i) sculptor.dab(m, b, {0, 1, 0}, top, 1 / 60.0f);
+    CHECK(m.volume() < bump);
+    b.mode = SculptBrush::Raise;
+    b.lower = true;
+    PolyMesh dent = box;
+    sculptor.reset(dent);
+    for (int i = 0; i < 20; ++i) sculptor.dab(dent, b, {0, 1, 0}, top, 1 / 60.0f);
+    CHECK(dent.volume() < volume - 0.01f);
+
+    // A wall thinner than the brush: only the side that was touched moves.
+    PolyMesh wall = box;
+    for (Vec3& p : wall.points) p.y *= 0.05f;
+    sculptor.reset(wall);
+    b.lower = false;
+    distance = 100;
+    const int face = sculptor.ray(wall, {0.01f, 5, 0.01f}, {0, -1, 0}, distance);
+    const PolyMesh thin = wall;
+    for (int i = 0; i < 10; ++i) sculptor.dab(wall, b, {0, 0.05f, 0}, face, 1 / 60.0f);
+    for (std::size_t i = 0; i < wall.points.size(); ++i) {
+        if (thin.points[i].y < 0) CHECK(equal(wall.points[i], thin.points[i]));
+    }
+
+    // Both sides alike.
+    PolyMesh twin = box;
+    sculptor.reset(twin);
+    b.mirror = true;
+    b.radius = 0.3f;
+    distance = 100;
+    const int right = sculptor.ray(twin, {0.51f, 5, 0.02f}, {0, -1, 0}, distance);
+    for (int i = 0; i < 10; ++i) sculptor.dab(twin, b, {0.5f, 1, 0}, right, 1 / 60.0f);
+    const auto height = [&](float x) {
+        float d = 100;
+        return sculptor.ray(twin, {x, 5, 0.013f}, {0, -1, 0}, d) >= 0 ? 5 - d : 0;
+    };
+    CHECK(height(0.47f) > 1.01f && near(height(0.47f), height(-0.47f), 0.002f) && near(height(0.013f), 1, 1e-4f));
+
+    // Grab follows the mouse back and forth without leaving anything behind.
+    PolyMesh pulled = box;
+    sculptor.reset(pulled);
+    b = {};
+    b.mode = SculptBrush::Grab;
+    sculptor.grab(pulled, b, {0, 1, 0}, top, {0, 1, 0});
+    CHECK(pulled.volume() > volume + 0.05f);
+    sculptor.grab(pulled, b, {0, 1, 0}, top, {});
+    CHECK(allEqual(pulled.points, box.points));
+
+    // The quick picture is the one that PolyMesh makes, before and after touching it.
+    PolyMesh quick = box;
+    quick.smooth = 180;
+    for (std::size_t f = 0; f < quick.faces.size(); ++f) quick.faces[f].slot = quick.center(static_cast<int>(f)).x > 0 ? 1 : 0;
+    sculptor.reset(quick);
+    std::vector<MeshAsset> meshes;
+    sculptor.build(quick, meshes);
+    CHECK(meshes.size() == 2);
+    b = {};
+    b.strength = 1;
+    const auto alike = [&](const PackedVertex& x, const PackedVertex& y) {
+        return equal(x.position, y.position) && std::abs(x.normal[0] - y.normal[0]) < 40 && std::abs(x.normal[1] - y.normal[1]) < 40 && x.uv[0] == y.uv[0] && x.uv[1] == y.uv[1];
+    };
+    for (std::size_t k = 0; k < meshes.size(); ++k) {
+        std::vector<SourceVertex> v;
+        std::vector<std::uint32_t> idx;
+        quick.build(static_cast<int>(k), v, idx);
+        CHECK(idx.size() == meshes[k].indices.size());
+        for (std::size_t i = 0; i < std::min(idx.size(), meshes[k].indices.size()); ++i) CHECK(alike(AssetLibrary::pack(v[idx[i]]), meshes[k].vertices[meshes[k].indices[i]]));
+    }
+    std::vector<MeshAsset*> shown{&meshes[0], &meshes[1]};
+    for (int i = 0; i < 5; ++i) {
+        CHECK(sculptor.dab(quick, b, {0, 1, 0}, top, 1 / 60.0f));
+        const std::vector<bool> changed = sculptor.refresh(quick, shown);
+        CHECK(changed[0] && changed[1]);
+    }
+    Sculptor other;
+    other.reset(quick);
+    std::vector<MeshAsset> afresh;
+    other.build(quick, afresh);
+    for (std::size_t k = 0; k < meshes.size(); ++k) {
+        CHECK(afresh[k].vertices.size() == meshes[k].vertices.size());
+        for (std::size_t i = 0; i < std::min(afresh[k].vertices.size(), meshes[k].vertices.size()); ++i) CHECK(alike(afresh[k].vertices[i], meshes[k].vertices[i]));
+    }
+}
+
 void testMaterialGraph() {
     for (const NodeKind& k : nodeKinds()) CHECK(nodeKind(k.name) == &k);
     MaterialGraph graph;
@@ -3899,7 +4025,7 @@ void testNavigation() {
 }
 
 const std::pair<const char*, void (*)()> kTests[] = {{"scene", testScene}, {"prefabs", testPrefabs}, {"serialization", testSerialization}, {"physics", testPhysics}, {"characters", testCharacters}, {"mesh_colliders", testMeshColliders}, {"animation", testAnimation}, {"animation_graph", testAnimationGraph}, {"terrain", testTerrain}, {"scatter", testScatter}, {"decals", testDecals}, {"water", testWater}, {"sequence", testSequence}, {"ragdoll", testRagdoll}, {"limbs", testLimbs}, {"crowd", testCrowd}, {"body_tree", testBodyTree}, {"body_changes", testBodyChanges}, {"zones", testZones}, {"stages", testStages}, {"particles", testParticles},
-    {"material_graph", testMaterialGraph}, {"text_field", testTextField}, {"bending_lods", testBendingLods}, {"shapes", testShapes}, {"paths", testPaths}, {"navigation_start", testNavigationStart}, {"together", testTogether}, {"lobby", testLobby}, {"strangers", testStrangers}, {"heap", testHeap}, {"tape", testTape}, {"lua_order", testLuaOrder}, {"island_game", testIslandGame}, {"navigation", testNavigation}, {"joints", testJoints}, {"audio", testAudio}, {"acoustics", testAcoustics}, {"scripts", testScripts}, {"script_budget", testScriptBudget}, {"script_kit", testScriptKit}, {"assets", testAssets}, {"textures", testTextures}, {"import", testImport}, {"blender_import", testBlenderImport}, {"shape_keys", testShapeKeys}, {"compressed_models", testCompressedModels}, {"import_hash", testHash}, {"jobs", testJobs},
+    {"material_graph", testMaterialGraph}, {"sculpting", testSculpting}, {"text_field", testTextField}, {"bending_lods", testBendingLods}, {"shapes", testShapes}, {"paths", testPaths}, {"navigation_start", testNavigationStart}, {"together", testTogether}, {"lobby", testLobby}, {"strangers", testStrangers}, {"heap", testHeap}, {"tape", testTape}, {"lua_order", testLuaOrder}, {"island_game", testIslandGame}, {"navigation", testNavigation}, {"joints", testJoints}, {"audio", testAudio}, {"acoustics", testAcoustics}, {"scripts", testScripts}, {"script_budget", testScriptBudget}, {"script_kit", testScriptKit}, {"assets", testAssets}, {"textures", testTextures}, {"import", testImport}, {"blender_import", testBlenderImport}, {"shape_keys", testShapeKeys}, {"compressed_models", testCompressedModels}, {"import_hash", testHash}, {"jobs", testJobs},
                                                      {"render_graph", testRenderGraph}, {"audit", testAudit}, {"determinism", testDeterminism}, {"frame_rate", testFrameRate}};
 
 }  // namespace

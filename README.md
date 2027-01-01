@@ -38,7 +38,7 @@ A game engine and editor for Linux, written in C++20 and Vulkan, that treats per
 * **Playing together:** up to 8 people, without network code in the scripts. Only input travels, as every machine computes the same world
 * **Audio:** echo and muffling measured from the level itself, streamed Ogg Vorbis music, WAV files and synthesized effects, groups with ducking, Doppler shift, mixer panel
 * **Node materials:** rust, bricks, lava or a shield from patterns, pictures and math, with a picture on every node and its cost in plain numbers, see [docs/materials.md](docs/materials.md)
-* **Modeling:** levels and props built in the editor, with points, edges and faces, extrude, bevel, loop cuts, cutting along a line, booleans, a material for each face, and numbers that can still be changed after the click
+* **Modeling:** levels and props built in the editor, with points, edges and faces, extrude, bevel, loop cuts, cutting along a line, booleans, a material for each face, sculpting brushes, and numbers that can still be changed after the click
 * **Assets:** Blender files, glTF, OBJ and common image formats, imported and compressed in the background, kept in a cache, and textures that stream only the detail in view
 
 ![Beacon Island, one of the templates](docs/images/island.jpg)

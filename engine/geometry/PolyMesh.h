@@ -129,6 +129,7 @@ struct ShapeAsset {
     std::string name;
     PolyMesh mesh;
     std::vector<std::string> materials;  // For slot 1 and on. An empty name means the first material again.
+    std::uint64_t revision = 0;          // Counts changes, but not those that a Sculptor shows.
     int built = 0;                       // Meshes that were made from it, one per slot.
     bool unsaved = false;                // Changed here. Then a file that changes does not replace it.
     std::filesystem::file_time_type modified{};

@@ -18,6 +18,8 @@
 
 namespace orange {
 
+class Sculptor;
+
 // 20 bytes: float3 position, octahedral snorm16 normal, half float UV. Tangents come from derivatives.
 struct PackedVertex {
     Vec3 position;
@@ -200,6 +202,9 @@ public:
     ShapeAsset* shape(const std::string& name);    // By .shape file. Null if it cannot be read.
     // Call after changing it. Without detail it takes no time to speak of, but every distance shows all of it.
     void shapeChanged(ShapeAsset& s, bool detail = true);
+    // Shows a shape as a Sculptor has it, and what a touch changed.
+    void showSculpture(ShapeAsset& s, Sculptor& sculptor);
+    void sculpted(ShapeAsset& s, Sculptor& sculptor);
     // Everything that is made or changed by the program goes in here, until saveShape().
     ShapeAsset* putShape(const std::string& name, PolyMesh mesh, std::vector<std::string> materials = {});  // New or in place, unsaved.
     bool saveShape(const std::string& name);
@@ -277,6 +282,7 @@ private:
     std::vector<int> changedMeshes_;
     bool loadTerrainFile(TerrainAsset& t, const std::filesystem::path& from = {});
     std::unordered_map<std::string, std::unique_ptr<TerrainAsset>> terrains_;
+    void meshEdited(int id);
     std::unordered_map<std::string, std::unique_ptr<ShapeAsset>> shapes_;
     std::unordered_map<std::string, int> meshIds_;
     std::unordered_map<std::string, int> textureIds_;

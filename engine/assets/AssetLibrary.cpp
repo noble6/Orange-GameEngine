@@ -1,6 +1,7 @@
 #include "engine/assets/AssetLibrary.h"
 #include "engine/assets/ImportCache.h"
 #include "engine/core/Jobs.h"
+#include "engine/geometry/Sculpt.h"
 
 #include <cgltf.h>
 #include <meshoptimizer.h>
@@ -538,6 +539,10 @@ void AssetLibrary::replaceMesh(int id, MeshAsset m) {
     if (id <= 0 || static_cast<std::size_t>(id) >= meshes_.size()) return;
     if (m.uvDensity == 0) m.uvDensity = measureUv(m);
     meshes_[static_cast<std::size_t>(id)] = std::move(m);
+    meshEdited(id);
+}
+
+void AssetLibrary::meshEdited(int id) {
     if (const auto it = collision_.find(id); it != collision_.end()) {
         oldCollision_.push_back(std::move(it->second));
         collision_.erase(it);
@@ -697,7 +702,33 @@ void AssetLibrary::shapeChanged(ShapeAsset& s, bool detail) {
     }
     ++meshVersion;
     s.built = std::max(count, s.built);
+    ++s.revision;
     ++shapeVersion;
+}
+
+void AssetLibrary::showSculpture(ShapeAsset& s, Sculptor& sculptor) {
+    std::vector<MeshAsset> meshes;
+    sculptor.build(s.mesh, meshes);
+    for (std::size_t k = 0; k < meshes.size(); ++k) {
+        meshes[k].name = k == 0 ? s.name : s.name + "#" + std::to_string(k);
+        putMesh(std::move(meshes[k]));
+    }
+    s.built = std::max(static_cast<int>(meshes.size()), s.built);
+}
+
+void AssetLibrary::sculpted(ShapeAsset& s, Sculptor& sculptor) {
+    std::vector<int> ids;
+    std::vector<MeshAsset*> meshes;
+    for (int k = 0; k < s.mesh.slots(); ++k) {
+        const auto it = meshIds_.find(k == 0 ? s.name : s.name + "#" + std::to_string(k));
+        if (it == meshIds_.end()) return;
+        ids.push_back(it->second);
+        meshes.push_back(&meshes_[static_cast<std::size_t>(it->second)]);
+    }
+    const std::vector<bool> changed = sculptor.refresh(s.mesh, meshes);
+    for (std::size_t k = 0; k < ids.size(); ++k) {
+        if (changed[k]) meshEdited(ids[k]);
+    }
 }
 
 ShapeAsset* AssetLibrary::putShape(const std::string& name, PolyMesh mesh, std::vector<std::string> materials) {
