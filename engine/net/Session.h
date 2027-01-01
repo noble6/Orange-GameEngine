@@ -52,6 +52,9 @@ public:
     bool guesses() const { return active_ && !hosting() && predict && !lastSent_.empty(); }
     void step(World& world);
 
+    std::string title;  // What others read who look for games in the local network.
+    static std::uint64_t contentOf(const World& world);  // Of all files that decide what happens.
+
     bool predict = false;
     double lag = 0;     // Seconds for there and back that a guest adds to its connection, to try out what it is like.
     double jitter = 0;  // How much later than that something may come.
@@ -133,10 +136,11 @@ private:
     Bytes sample(World& world) const;
     void close();
     void end(World& world, const std::string& why);
-    static std::uint64_t contentOf(const World& world);
 
     bool active_ = false;
     int listener_ = -1;
+    int answers_ = -1;  // Where those who look for games ask.
+    std::uint64_t id_ = 0;
     int port_ = 0;
     int delay_ = 2;
     std::uint32_t tick_ = 0;

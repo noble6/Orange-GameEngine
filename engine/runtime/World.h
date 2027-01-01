@@ -40,6 +40,8 @@ struct CameraView {
 // A scene plus everything needed to run it. The simulation advances in fixed 60 Hz ticks; drawing
 // interpolates between the last two, so motion is smooth at any refresh rate and runs stay reproducible.
 class Session;
+class Finder;
+struct FoundGame;
 struct WorldState;
 
 class World {
@@ -79,7 +81,10 @@ public:
         enum { Nothing, Host, Join, Leave } what = Nothing;
         std::string address;  // Or the scene to host.
         int port = 0;
+        std::string title{};  // Of the game to host.
     } wish;
+    // Games in the local network, while nobody plays together here. For the menu.
+    const std::vector<FoundGame>& findGames(const std::vector<int>& ports);
     std::string sessionTrouble;  // Why the last one did not start or ended.
     int localPlayer = 0;  // The number of the one in front of this screen.
     Session* session = nullptr;
@@ -172,6 +177,8 @@ public:
 
 private:
     friend class Session;
+    std::shared_ptr<Finder> finder_;
+    std::uint64_t content_ = 0;
     bool guessing_ = false;  // This tick may be taken back, so the scene is not changed in it.
     // Where things are drawn beside their place, after it turned out to be another one. Goes away within moments.
     struct Slip {

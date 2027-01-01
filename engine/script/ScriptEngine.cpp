@@ -11,6 +11,7 @@
 #include <lualib.h>
 
 #include "engine/core/Log.h"
+#include "engine/net/Finder.h"
 #include "engine/net/Session.h"
 #include "engine/runtime/World.h"
 #include "engine/script/ScriptGraph.h"
@@ -1535,11 +1536,35 @@ int uiImage(lua_State* L) {
 // All machines run the scripts of all players. Whether to leave, each player decides alone.
 bool decidesHere(lua_State* L) { return worldOf(L).shownHere(engineOf(L).current()); }
 
-// Game.host("scenes/main.scene", port): starts the scene and lets others in.
+// Game.host("scenes/main.scene", port, "name"): starts the scene and lets others in.
 int gameHost(lua_State* L) {
     const char* scene = luaL_checkstring(L, 1);
-    if (decidesHere(L)) worldOf(L).wish = {World::Wish::Host, scene, static_cast<int>(std::clamp<lua_Integer>(luaL_optinteger(L, 2, Session::kPort), 1, 65535))};
+    if (decidesHere(L)) worldOf(L).wish = {World::Wish::Host, scene, static_cast<int>(std::clamp<lua_Integer>(luaL_optinteger(L, 2, Session::kPort), 1, 65535)), luaL_optstring(L, 3, "")};
     return 0;
+}
+
+// Game.find(port): the games in the local network, as {name, address, port, players}. To be called all the time while
+// the list is on the screen.
+int gameFind(lua_State* L) {
+    World& w = worldOf(L);
+    lua_newtable(L);
+    const int port = static_cast<int>(std::clamp<lua_Integer>(luaL_optinteger(L, 1, Session::kPort), 1, 65535));
+    if (w.session != nullptr) return 1;  // All machines have to see the same.
+    int n = 0;
+    for (const FoundGame& g : w.findGames({port})) {
+        if (g.players >= Session::kMaxPlayers) continue;
+        lua_createtable(L, 0, 4);
+        lua_pushlstring(L, g.name.data(), g.name.size());
+        lua_setfield(L, -2, "name");
+        lua_pushlstring(L, g.address.data(), g.address.size());
+        lua_setfield(L, -2, "address");
+        lua_pushinteger(L, g.port);
+        lua_setfield(L, -2, "port");
+        lua_pushinteger(L, g.players);
+        lua_setfield(L, -2, "players");
+        lua_rawseti(L, -2, ++n);
+    }
+    return 1;
 }
 
 int gameJoin(lua_State* L) {
@@ -1819,7 +1844,7 @@ void ScriptEngine::start(unsigned seed) {
     setFunctions(L, "UI", {{"text", uiText}, {"rect", uiRect}, {"image", uiImage}, {"size", uiSize}});
     setFunctions(L, "Debug", {{"line", debugLine}});
     setFunctions(L, "Time", {{"scale", timeScale}, {"now", timeNow}});
-    setFunctions(L, "Game", {{"quit", gameQuit}, {"pause", gamePause}, {"host", gameHost}, {"join", gameJoin}, {"leave", gameLeave}, {"trouble", gameTrouble}});
+    setFunctions(L, "Game", {{"quit", gameQuit}, {"pause", gamePause}, {"host", gameHost}, {"join", gameJoin}, {"leave", gameLeave}, {"trouble", gameTrouble}, {"find", gameFind}});
     lua_pushcfunction(L, luaPrint);
     lua_setglobal(L, "print");
     lua_pushcfunction(L, luaRequire);

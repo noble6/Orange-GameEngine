@@ -24,7 +24,8 @@ orange_player MyGame --join=127.0.0.1 --lag=100  # to feel a slow connection
 | `Scene.camera()` | The camera of the player this script belongs to |
 | `Scene.players()` | A list of all player entities. Enemies look here for the nearest |
 | `Input.player()` | The number of the player this script belongs to, 1 is the host |
-| `Game.host(scene, port)` | Starts a scene that others can join |
+| `Game.host(scene, port, name)` | Starts a scene that others can join. Port and name can be left out |
+| `Game.find(port)` | The games in the local network that can be joined, as a list of `{name, address, port, players}`. Call it all the time while the list is shown |
 | `Game.join(address, port)` | Joins it |
 | `Game.leave()` | Leaves, and starts the first scene of the project again |
 | `Game.trouble()` | Why joining failed or the game ended, or nil. For the menu, not for decisions in the game |
@@ -49,6 +50,10 @@ function Lobby:gui()
     Save.set("address", self.address)
     Game.join(self.address)
   end
+  for i, game in ipairs(Game.find()) do
+    local label = (game.name ~= "" and game.name or game.address) .. "  (" .. game.players .. ")"
+    if UI.button(x, 440 + i * 56, 320, 48, label) then Game.join(game.address, game.port) end
+  end
   if Game.trouble() then UI.text(w / 2, 460, Game.trouble(), 18, {1, 0.5, 0.4, 1}, "center") end
 end
 
@@ -61,6 +66,8 @@ return Lobby
 * The saved progress of the host counts. Guests keep their own file as it was.
 * `Scene.load` takes everyone along.
 * Zones stay around every player.
+
+`Game.find` asks the local network once a second, and hosts of the same game with the same files answer with the name given in `Game.host`. Nothing is sent to the internet. For a game over the internet, the host opens the port in the router and tells the others the address.
 
 ## What happens on the line
 

@@ -15,10 +15,12 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <random>
 #include <utility>
 
 #include "engine/assets/ImportCache.h"
 #include "engine/core/Log.h"
+#include "engine/net/Finder.h"
 #include "engine/runtime/World.h"
 #include "engine/runtime/WorldState.h"
 
@@ -158,6 +160,8 @@ bool Session::host(World& world, int port, unsigned seed, int delay) {
     getsockname(listener_, reinterpret_cast<sockaddr*>(&at), &size);
     port_ = ntohs(at.sin6_port);
     prepare(listener_);
+    answers_ = Finder::listen(port_);
+    id_ = std::random_device{}() | static_cast<std::uint64_t>(std::random_device{}()) << 32;
     delay_ = std::clamp(delay, 1, 30);
     content_ = contentOf(world);
     start_ = Json{{"scene", world.scene.save()}, {"seed", seed}, {"saves", world.saves.values}, {"actions", world.input.saveActions()}};
@@ -232,6 +236,8 @@ void Session::close() {
     links_.clear();
     if (listener_ >= 0) ::close(listener_);
     listener_ = -1;
+    if (answers_ >= 0) ::close(answers_);
+    answers_ = -1;
     active_ = false;
     asked_ = false;
     members_.clear();
@@ -300,6 +306,7 @@ void Session::serve(World& world, const std::string& firstScene, unsigned seed) 
     const std::string lost = trouble_;
     world.quitRequested = false;
     world.scene.loadFile(file);
+    if (wish.what == World::Wish::Host) title = wish.title;
     if (wish.what == World::Wish::Host && host(world, wish.port, seed)) return;
     world.sessionTrouble = wish.what == World::Wish::Host ? trouble_ : lost;
     world.input.setActions(actions);
@@ -441,6 +448,7 @@ void Session::fromHost(World& world, char type, const Bytes& payload) {
 void Session::pump(World& world) {
     if (!active_) return;
     if (hosting()) {
+        if (answers_ >= 0) Finder::answer(answers_, content_, FoundGame{title, {}, port_, static_cast<int>(members_.size()), id_, 0});
         for (int s = accept(listener_, nullptr, nullptr); s >= 0; s = accept(listener_, nullptr, nullptr)) {
             prepare(s);
             auto link = std::make_unique<Link>();

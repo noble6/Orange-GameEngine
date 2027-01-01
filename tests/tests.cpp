@@ -30,6 +30,7 @@
 #include "engine/physics/BodyTree.h"
 #include "engine/runtime/Project.h"
 #include "engine/runtime/SceneAudit.h"
+#include "engine/net/Finder.h"
 #include "engine/net/Session.h"
 #include "engine/runtime/World.h"
 #include "engine/runtime/WorldState.h"
@@ -2199,7 +2200,9 @@ void testLobby() {
     folder.write("scripts/menu.lua", R"(
 local M = {}
 function M:update()
-  if Input.pressed("h") then Game.host("scenes/level.scene", 27655) end
+  self.found = Game.find(27655)
+  if Input.pressed("h") then Game.host("scenes/level.scene", 27655, "Anna's island") end
+  if Input.pressed("g") and self.found[1] then Game.join(self.found[1].address, self.found[1].port) end
   if Input.pressed("j") then Game.join("127.0.0.1", 27655) end
   if Input.pressed("n") then Game.host("scenes/none.scene") end
 end
@@ -2247,7 +2250,18 @@ return M)");
     press(a, "H");
     a.s.serve(a.w, "scenes/menu.scene", 1);
     CHECK(a.w.session == &a.s && a.w.scene.find("Hero") != kNoEntity && a.w.players.size() == 1);
-    press(b, "J");
+    // The other one sees it in its menu, and a program with other files does not.
+    Finder stranger;
+    const auto seen = [&]() -> const std::vector<FoundGame>& { return b.w.findGames({27655}); };
+    for (int i = 0; i < 3000 && seen().empty(); ++i) {
+        step(a);
+        stranger.look(1, {27655});
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    CHECK(seen().size() == 1 && seen()[0].name == "Anna's island" && seen()[0].port == 27655 && seen()[0].players == 1);
+    CHECK(stranger.look(1, {27655}).empty());
+    step(b);
+    press(b, "G");
     std::atomic<bool> done{false};
     std::thread t([&] {
         b.s.serve(b.w, "scenes/menu.scene", 1);

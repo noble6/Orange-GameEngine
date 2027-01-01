@@ -121,6 +121,7 @@ add_library(orange_engine STATIC
     engine/runtime/Tape.cpp
     engine/runtime/World.cpp engine/runtime/WorldState.cpp
     engine/runtime/Zones.cpp
+    engine/net/Finder.cpp
     engine/net/Session.cpp
     engine/runtime/Project.cpp
     engine/runtime/SaveData.cpp

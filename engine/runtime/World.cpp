@@ -6,6 +6,7 @@
 
 #include "engine/core/CpuProfiler.h"
 #include "engine/core/Log.h"
+#include "engine/net/Finder.h"
 #include "engine/net/Session.h"
 
 namespace orange {
@@ -49,6 +50,8 @@ void World::startPlay(unsigned seed) {
 }
 
 void World::stopPlay(bool keepMusic) {
+    finder_.reset();
+    content_ = 0;
     if (!playing_) return;
     playing_ = false;
     scripts.stop();
@@ -363,6 +366,12 @@ void World::simulate() {
     interpolated_.assign(moved.begin() + static_cast<std::ptrdiff_t>(firstMoved), moved.end());
 
     changeScene();
+}
+
+const std::vector<FoundGame>& World::findGames(const std::vector<int>& ports) {
+    if (finder_ == nullptr) finder_ = std::make_shared<Finder>();
+    if (content_ == 0) content_ = Session::contentOf(*this);
+    return finder_->look(content_, ports);
 }
 
 void World::changeScene() {
