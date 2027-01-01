@@ -62,12 +62,12 @@ void* ScriptMemory::take(std::size_t list) {
 void ScriptMemory::give(void* piece, std::size_t list) { lists_.free[list] = new (piece) Free{lists_.free[list]}; }
 
 void* ScriptMemory::allocate(void* pool, void* old, std::size_t oldSize, std::size_t size) {
-    if (!pooled) {
+    ScriptMemory& m = *static_cast<ScriptMemory*>(pool);
+    if (!m.pooled_) {
         if (size > 0) return std::realloc(old, size);
         std::free(old);
         return nullptr;
     }
-    ScriptMemory& m = *static_cast<ScriptMemory*>(pool);
     if (old == nullptr) oldSize = 0;  // Then Lua says here what kind of object it is for.
     if (size > std::size_t{1} << 40) return nullptr;
     const std::size_t was = oldSize > 0 ? listOf(oldSize) : 0, will = size > 0 ? listOf(size) : 0;
@@ -86,7 +86,7 @@ void* ScriptMemory::allocate(void* pool, void* old, std::size_t oldSize, std::si
 }
 
 bool ScriptMemory::keep(Image& out) const {
-    if (!pooled) return false;
+    if (!pooled_) return false;
     out.blocks = blocks_;
     out.lists = lists_;
     std::size_t size = 0;

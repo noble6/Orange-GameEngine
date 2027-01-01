@@ -2012,6 +2012,185 @@ return W)");
     host.s.leave(host.w);
 }
 
+// A guest runs ahead, and goes back when the others did something else than expected. Nobody else notices.
+void testPrediction() {
+    const bool pooled = std::exchange(ScriptMemory::pooled, true);
+    const TempFolder folder("prediction");
+    fs::copy(fs::path(ORANGE_PROJECTS) / "templates" / "third_person", folder.path, fs::copy_options::recursive | fs::copy_options::overwrite_existing);
+    folder.write("sounds/tick.sfx", R"({"wave": "sine", "frequency": 440, "sustain": 0.2})");
+    folder.write("scripts/noise.lua", R"(
+local N = {shots = 0}
+function N:start()
+  self.number = Input.player()
+  Task.run(function() while true do Task.wait(0.4) self.beat = math.random() end end)
+end
+function N:update()
+  if Input.pressed("f") then
+    self.shots = self.shots + 1
+    print("shot " .. self.number .. " " .. self.shots)
+    Audio.play("sounds/tick.sfx", {position = self.entity.position})
+    local b = Scene.create("Shot")
+    b.position = self.entity.position + vec3(math.random(), 3, 0)
+    b:add("Collider")
+    b:add("RigidBody")
+  end
+  if Input.pressed("m") then self.hum = Audio.play("sounds/tick.sfx", {position = self.entity.position, loop = true}) end
+  if Input.pressed("n") then Audio.stop(self.hum) end
+  if Input.pressed("l") then Scene.load("scenes/main.scene") end
+end
+return N)");
+    struct Machine {
+        World w;
+        Session s;
+        unsigned dice = 1;
+    };
+    const auto load = [&](Machine& m) {
+        m.w.assets.setRoot(folder.path);
+        m.w.audio.setRoot(folder.path);
+        CHECK(m.w.scene.loadFile((folder.path / "scenes" / "main.scene").string()));
+        Scene& s = m.w.scene;
+        const Entity hero = s.pool<PlayerEntity>().entities()[0];
+        s.seedUuids(5);
+        const Entity noise = s.create("Noise");
+        s.setParent(noise, hero);
+        s.add<Script>(noise).file = "scripts/noise.lua";
+    };
+    Machine host;
+    Machine guest;
+    load(host);
+    guest.w.assets.setRoot(folder.path);
+    guest.w.audio.setRoot(folder.path);
+    guest.s.predict = true;
+    guest.s.lag = 0.03;
+    guest.s.jitter = 0.01;
+    guest.dice = 99;
+    Log::clear();
+    CHECK(host.s.host(host.w, 0, 7, 2));
+    if (!host.s.active()) return;
+    std::atomic<int> result{-1};
+    std::thread t([&] { result = guest.s.join(guest.w, "127.0.0.1", host.s.port()) ? 1 : 0; });
+    while (result < 0) {
+        host.s.pump(host.w);
+        std::this_thread::yield();
+    }
+    t.join();
+    CHECK(result == 1);
+    // Four times as fast as in reality, so the connection is like one of 120 ms.
+    constexpr auto kPace = std::chrono::microseconds(4000);
+    bool wild = false;
+    double worst = 0;
+    double all = 0;
+    int steps = 0;
+    std::array<std::chrono::steady_clock::time_point, 2> next{std::chrono::steady_clock::now(), std::chrono::steady_clock::now()};
+    const auto run = [&](double seconds) {
+        const auto until = std::chrono::steady_clock::now() + std::chrono::duration<double>(seconds);
+        while (std::chrono::steady_clock::now() < until && host.w.session != nullptr && guest.w.session != nullptr) {
+            for (Machine* m : {&host, &guest}) {
+                auto& when = next[m == &host ? 0 : 1];
+                m->s.pump(m->w);
+                if (m->w.session == nullptr || std::chrono::steady_clock::now() < when || !m->s.ready(m->w)) continue;
+                when = std::max(when + kPace, std::chrono::steady_clock::now() - 10 * kPace);
+                m->dice = m->dice * 1664525u + 1013904223u;
+                if (wild && (m->dice >> 20) % 6 == 0) {
+                    static const char* const keys[] = {"W", "A", "S", "D", "Space", "F", "Left Shift"};
+                    m->w.input.setKey(Input::scancode(keys[(m->dice >> 8) % 7]), (m->dice >> 14) % 2 == 0);
+                }
+                if (wild) m->w.input.addMouse(static_cast<float>((m->dice >> 11) % 9) - 4, 0);
+                const auto begin = std::chrono::steady_clock::now();
+                m->w.tick();
+                if (m == &guest && wild) {
+                    const double took = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count();
+                    worst = std::max(worst, took);
+                    all += took;
+                    ++steps;
+                }
+            }
+            std::this_thread::sleep_for(std::chrono::microseconds(200));
+        }
+    };
+    run(1.5);
+    CHECK(guest.w.localPlayer == 2 && guest.s.guesses() && guest.s.ahead() == 0);
+    CHECK(guest.s.shown() > guest.s.tick() + 3);
+    const std::uint32_t before = host.s.compared();
+    wild = true;
+    const std::uint32_t begun = host.s.tick();
+    for (int i = 0; i < 100 && host.s.tick() < begun + 1000; ++i) run(0.2);
+    wild = false;
+    CHECK(guest.s.corrected() > 20 && guest.s.repeated() > guest.s.corrected());
+    std::printf("  went back %u times in %u ticks and ran %u again, a step took %.2f ms, at worst %.2f ms\n", guest.s.corrected(), guest.s.tick(), guest.s.repeated(), all / std::max(steps, 1), worst);
+    for (Machine* m : {&host, &guest}) {
+        for (const char* key : {"W", "A", "S", "D", "Space", "F", "Left Shift"}) m->w.input.setKey(Input::scancode(key), false);
+    }
+    run(1);
+    // The true worlds were the same all the time.
+    CHECK(host.s.compared() > before + 4 && guest.w.session != nullptr && host.w.players.size() == 2);
+    // With nothing pressed the guess is right, and it is the world that the host will have.
+    const std::uint32_t corrected = guest.s.corrected();
+    const std::uint32_t then = guest.s.shown();
+    const std::uint64_t print = guest.w.fingerprint();
+    while (host.s.tick() < then && host.w.session != nullptr) {
+        host.s.pump(host.w);
+        guest.s.pump(guest.w);
+        if (host.s.tick() < then && host.s.ready(host.w)) host.w.tick();
+        if (guest.w.session != nullptr && std::chrono::steady_clock::now() >= next[1] && guest.s.ready(guest.w)) {
+            next[1] = std::chrono::steady_clock::now() + kPace;
+            guest.w.tick();
+        }
+    }
+    CHECK(host.s.tick() == then && host.w.fingerprint() == print && guest.s.corrected() == corrected);
+    // Own keys act in the same tick.
+    const auto place = [](Machine& m) { return translationOf(m.w.scene.transform(m.w.playerWith(2)->entity).world); };
+    guest.w.input.setKey(Input::scancode("W"), true);
+    const Vec3 stood = place(guest);
+    next[1] = {};
+    for (int i = 0; i < 2;) {
+        guest.s.pump(guest.w);
+        if (!guest.s.ready(guest.w)) break;
+        guest.w.tick();
+        ++i;
+    }
+    CHECK(length(place(guest) - stood) > 0.001f);
+    guest.w.input.setKey(Input::scancode("W"), false);
+    // Every message came once from each, and every sound was heard once.
+    std::map<std::string, int> shots;
+    for (const LogEntry& entry : Log::snapshot()) {
+        if (entry.text.starts_with("shot ")) shots[entry.text] += entry.repeat;
+    }
+    const bool twice = std::all_of(shots.begin(), shots.end(), [](const auto& shot) { return shot.second == 2; });
+    CHECK(shots.size() > 4 && twice);
+    CHECK(shots.size() > 60 || (host.w.audio.activeVoices() == guest.w.audio.activeVoices() && guest.w.audio.activeVoices() == static_cast<int>(shots.size())));
+    std::printf("  %zu shots, %d and %d sounds\n", shots.size(), host.w.audio.activeVoices(), guest.w.audio.activeVoices());
+    // A sound that goes on is still the one that is stopped later.
+    const int quiet = host.w.audio.activeVoices();
+    host.w.input.setKey(Input::scancode("M"), true);
+    guest.w.input.setKey(Input::scancode("M"), true);
+    run(0.3);
+    CHECK(guest.w.audio.activeVoices() == quiet + 2);
+    host.w.input.setKey(Input::scancode("N"), true);
+    guest.w.input.setKey(Input::scancode("N"), true);
+    run(0.6);
+    std::vector<float> out(4800 * 2);
+    for (int i = 0; i < 20; ++i) {
+        host.w.audio.mix(out.data(), 4800);
+        guest.w.audio.mix(out.data(), 4800);
+    }
+    CHECK(host.w.audio.activeVoices() == 0 && guest.w.audio.activeVoices() == 0);
+    // Another scene, on the word of the one who runs ahead.
+    const std::uint32_t agreed = host.s.compared();
+    guest.w.input.setKey(Input::scancode("L"), true);
+    run(0.3);
+    CHECK(host.w.scene.find("Noise") == kNoEntity && guest.w.scene.find("Noise") == kNoEntity);
+    guest.w.input.setKey(Input::scancode("L"), false);
+    guest.w.input.setKey(Input::scancode("W"), true);
+    wild = true;
+    for (int i = 0; i < 50 && host.s.compared() < agreed + 4; ++i) run(0.2);
+    CHECK(host.s.compared() >= agreed + 4 && guest.w.session != nullptr && guest.s.guesses() && host.w.players.size() == 2);
+    CHECK(host.w.scripts.errors() == 0 && guest.w.scripts.errors() == 0);
+    guest.s.leave(guest.w);
+    host.s.leave(host.w);
+    ScriptMemory::pooled = pooled;
+}
+
 // The same from a menu: scripts ask, and whoever runs the world serves it.
 void testLobby() {
     const TempFolder folder("lobby");
@@ -4397,7 +4576,7 @@ void testNavigation() {
 }
 
 const std::pair<const char*, void (*)()> kTests[] = {{"scene", testScene}, {"prefabs", testPrefabs}, {"serialization", testSerialization}, {"physics", testPhysics}, {"characters", testCharacters}, {"mesh_colliders", testMeshColliders}, {"animation", testAnimation}, {"animation_graph", testAnimationGraph}, {"terrain", testTerrain}, {"scatter", testScatter}, {"decals", testDecals}, {"water", testWater}, {"sequence", testSequence}, {"ragdoll", testRagdoll}, {"limbs", testLimbs}, {"crowd", testCrowd}, {"body_tree", testBodyTree}, {"body_changes", testBodyChanges}, {"zones", testZones}, {"stages", testStages}, {"particles", testParticles},
-    {"material_graph", testMaterialGraph}, {"sculpting", testSculpting}, {"flow", testFlow}, {"unwrapping", testUnwrapping}, {"text_field", testTextField}, {"bending_lods", testBendingLods}, {"shapes", testShapes}, {"paths", testPaths}, {"navigation_start", testNavigationStart}, {"together", testTogether}, {"lobby", testLobby}, {"strangers", testStrangers}, {"heap", testHeap}, {"tape", testTape}, {"world_state", testWorldState}, {"lua_order", testLuaOrder}, {"island_game", testIslandGame}, {"navigation", testNavigation}, {"joints", testJoints}, {"audio", testAudio}, {"acoustics", testAcoustics}, {"scripts", testScripts}, {"script_budget", testScriptBudget}, {"script_kit", testScriptKit}, {"assets", testAssets}, {"textures", testTextures}, {"import", testImport}, {"blender_import", testBlenderImport}, {"shape_keys", testShapeKeys}, {"compressed_models", testCompressedModels}, {"import_hash", testHash}, {"jobs", testJobs},
+    {"material_graph", testMaterialGraph}, {"sculpting", testSculpting}, {"flow", testFlow}, {"unwrapping", testUnwrapping}, {"text_field", testTextField}, {"bending_lods", testBendingLods}, {"shapes", testShapes}, {"paths", testPaths}, {"navigation_start", testNavigationStart}, {"together", testTogether}, {"prediction", testPrediction}, {"lobby", testLobby}, {"strangers", testStrangers}, {"heap", testHeap}, {"tape", testTape}, {"world_state", testWorldState}, {"lua_order", testLuaOrder}, {"island_game", testIslandGame}, {"navigation", testNavigation}, {"joints", testJoints}, {"audio", testAudio}, {"acoustics", testAcoustics}, {"scripts", testScripts}, {"script_budget", testScriptBudget}, {"script_kit", testScriptKit}, {"assets", testAssets}, {"textures", testTextures}, {"import", testImport}, {"blender_import", testBlenderImport}, {"shape_keys", testShapeKeys}, {"compressed_models", testCompressedModels}, {"import_hash", testHash}, {"jobs", testJobs},
                                                      {"render_graph", testRenderGraph}, {"audit", testAudit}, {"determinism", testDeterminism}, {"frame_rate", testFrameRate}};
 
 }  // namespace

@@ -56,6 +56,8 @@ struct Options {
     std::vector<std::string> overrides;
     int host = 0;
     int delay = 2;
+    bool predict = true;
+    double lag = 0;
     std::string join;
 };
 
@@ -88,6 +90,8 @@ void usage() {
         "  --host[=PORT]      let others join, on port 27650 unless you name one\n"
         "  --join=ADDRESS[:PORT]  play along with a host\n"
         "  --delay=N          ticks between a key of the host and its effect, 2 if you do not say. Guests adapt\n"
+        "  --no-prediction    as a guest, see your own keys act only when the host knows of them\n"
+        "  --lag=MS           as a guest, pretend that the connection takes this long there and back\n"
         "  --replay=FILE      run a recorded session. Says whether everything went the same way\n"
         "  --view=N           debug view (0 lit .. 8 overdraw)\n"
         "  --set=ENTITY.PROPERTY=VALUE  change a script property before the scene starts\n"
@@ -172,6 +176,8 @@ int main(int argc, char** argv) {
         else if (const char* v14 = value("--host=")) o.host = std::clamp(std::atoi(v14), 1, 65535);
         else if (const char* v15 = value("--join=")) o.join = v15;
         else if (const char* v16 = value("--delay=")) o.delay = std::atoi(v16);
+        else if (const char* v17 = value("--lag=")) o.lag = std::atof(v17);
+        else if (a == "--no-prediction") o.predict = false;
         else if (const char* v7 = value("--set=")) o.overrides.push_back(v7);
         else if (const char* v6 = value("--size=")) {
             if (std::sscanf(v6, "%dx%d", &o.width, &o.height) != 2 || o.width < 64 || o.height < 64) {
@@ -231,6 +237,9 @@ int main(int argc, char** argv) {
     Tape tape;
     Session session;
     session.returns = o.join.empty();
+    session.predict = o.predict;
+    session.lag = std::clamp(o.lag, 0.0, 2000.0) / 1000;
+    session.jitter = session.lag * 0.1;
     // False if there is nobody to play with.
     const auto start = [&](World& world) {
         if (o.host > 0) return session.host(world, o.host, o.seed, o.delay);
@@ -329,10 +338,11 @@ int main(int argc, char** argv) {
             if (session.active()) {
                 // In real time, as somebody else may be playing.
                 session.pump(world);
-                if (!session.ready(world) || (session.hosting() && std::chrono::steady_clock::now() < next)) {
+                if (!session.ready(world) || ((session.hosting() || session.guesses()) && std::chrono::steady_clock::now() < next)) {
                     std::this_thread::sleep_for(std::chrono::milliseconds(1));
                     continue;
                 }
+                if (!session.hosting() && !session.guesses()) next = std::chrono::steady_clock::now();
                 next += std::chrono::microseconds(16667);
             }
             world.tick();
@@ -340,7 +350,7 @@ int main(int argc, char** argv) {
             ++ticks;
             if (session.active()) delay = session.ahead();
         }
-        if (o.host > 0 || !o.join.empty()) std::printf("players=%zu me=%d tick=%u compared=%u sent=%zu waited=%.2f delay=%d\n", world.players.size(), world.localPlayer, session.tick(), session.compared(), session.sent(), session.waited(), delay);
+        if (o.host > 0 || !o.join.empty()) std::printf("players=%zu me=%d tick=%u compared=%u sent=%zu waited=%.2f delay=%d corrected=%u repeated=%u\n", world.players.size(), world.localPlayer, session.tick(), session.compared(), session.sent(), session.waited(), delay, session.corrected(), session.repeated());
         const int errors = world.scripts.errors();
         std::printf("ticks=%ld entities=%zu bodies=%d contacts=%d script_errors=%d state=%016llx\n", ticks, world.scene.entityCount(), world.physics.stats().bodies,
                     world.physics.stats().contacts, errors, static_cast<unsigned long long>(world.fingerprint()));

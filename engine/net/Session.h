@@ -13,19 +13,21 @@
 #include <string>
 #include <vector>
 
+#include "engine/core/Reruns.h"
 #include "engine/scene/Scene.h"
 
 namespace orange {
 
 class World;
+struct WorldState;
 
 class Session {
 public:
     static constexpr int kPort = 27650;
     static constexpr int kMaxPlayers = 8;
 
-    Session() = default;
-    ~Session() { close(); }
+    Session();
+    ~Session();
     Session(const Session&) = delete;
     Session& operator=(const Session&) = delete;
 
@@ -45,6 +47,17 @@ public:
     void before(World& world);
     void after(World& world);
     void catchUp(World& world);
+    // For a guest: whether it runs ahead of what it knows, so that its own keys act at once. It takes the others to go
+    // on with what they did last. Where that was wrong, it goes back and runs those ticks again. Once it plays.
+    bool guesses() const { return active_ && !hosting() && predict && !lastSent_.empty(); }
+    void step(World& world);
+
+    bool predict = false;
+    double lag = 0;     // Seconds for there and back that a guest adds to its connection, to try out what it is like.
+    double jitter = 0;  // How much later than that something may come.
+    std::uint32_t shown() const { return shown_; }       // The next tick of the world that is seen.
+    std::uint32_t corrected() const { return corrected_; }  // How often it went back.
+    std::uint32_t repeated() const { return repeated_; }    // How many ticks it ran again for that.
 
     bool returns = false;  // When the host is gone: whether to go back to the first scene. Otherwise the game quits.
 
@@ -58,7 +71,8 @@ public:
     int port() const { return port_; }
     // Seconds that the host has waited for input.
     double waited() const { return waited_; }
-    int ahead() const { return hosting() ? delay_ : static_cast<int>(nextInput_ - tick_); }  // The delay right now, in ticks.
+    // Ticks between a key and what it does.
+    int ahead() const { return hosting() ? delay_ : static_cast<int>(nextInput_ - (guesses() ? shown_ : tick_)); }
 
 private:
     using Bytes = std::vector<std::uint8_t>;
@@ -92,7 +106,30 @@ private:
     void seal(World& world);
     void compare(Link& link, std::uint32_t tick, std::uint64_t print);
     void report(Link& link);
-    bool apply(World& world, const Bytes& bundle);
+    // A tick as it was put together by the host.
+    struct Opened {
+        struct Event {
+            std::uint8_t what;
+            int number;
+            Json actions;
+        };
+        std::vector<Event> events;
+        std::vector<std::pair<int, Bytes>> inputs;
+    };
+    // A tick that ran before its bundle was there.
+    struct Guess {
+        std::unique_ptr<WorldState> before;
+        std::vector<std::pair<int, Bytes>> inputs;
+        std::uint64_t print = 0;
+        bool whole = true;
+    };
+    bool open(const Bytes& bundle, Opened& out);
+    static bool enter(World& world, const Opened& bundle);
+    static void press(World& world, const std::vector<std::pair<int, Bytes>>& inputs);
+    void sendInput(World& world);
+    void sendPrint(std::uint64_t print);
+    std::vector<std::pair<int, Bytes>> guess(std::uint32_t tick) const;
+    void dropGuess();
     Bytes sample(World& world) const;
     void close();
     void end(World& world, const std::string& why);
@@ -120,6 +157,20 @@ private:
     int change_ = 0;               // How many ticks further ahead it should send.
     double kept_ = 0;
     double waited_ = 0;
+
+    std::deque<Guess> guesses_;  // From tick_ up to shown_.
+    std::vector<std::unique_ptr<WorldState>> spare_;
+    std::map<std::uint32_t, Bytes> mine_;  // What was sent, and is not back yet.
+    Reruns sounds_, messages_;
+    std::uint32_t shown_ = 0;
+    int me_ = 0;
+    std::uint32_t corrected_ = 0;
+    std::uint32_t repeated_ = 0;
+    std::uint32_t furthest_ = kFurthest;
+    static constexpr std::uint32_t kFurthest = 24;
+    float level_ = 0;   // How far ahead it has to be.
+    double cost_ = 0;   // Of the last steps, in seconds.
+    std::deque<std::pair<double, Bytes>> late_[2];  // In and out, with the time when it arrives.
 };
 
 }  // namespace orange

@@ -154,7 +154,8 @@ public:
 
     // Between two ticks. False if this cannot be done.
     bool keep(WorldState& out) const;
-    void putBack(const WorldState& state);
+    // sounds: what is heard goes on, as this is only to do a few ticks again. See Session.
+    void putBack(const WorldState& state, bool sounds = false);
     struct SourceVoice {
         std::uint32_t id = 0;
         float volume = 0;
@@ -170,6 +171,17 @@ public:
     };
 
 private:
+    friend class Session;
+    bool guessing_ = false;  // This tick may be taken back, so the scene is not changed in it.
+    // Where things are drawn beside their place, after it turned out to be another one. Goes away within moments.
+    struct Slip {
+        Entity entity;
+        std::uint64_t uuid;
+        Vec3 offset;
+    };
+    std::vector<Slip> slips_;
+    std::vector<Slip> places();  // Of everything that is in motion.
+    void slipFrom(const std::vector<Slip>& before);
     void placePlayer(Player& player);
     void endInput();
     Json playerCopy_;  // The player and the camera as they are in the scene.

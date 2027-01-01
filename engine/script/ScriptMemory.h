@@ -20,7 +20,7 @@ public:
     std::size_t reserved() const { return reserved_; }  // Bytes.
 
     // The address sanitizer only sees mistakes in memory that it hands out itself, so there this is off. Then there
-    // are no images. Only to be changed while there is no state.
+    // are no images. Counts for states that are made from then on.
     static bool pooled;
 
 private:
@@ -58,6 +58,7 @@ private:
     void* take(std::size_t list);
     void give(void* piece, std::size_t list);
 
+    const bool pooled_ = pooled;
     Lists lists_;
     std::vector<Block> blocks_;
     std::vector<Block> spare_;  // Came after an image that was put back. Another image may still know them.

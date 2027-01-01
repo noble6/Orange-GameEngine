@@ -20,6 +20,7 @@
 #include "engine/assets/ImportCache.h"
 #include "engine/core/Log.h"
 #include "engine/runtime/World.h"
+#include "engine/runtime/WorldState.h"
 
 // Messages: length (4 bytes), type (1 byte), content. Numbers are little endian, as on every machine this runs on.
 // Guest to host:  H hello (JSON), R has caught up, I tick and changed input, C tick and fingerprint
@@ -85,7 +86,20 @@ void begin(World& world, const Json& start) {
     world.startPlay(start.value("seed", 1234u));
 }
 
+// As the next tick would find it if nothing else is touched.
+std::vector<std::uint8_t> goesOn(const std::vector<std::uint8_t>& state) {
+    Input input;
+    input.setState(state);
+    input.endTick();
+    std::vector<std::uint8_t> out = input.state();
+    out.insert(out.end(), state.end() - sizeof(float), state.end());  // The shape of the picture.
+    return out;
+}
+
 }  // namespace
+
+Session::Session() = default;
+Session::~Session() { close(); }
 
 // Everything that decides what happens. Pictures and sounds may differ.
 std::uint64_t Session::contentOf(const World& world) {
@@ -232,12 +246,23 @@ void Session::close() {
     sent_ = 0;
     waited_ = 0;
     tick_ = 0;
+    guesses_.clear();
+    spare_.clear();
+    mine_.clear();
+    sounds_ = {};
+    messages_ = {};
+    shown_ = corrected_ = repeated_ = 0;
+    furthest_ = kFurthest;
+    level_ = 0;
+    cost_ = 0;
+    for (auto& l : late_) l.clear();
 }
 
 void Session::end(World& world, const std::string& why) {
     ORANGE_ERROR("The session is over: %s", why.c_str());
     trouble_ = why;
     close();
+    world.audio.track(nullptr);
     world.session = nullptr;  // Its own saves come back in leave(), as this world may still run a few ticks.
     if (returns) world.wish = {World::Wish::Leave, {}, 0};  // Back to the first scene, which can say what happened.
     else world.quitRequested = true;
@@ -246,6 +271,7 @@ void Session::end(World& world, const std::string& why) {
 void Session::leave(World& world) {
     for (const std::unique_ptr<Link>& l : links_) flush(*l);
     close();
+    world.audio.track(nullptr);
     if (world.session == this) world.session = nullptr;
     world.saves.giveBack();
     world.players.clear();
@@ -287,6 +313,12 @@ void Session::send(Link& link, char type, const Bytes& payload) {
 }
 
 void Session::flush(Link& link) {
+    if (lag > 0 && !hosting()) {
+        // What was sent waits here instead, and goes out in order.
+        std::deque<std::pair<double, Bytes>>& late = late_[1];
+        if (!link.out.empty()) late.emplace_back(now() + lag / 2, std::exchange(link.out, {}));
+        for (; !late.empty() && late.front().first <= now(); late.pop_front()) link.out.insert(link.out.end(), late.front().second.begin(), late.front().second.end());
+    }
     std::size_t done = 0;
     while (done < link.out.size()) {
         const ssize_t n = ::send(link.socket, link.out.data() + done, link.out.size() - done, MSG_NOSIGNAL);
@@ -303,10 +335,14 @@ void Session::flush(Link& link) {
 
 bool Session::receive(Link& link) {
     std::uint8_t part[16384];
+    const bool slow = lag > 0 && !hosting();
+    std::deque<std::pair<double, Bytes>>& late = late_[0];
+    for (; slow && !late.empty() && late.front().first <= now(); late.pop_front()) link.in.insert(link.in.end(), late.front().second.begin(), late.front().second.end());
     for (std::size_t total = 0; total < (hosting() ? kFromGuest : kFromHost);) {
         const ssize_t n = recv(link.socket, part, sizeof part, 0);
         if (n > 0) {
-            link.in.insert(link.in.end(), part, part + n);
+            if (slow) late.emplace_back(now() + lag / 2 + jitter * std::rand() / RAND_MAX, Bytes(part, part + n));
+            else link.in.insert(link.in.end(), part, part + n);
             link.heard = now();
             total += static_cast<std::size_t>(n);
             continue;
@@ -459,6 +495,8 @@ Session::Bytes Session::sample(World& world) const {
 
 bool Session::ready(World& world) {
     if (!active_) return true;
+    // It can go on for a moment when nothing comes.
+    if (guesses()) return !bundles_.empty() || static_cast<float>(nextInput_ - tick_) < level_ + 8;
     if (!hosting()) return !bundles_.empty();
     if (!bundles_.empty()) return true;
     for (const std::unique_ptr<Link>& l : links_) {
@@ -563,7 +601,7 @@ void Session::seal(World&) {
     bundles_.push_back(std::move(b));
 }
 
-bool Session::apply(World& world, const Bytes& b) {
+bool Session::open(const Bytes& b, Opened& out) {
     std::size_t at = 0;
     std::uint32_t tick = 0;
     std::uint8_t count = 0;
@@ -572,17 +610,17 @@ bool Session::apply(World& world, const Bytes& b) {
         std::uint8_t what = 0;
         std::uint8_t number = 0;
         if (!get(b, at, what) || !get(b, at, number) || number < 2 || number > kMaxPlayers) return false;
+        Json actions;
         if (what == kLeaves) {
             if (!hosting()) members_.erase(number);
-            world.removePlayer(number);
         } else {
             std::uint32_t size = 0;
             if (!get(b, at, size) || size > b.size() - at) return false;
-            const Json actions = unpack(Bytes(b.begin() + static_cast<std::ptrdiff_t>(at), b.begin() + static_cast<std::ptrdiff_t>(at + size)));
+            actions = unpack(Bytes(b.begin() + static_cast<std::ptrdiff_t>(at), b.begin() + static_cast<std::ptrdiff_t>(at + size)));
             at += size;
             if (!hosting()) members_[number] = Member{tick_ + static_cast<std::uint32_t>(delay_), Bytes(stateSize(), 0)};
-            world.addPlayer(number, actions);
         }
+        out.events.push_back({what, number, std::move(actions)});
     }
     if (!get(b, at, count)) return false;
     for (int i = 0; i < count; ++i) {
@@ -593,13 +631,32 @@ bool Session::apply(World& world, const Bytes& b) {
         // The host has the new state already.
         Bytes skipped = member->second.state;
         if (!applyRuns(b, at, hosting() ? skipped : member->second.state)) return false;
+        out.inputs.emplace_back(number, member->second.state);
+    }
+    std::sort(out.inputs.begin(), out.inputs.end(), [](const auto& x, const auto& y) { return x.first < y.first; });
+    return true;
+}
+
+bool Session::enter(World& world, const Opened& o) {
+    for (const Opened::Event& e : o.events) {
+        if (e.what == kLeaves) world.removePlayer(e.number);
+        else world.addPlayer(e.number, e.actions);
+    }
+    for (const auto& [number, state] : o.inputs) {
+        if (world.playerWith(number) == nullptr) return false;
+    }
+    press(world, o.inputs);
+    return true;
+}
+
+void Session::press(World& world, const std::vector<std::pair<int, Bytes>>& inputs) {
+    for (const auto& [number, state] : inputs) {
         World::Player* p = world.playerWith(number);
-        if (p == nullptr) return false;
-        p->input.setState(member->second.state);
-        std::memcpy(&p->aspect, member->second.state.data() + member->second.state.size() - sizeof(float), sizeof(float));
+        if (p == nullptr) continue;
+        p->input.setState(state);
+        std::memcpy(&p->aspect, state.data() + state.size() - sizeof(float), sizeof(float));
         if (!(p->aspect > 0.05f && p->aspect < 20)) p->aspect = 16.0f / 9.0f;
     }
-    return true;
 }
 
 void Session::before(World& world) {
@@ -608,33 +665,168 @@ void Session::before(World& world) {
     bundles_.pop_front();
     // What is pressed now counts a few ticks later, when it has reached everyone.
     if (hosting()) own_[tick_ + static_cast<std::uint32_t>(delay_)] = sample(world);
-    if (!apply(world, bundle)) {
+    Opened o;
+    if (!open(bundle, o) || !enter(world, o)) {
         end(world, "the host sends something else than a game");
         return;
     }
-    if (!hosting()) {
-        const auto me = members_.find(world.localPlayer);
-        if (me == members_.end()) {
-            world.input.endTick();
+    if (!hosting()) sendInput(world);
+}
+
+void Session::sendInput(World& world) {
+    const auto me = members_.find(world.localPlayer);
+    if (me == members_.end()) {
+        world.input.endTick();
+        return;
+    }
+    if (lastSent_.empty()) {
+        lastSent_.assign(stateSize(), 0);
+        nextInput_ = me->second.since;
+        level_ = static_cast<float>(delay_);
+    }
+    // One for each tick that runs. One more, and from now on it is a tick further ahead. None, and what was
+    // pressed goes with the next.
+    const int count = change_ < 0 ? 0 : 1 + change_;
+    level_ += static_cast<float>(count - 1);
+    change_ = change_ < 0 ? change_ + 1 : 0;
+    for (int i = 0; i < count; ++i) {
+        const Bytes state = sample(world);  // The second time without what was only just pressed.
+        Bytes message;
+        put(message, nextInput_);
+        putRuns(message, lastSent_, state);
+        lastSent_ = state;
+        if (predict) mine_[nextInput_] = state;
+        ++nextInput_;
+        send(*links_.front(), 'I', message);
+    }
+}
+
+void Session::sendPrint(std::uint64_t print) {
+    Bytes message;
+    put(message, tick_);
+    put(message, print);
+    send(*links_.front(), 'C', message);
+}
+
+std::vector<std::pair<int, Session::Bytes>> Session::guess(std::uint32_t tick) const {
+    std::vector<std::pair<int, Bytes>> out;
+    for (const auto& [number, member] : members_) {
+        if (member.since > tick) continue;
+        const auto own = mine_.find(tick);
+        if (own != mine_.end() && !links_.empty() && number == me_) out.emplace_back(number, own->second);
+        else out.emplace_back(number, goesOn(member.state));
+    }
+    return out;
+}
+
+void Session::dropGuess() {
+    spare_.push_back(std::move(guesses_.front().before));
+    guesses_.pop_front();
+}
+
+void Session::step(World& world) {
+    const double started = now();
+    me_ = world.localPlayer;
+    if (guesses_.empty()) shown_ = tick_;
+    world.audio.track(&sounds_);
+    Log::reruns = &messages_;
+    sendInput(world);
+
+    const std::uint32_t was = shown_;
+    std::vector<World::Slip> places;
+    bool back = false;
+    const auto run = [&](std::uint32_t tick) {
+        sounds_.at(tick);
+        messages_.at(tick);
+        world.simulate();
+        shown_ = tick + 1;
+        if (tick < was) ++repeated_;
+        if (back && shown_ == was) world.slipFrom(places);
+    };
+    std::erase_if(world.slips_, [&](World::Slip& s) {
+        s.offset = s.offset * 0.85f;
+        if (lengthSquared(s.offset) > 1e-6f) return false;
+        std::vector<Entity> parts;
+        if (world.scene.valid(s.entity)) world.scene.collectSubtree(s.entity, parts);
+        for (const Entity e : parts) world.scene.setDisplay(e, world.scene.transform(e).world);
+        return true;
+    });
+
+    // What is known by now.
+    while (!bundles_.empty() && (now() - started < 0.012 || bundles_.size() <= 3)) {
+        const Bytes bundle = std::move(bundles_.front());
+        bundles_.pop_front();
+        Opened o;
+        bool good = open(bundle, o);
+        if (good && !guesses_.empty() && guesses_.front().whole && o.events.empty() && guesses_.front().inputs == o.inputs) {
+            dropGuess();
+            ++tick_;
+            if (tick_ % kCompareEvery == 0) sendPrint(guesses_.empty() ? world.fingerprint() : guesses_.front().print);
         } else {
-            if (lastSent_.empty()) {
-                lastSent_.assign(stateSize(), 0);
-                nextInput_ = me->second.since;
+            if (good && !guesses_.empty()) {
+                places = world.places();
+                const WorldState& then = *guesses_.front().before;
+                world.putBack(then, true);
+                world.audio.again(tick_, then.music, then.musicVolume);
+                messages_.again(tick_);
+                while (!guesses_.empty()) dropGuess();
+                shown_ = tick_;
+                back = true;
+                ++corrected_;
             }
-            // One for each tick that runs. One more, and from now on it is a tick further ahead. None, and what was
-            // pressed goes with the next.
-            const int count = change_ < 0 ? 0 : 1 + change_;
-            change_ = change_ < 0 ? change_ + 1 : 0;
-            for (int i = 0; i < count; ++i) {
-                const Bytes state = sample(world);  // The second time without what was only just pressed.
-                Bytes message;
-                put(message, nextInput_++);
-                putRuns(message, lastSent_, state);
-                lastSent_ = state;
-                send(*links_.front(), 'I', message);
+            good = good && enter(world, o);
+            if (good) {
+                run(tick_);
+                ++tick_;
+                if (tick_ % kCompareEvery == 0) sendPrint(world.fingerprint());
             }
         }
+        if (!good) {
+            Log::reruns = nullptr;
+            end(world, "the host sends something else than a game");
+            return;
+        }
+        mine_.erase(mine_.begin(), mine_.lower_bound(tick_));
     }
+
+    // And what it will probably be like.
+    const std::uint32_t goal = std::min(nextInput_, tick_ + furthest_);
+    while (bundles_.empty() && shown_ < goal && (guesses_.empty() || guesses_.back().whole)) {
+        Guess g;
+        if (spare_.empty()) spare_.push_back(std::make_unique<WorldState>());
+        g.before = std::move(spare_.back());
+        spare_.pop_back();
+        if (!world.keep(*g.before)) {
+            if (guesses_.empty()) predict = false;  // Then everything happens when it is known.
+            break;
+        }
+        if (shown_ % kCompareEvery == 0) g.print = world.fingerprint();
+        g.inputs = guess(shown_);
+        press(world, g.inputs);
+        world.guessing_ = true;
+        run(shown_);
+        world.guessing_ = false;
+        g.whole = world.nextScene_.empty();  // Everyone goes to another scene at a tick that is certain.
+        guesses_.push_back(std::move(g));
+    }
+    world.audio.settle();
+    messages_.settle();
+    Log::reruns = nullptr;
+    if (const World::Player* p = world.playerWith(world.localPlayer)) {
+        world.input.wantMouseLock = p->input.wantMouseLock;
+        world.input.wantText = p->input.wantText;
+    }
+    level_ = std::min(level_ + 0.02f, static_cast<float>(nextInput_ - tick_));
+    // A computer that cannot do so much at once looks less far ahead.
+    cost_ += (now() - started - cost_) * 0.05;
+    if (cost_ > 0.009 && furthest_ > 1) {
+        --furthest_;
+        cost_ = 0.006;
+    } else if (cost_ < 0.003 && furthest_ < kFurthest) {
+        ++furthest_;
+        cost_ = 0.0045;
+    }
+    flush(*links_.front());
 }
 
 void Session::after(World& world) {
@@ -653,10 +845,7 @@ void Session::after(World& world) {
                 if (const auto early = l->prints.extract(tick_); !early.empty()) compare(*l, tick_, early.mapped());
             }
         } else {
-            Bytes message;
-            put(message, tick_);
-            put(message, print);
-            send(*links_.front(), 'C', message);
+            sendPrint(print);
         }
     }
     if (!hosting()) {
@@ -671,7 +860,7 @@ void Session::after(World& world) {
 // Who is behind runs faster: a newcomer as fast as it can, and after a hiccup until only a tick or two are left.
 void Session::catchUp(World& world) {
     const double started = now();
-    while (active_ && !hosting() && bundles_.size() > 3 && world.playing() && world.session == this && now() - started < 0.012) world.tick();
+    while (active_ && !hosting() && !guesses() && bundles_.size() > 3 && world.playing() && world.session == this && now() - started < 0.012) world.tick();
 }
 
 }  // namespace orange

@@ -15,7 +15,7 @@ Linux and Vulkan 1.3. Developed on Arch based systems with RADV, tested in CI on
 | Navigation | Walkable ground from colliders, paths, agents that avoid each other |
 | Scripting | Lua 5.4 with hot reload, scripts of nodes that become Lua and show live values, input actions, menus, tasks, saved progress |
 | Large worlds | Zones that come and go with the camera and keep their state |
-| Playing together | Up to 8 players by exchanging input only, joining late, adapting to the connection |
+| Playing together | Up to 8 players by exchanging input only, joining late, adapting to the connection, guests run ahead and go back where the others did something else |
 | Audio | Echo and muffling from the colliders, streamed Ogg Vorbis, WAV files, synthesized effects, groups, ducking, limiter |
 | Node materials | 42 kinds of nodes for patterns, pictures, time and math, pictures of every step, a shader for each graph made in the background, holes, see-through and glowing surfaces, undo, ordinary materials turned into nodes |
 | Modeling | Shapes as files: points, edges, faces, extrude, inset, bevel, loop cut, cut along a line, bridge, fill, dissolve, subdivide, smooth, mirror, drawn footprints, booleans, materials and picture placement per face, any plain mesh as a start, sculpting brushes, unwrapping, undo, collision, detail levels |
@@ -27,7 +27,7 @@ Linux and Vulkan 1.3. Developed on Arch based systems with RADV, tested in CI on
 * Windows and macOS builds
 * Bounced light in fine detail: it is kept in cells, so small things take no part. Ray tracing hardware is not used
 * Worlds whose entities do not fit into memory. Zones save the work, and textures are streamed
-* Prediction for fast games over slow connections, encryption, finding other players
+* Encryption of games over the network, finding other players, judging hits by what the shooter saw
 * Rigging, and moving the pieces of an unwrapped picture by hand. Those are for Blender, whose files open directly
 
 ## The original prototype

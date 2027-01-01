@@ -21,6 +21,7 @@ public:
     static void clear();
     static std::vector<LogEntry> snapshot();
     static int errorCount();
+    static thread_local class Reruns* reruns;  // Set while ticks may run twice.
 
 private:
     static Log& instance();

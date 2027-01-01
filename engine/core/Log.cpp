@@ -1,9 +1,13 @@
 #include "engine/core/Log.h"
 
+#include "engine/core/Reruns.h"
+
 #include <cstdarg>
 #include <cstdio>
 
 namespace orange {
+
+thread_local Reruns* Log::reruns = nullptr;
 
 Log& Log::instance() {
     static Log log;
@@ -16,6 +20,11 @@ void Log::write(LogLevel level, const char* fmt, ...) {
     va_start(args, fmt);
     std::vsnprintf(buffer, sizeof(buffer), fmt, args);
     va_end(args);
+    if (reruns != nullptr) {
+        const bool known = reruns->find(buffer).has_value();
+        reruns->add(buffer);
+        if (known) return;
+    }
 
     Log& log = instance();
     const std::lock_guard<std::mutex> lock(log.mutex_);

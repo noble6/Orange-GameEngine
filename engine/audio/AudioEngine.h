@@ -17,6 +17,8 @@ struct stb_vorbis;
 
 namespace orange {
 
+class Reruns;
+
 struct AudioClip {
     enum State { Loading, Ready, Failed };
     std::vector<float> samples;       // Channels one after the other within a frame.
@@ -80,6 +82,10 @@ public:
     void stopAll(bool butMusic = false);
     std::uint32_t ids() const { return nextId_; }  // The number that the next sound gets.
     void setIds(std::uint32_t next) { nextId_ = next; }
+    // While ticks may run twice. What was heard goes on, under the number that it gets the second time.
+    void track(Reruns* reruns);
+    void again(std::uint32_t from, const std::string& music, float volume);  // Goes back to before this tick.
+    void settle();                                                          // Has caught up again.
     void setListener(const Vec3& position, const Vec3& right);
     void setRoom(const RoomSound& room);
     void setPaused(bool paused);
@@ -132,10 +138,14 @@ private:
         float right = -1.0f;
         float echo = 0;
         bool done = false;
+        std::uint32_t endedAt = 0;  // In ticks. It is only silent, as that may not have happened.
+        bool ended = false;
+        float resume = 1;
     };
     std::shared_ptr<const AudioClip> load(const std::string& name);
     // The next frames at the given step, in stereo or the same on both sides. Returns how many there were.
     int read(Voice& v, double step, int frames, bool stereo);
+    void free(std::uint32_t id);  // Gives another number to whatever has this one.
     void lock();
     void unlock();
 
@@ -146,6 +156,8 @@ private:
     std::uint32_t nextId_ = 1;
     std::uint32_t music_ = 0;
     std::string musicName_;
+    Reruns* reruns_ = nullptr;
+    std::uint32_t spare_ = 0xFFFFFFFFu;
     float musicVolume_ = 1;
     Vec3 listener_{};
     Vec3 listenerRight_{1, 0, 0};

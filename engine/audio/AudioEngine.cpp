@@ -12,6 +12,7 @@
 
 #include "engine/core/Jobs.h"
 #include "engine/core/Log.h"
+#include "engine/core/Reruns.h"
 
 #define STB_VORBIS_HEADER_ONLY
 #define STB_VORBIS_NO_STDIO
@@ -267,6 +268,21 @@ std::uint32_t AudioEngine::play(const std::string& name, const PlaySound& how) {
     const std::shared_ptr<const AudioClip> clip = load(name);
     if (clip == nullptr) return 0;
     if (onlyLoops && !how.loop) return nextId_++;
+    if (reruns_ != nullptr) {
+        free(nextId_);
+        const std::optional<Reruns::Item> known = reruns_->find(name);
+        reruns_->add(name, nextId_, how.loop);
+        if (known) {
+            lock();
+            for (Voice& v : voices_) {
+                if (v.id != known->id) continue;
+                v.id = nextId_;
+                v.how.position = how.position;
+            }
+            unlock();
+            return nextId_++;
+        }
+    }
     Voice v;
     v.id = nextId_++;
     v.clip = clip;
@@ -333,8 +349,11 @@ void AudioEngine::stop(std::uint32_t id, float fade) {
     if (id == 0) return;
     lock();
     for (Voice& v : voices_) {
-        if (v.id != id) continue;
-        v.done = true;
+        if (v.id != id || v.ended) continue;
+        v.resume = v.fadeTo;
+        v.ended = reruns_ != nullptr;
+        v.endedAt = v.ended ? reruns_->tick() : 0;
+        v.done = !v.ended;
         v.fadeTo = 0;
         v.fadeStep = 1 / std::max(fade, 0.005f);
     }
@@ -366,6 +385,46 @@ void AudioEngine::stopAll(bool butMusic) {
     nextId_ = 1;
     music_ = 0;
     musicName_.clear();
+}
+
+void AudioEngine::track(Reruns* reruns) {
+    reruns_ = reruns;
+    if (reruns != nullptr) return;
+    lock();
+    for (Voice& v : voices_) v.done |= v.ended;
+    unlock();
+}
+
+void AudioEngine::free(std::uint32_t id) {
+    lock();
+    for (Voice& v : voices_) {
+        if (v.id != id) continue;
+        reruns_->rename(id, spare_);
+        if (music_ == id) music_ = spare_;
+        v.id = spare_--;
+    }
+    unlock();
+}
+
+void AudioEngine::again(std::uint32_t from, const std::string& name, float volume) {
+    reruns_->again(from);
+    lock();
+    for (Voice& v : voices_) {
+        if (!v.ended || v.endedAt < from) continue;
+        v.ended = false;
+        v.fadeTo = v.resume;
+    }
+    unlock();
+    if (name != musicName_) music(name, volume, 0.3f);
+}
+
+void AudioEngine::settle() {
+    for (const Reruns::Item& i : reruns_->settle()) {
+        if (i.lasting && i.id != music_) stop(i.id, 0.05f);  // It should never have started.
+    }
+    lock();
+    for (Voice& v : voices_) v.done |= v.ended && v.endedAt + 60 < reruns_->tick();
+    unlock();
 }
 
 void AudioEngine::setListener(const Vec3& p, const Vec3& right) {

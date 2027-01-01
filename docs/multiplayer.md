@@ -14,6 +14,7 @@ Try it with Game, Play together (Ctrl+Shift+T). It starts the saved scene as two
 ```bash
 orange_player MyGame --host                      # port 27650, or --host=PORT
 orange_player MyGame --join=192.168.1.20         # or ADDRESS:PORT
+orange_player MyGame --join=127.0.0.1 --lag=100  # to feel a slow connection
 ```
 
 ## In scripts
@@ -63,9 +64,16 @@ return Lobby
 
 ## What happens on the line
 
-The host collects the input of all players for a tick and sends it around. A tick runs when it is there. Every guest finds out by itself how far ahead its input has to be sent and adapts while playing, so a slow connection means that its own keys act later, and not that the others wait. The host waits when input is late all the same.
+The host collects the input of all players for a tick and sends it around. A tick counts when it is there. Every guest finds out by itself how far ahead its input has to be sent and adapts while playing, so that the others do not have to wait for it. The host waits when input is late all the same.
 
-Measured with the third person template, 210 bodies, two players, in 15 seconds including the time to adapt:
+A guest does not wait for the host either. It runs ahead with its own keys, and takes the others to go on with what they did last. When their input arrives and was something else, it goes back to that tick and runs the ones since then again. This is the whole world and not only the own character: physics, scripts with their variables and waiting tasks, and enemies. Scripts need nothing for it.
+
+* Your own keys act in the next tick, however slow the connection is. Other players turn and stop later, by about the time that their input takes to you. Where things turn out to be somewhere else, they slide there within a few frames.
+* Sounds and printed texts come once, also when their tick runs several times. A sound that the others cause comes as late as their input.
+* It costs time: with both players of the third person template running about wildly over a connection like one of 120 ms, a guest went back in nearly every second tick and needed 1.7 ms for each tick on average and 3.9 ms at most, on an i9-10900K. A computer that would need more than half of its time looks less far ahead, and then its keys act a little later. It is never more than 24 ticks, 400 ms.
+* Another scene is loaded when the host has confirmed it.
+
+Try it on one computer with `--lag=100`, which pretends that the connection of a guest takes 100 ms there and back. `--no-prediction` turns all of this off. Then keys act late, as in this table. Measured with the third person template, 210 bodies, two players, in 15 seconds including the time to adapt:
 
 | Round trip | The guest's keys act after | The host waited in total |
 | --- | --- | --- |
@@ -81,7 +89,7 @@ Whoever joins gets the scene as it was at the start and all input since then, an
 * Everyone needs the same build of the engine and the same scripts, scenes, prefabs and models. The files are compared when joining.
 * A computer that cannot keep up with 60 ticks per second slows everybody down. Somebody who is silent for 10 seconds is dropped.
 * After an hour of play, a newcomer has an hour to run through. That can take minutes in a heavy scene.
-* Nothing is predicted: your own character also reacts after the time in the table. This suits cooperative games, strategy and local networks better than fast shooters over long distances.
+* There is no judgement of hits by what the shooter saw. Over a slow connection you have to aim a little ahead of other players, and something you hit on your screen may turn out to have moved.
 * Nothing is encrypted and there is no password. Every machine knows the whole world, so a changed program can see through walls. Play with people you trust, and only open the port while you play.
 * If the host leaves, the game is over.
 * The editor plays alone. Recording and replaying are for games with one player.

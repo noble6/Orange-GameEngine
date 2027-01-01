@@ -37,7 +37,7 @@ bool World::keep(WorldState& s) const {
     return true;
 }
 
-void World::putBack(const WorldState& s) {
+void World::putBack(const WorldState& s, bool sounds) {
     playing_ = true;
     scripts.putBack(s.scripts);
     scene.copyFrom(s.scene);
@@ -63,7 +63,7 @@ void World::putBack(const WorldState& s) {
     timeScale = s.timeScale;
     time = s.time;
     ticks = s.ticks;
-    accumulator_ = 0;
+    if (!sounds) accumulator_ = 0;
     quitRequested = false;
     wish = {};
     playerCopy_ = s.own.playerCopy;
@@ -73,6 +73,12 @@ void World::putBack(const WorldState& s) {
     nextScene_ = s.own.nextScene;
     sinceSave_ = s.own.sinceSave;
     seed_ = s.own.seed;
+    if (sounds) {
+        voices_ = s.own.voices;
+        audio.setIds(s.sounds);
+        return;
+    }
+    slips_.clear();
     // Sounds are not wound back. What goes on and on is started again, and what was short is over.
     audio.stopAll(true);
     carried_.clear();

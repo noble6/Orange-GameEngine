@@ -247,6 +247,10 @@ void World::startAudio() {
 }
 
 void World::tick() {
+    if (session != nullptr && session->guesses()) {
+        session->step(*this);
+        return;
+    }
     if (tape != nullptr) tape->before(*this);
     if (session != nullptr) session->before(*this);
     simulate();
@@ -362,7 +366,7 @@ void World::simulate() {
 }
 
 void World::changeScene() {
-    if (nextScene_.empty()) return;
+    if (nextScene_.empty() || guessing_) return;
     const std::string path = std::move(nextScene_);
     nextScene_.clear();
     stopPlay(true);
@@ -482,6 +486,45 @@ void World::frame(float dt) {
             for (int r = 0; r < 4; ++r) m.m[c][r] = mathLerp(t.previous.m[c][r], t.world.m[c][r], alpha);
         }
         scene.setDisplay(e, m);
+    }
+    for (const Slip& slip : slips_) {
+        if (!scene.valid(slip.entity)) continue;
+        std::vector<Entity> parts;
+        scene.collectSubtree(slip.entity, parts);
+        for (const Entity e : parts) {
+            const Transform& t = scene.transform(e);
+            const Vec3 step = translationOf(t.world) - translationOf(t.previous);
+            Mat4 m = t.world;
+            if (lengthSquared(step) <= 9.0f) {
+                for (int c = 0; c < 4; ++c) {
+                    for (int r = 0; r < 4; ++r) m.m[c][r] = mathLerp(t.previous.m[c][r], t.world.m[c][r], alpha);
+                }
+            }
+            m.m[3][0] += slip.offset.x;
+            m.m[3][1] += slip.offset.y;
+            m.m[3][2] += slip.offset.z;
+            scene.setDisplay(e, m);
+        }
+    }
+}
+
+std::vector<World::Slip> World::places() {
+    std::vector<Slip> out;
+    for (const Entity e : interpolated_) {
+        if (scene.valid(e) && scene.transform(e).parent == kNoEntity) out.push_back({e, scene.info(e).uuid, translationOf(scene.transform(e).world)});
+    }
+    return out;
+}
+
+void World::slipFrom(const std::vector<Slip>& before) {
+    for (const Slip& b : before) {
+        if (!scene.valid(b.entity) || scene.info(b.entity).uuid != b.uuid) continue;
+        const Vec3 off = b.offset - translationOf(scene.transform(b.entity).world);
+        const float far = lengthSquared(off);
+        if (far < 1e-6f || far > 9) continue;
+        const auto it = std::find_if(slips_.begin(), slips_.end(), [&](const Slip& s) { return s.entity == b.entity && s.uuid == b.uuid; });
+        if (it != slips_.end()) it->offset = it->offset + off;
+        else slips_.push_back({b.entity, b.uuid, off});
     }
 }
 
