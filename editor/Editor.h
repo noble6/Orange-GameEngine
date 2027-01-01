@@ -582,6 +582,7 @@ private:
     ImVec2 boxFrom_{};
     bool boxTwice_ = false;
     bool modelXray_ = false;
+    float unwrapAngle_ = 60;
     Sculptor sculptor_;
     SculptBrush sculptBrush_;
     std::string sculptShape_;     // What the sculptor knows, and shows without detail levels.

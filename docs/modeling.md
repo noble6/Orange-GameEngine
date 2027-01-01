@@ -62,7 +62,11 @@ Select the objects, last the one that stays, and use **Combine**, **Subtract** o
 
 Pick faces and choose a material, or drop one from the Assets panel on a face. The first material is the one of the object, so two objects can show the same shape in different ways. Every further material is one more draw call, like another object.
 
-Pictures lie on a shape by size: one repeat per meter of the object's own space, whatever you do to the faces. *Repeat*, *Shift* and *Turn* change that for the picked faces, *Fit* lays the picture over them once. If an object was scaled, **Apply scale** makes the scale part of the shape and the pictures keep their size.
+Pictures lie on a shape by size: one repeat per meter of the object's own space, whatever you do to the faces. *Repeat*, *Shift* and *Turn* change that for the picked faces, *Fit* lays the picture over them once.
+
+**Unwrap**, under *One picture around it*, lays all faces out flat next to each other, as large as they are, so that one painted picture fits around the whole shape. It cuts where the surface turns away by more than *Cut above*, and along the edges that are picked. The panel shows the result over the picture of the material. A shape with 384 faces takes less than a millisecond, one with 98,000 about 1.5 s.
+
+If an object was scaled, **Apply scale** makes the scale part of the shape and the pictures keep their size.
 
 ## Good to know
 
@@ -70,4 +74,4 @@ Pictures lie on a shape by size: one repeat per meter of the object's own space,
 * Shapes are saved with the scene, and kept with it in case of a crash. A new shape that no object uses any more gets no file.
 * Detail levels are made when you let go of the mouse, so dragging stays quick.
 * Edges smoother than *Smooth below* look round, others stay sharp.
-* There is no rigging and no unwrapping by hand. For characters use Blender: [its files open directly](assets.md).
+* There is no rigging, and pieces of an unwrapped picture cannot be moved by hand. For characters use Blender: [its files open directly](assets.md).

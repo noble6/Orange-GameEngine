@@ -2670,6 +2670,84 @@ void testParticles() {
 }
 
 // Materials made of nodes: what a program works out, what it leaves out, and what it refuses.
+void testUnwrapping() {
+    const auto cover = [](const PolyMesh& m) {
+        // Painted into a picture: nothing lies on anything else, and how much of it is used.
+        constexpr int kSide = 512;
+        std::vector<int> owner(kSide * kSide, -1);
+        int over = 0, used = 0;
+        for (std::size_t f = 0; f < m.faces.size(); ++f) {
+            CHECK(m.faces[f].uv.size() == m.faces[f].points.size());
+            for (const Vec2& uv : m.faces[f].uv) CHECK(uv.x >= 0 && uv.x <= 1 && uv.y >= 0 && uv.y <= 1);
+            const std::vector<int> t = m.triangles(static_cast<int>(f));
+            for (std::size_t i = 0; i + 2 < t.size(); i += 3) {
+                const Vec2 a = m.uvAt(static_cast<int>(f), t[i]), b = m.uvAt(static_cast<int>(f), t[i + 1]), c = m.uvAt(static_cast<int>(f), t[i + 2]);
+                const float area = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+                for (int y = static_cast<int>(std::min({a.y, b.y, c.y}) * kSide); y <= std::min(static_cast<int>(std::max({a.y, b.y, c.y}) * kSide), kSide - 1); ++y) {
+                    for (int x = static_cast<int>(std::min({a.x, b.x, c.x}) * kSide); x <= std::min(static_cast<int>(std::max({a.x, b.x, c.x}) * kSide), kSide - 1); ++x) {
+                        const Vec2 p{(static_cast<float>(x) + 0.5f) / kSide, (static_cast<float>(y) + 0.5f) / kSide};
+                        const float u = ((c.x - b.x) * (p.y - b.y) - (c.y - b.y) * (p.x - b.x)) / area, v = ((a.x - c.x) * (p.y - c.y) - (a.y - c.y) * (p.x - c.x)) / area;
+                        if (u < 0.001f || v < 0.001f || u + v > 0.999f) continue;
+                        int& o = owner[static_cast<std::size_t>(y * kSide + x)];
+                        if (o >= 0 && o != static_cast<int>(f)) ++over;
+                        if (o < 0) ++used;
+                        o = static_cast<int>(f);
+                    }
+                }
+            }
+        }
+        CHECK(over < 20);
+        return static_cast<float>(used) / (kSide * kSide);
+    };
+    // How much the sides of a face are longer in one direction than they are in the other, at worst and on average.
+    const auto bent = [](const PolyMesh& m) {
+        double sum = 0, all = 0;
+        double size = 0, laid = 0;
+        for (std::size_t f = 0; f < m.faces.size(); ++f) {
+            const std::vector<int>& p = m.faces[f].points;
+            for (std::size_t i = 0; i < p.size(); ++i) {
+                const Vec2 a = m.faces[f].uv[i], b = m.faces[f].uv[(i + 1) % p.size()];
+                size += length(m.points[static_cast<std::size_t>(p[(i + 1) % p.size()])] - m.points[static_cast<std::size_t>(p[i])]);
+                laid += std::hypot(a.x - b.x, a.y - b.y);
+            }
+        }
+        for (std::size_t f = 0; f < m.faces.size(); ++f) {
+            const std::vector<int>& p = m.faces[f].points;
+            for (std::size_t i = 0; i < p.size(); ++i) {
+                const Vec2 a = m.faces[f].uv[i], b = m.faces[f].uv[(i + 1) % p.size()];
+                const double l = length(m.points[static_cast<std::size_t>(p[(i + 1) % p.size()])] - m.points[static_cast<std::size_t>(p[i])]);
+                sum += std::fabs(std::hypot(a.x - b.x, a.y - b.y) * size / laid - l);
+                all += l;
+            }
+        }
+        return sum / all;
+    };
+    PolyRecipe r;
+    PolyMesh box = make(r);
+    CHECK(box.unwrap() == 6);
+    const float filled = cover(box);
+    CHECK(filled > 0.6f && bent(box) < 1e-4);
+    for (const int kind : {PolyRecipe::Cylinder, PolyRecipe::Sphere, PolyRecipe::Stairs, PolyRecipe::Arch, PolyRecipe::Room, PolyRecipe::Pipe, PolyRecipe::Cone}) {
+        r.kind = kind;
+        PolyMesh m = make(r);
+        const int pieces = m.unwrap();
+        const float part = cover(m);
+        const double worse = bent(m);
+        CHECK(pieces >= 2 && part > 0.35f && worse < 0.12);
+        if (!(pieces >= 2 && part > 0.35f && worse < 0.12)) std::printf("  %s: %d pieces, %.0f%% used, %.1f%% bent\n", PolyRecipe::kKinds[kind], pieces, part * 100, worse * 100);
+    }
+    // Half of a pipe is flat without any distortion, as paper is.
+    PolyMesh half;
+    for (int i = 0; i <= 12; ++i) {
+        const float a = static_cast<float>(i) / 12 * 2.0f;
+        for (const float y : {0.0f, 1.5f}) half.points.push_back({std::sin(a), y, std::cos(a)});
+    }
+    for (int i = 0; i < 12; ++i) half.faces.push_back({.points = {i * 2, i * 2 + 2, i * 2 + 3, i * 2 + 1}});
+    CHECK(half.unwrap(89) == 1 && bent(half) < 0.002 && cover(half) > 0.5f);
+    // A seam cuts it.
+    CHECK(half.unwrap(89, {PolyMesh::edge(12, 13)}) == 2);
+}
+
 void testSculpting() {
     const auto equal = [](const Vec3& x, const Vec3& y) { return lengthSquared(x - y) == 0; };
     const auto allEqual = [&](const std::vector<Vec3>& x, const std::vector<Vec3>& y) { return std::equal(x.begin(), x.end(), y.begin(), y.end(), equal); };
@@ -4025,7 +4103,7 @@ void testNavigation() {
 }
 
 const std::pair<const char*, void (*)()> kTests[] = {{"scene", testScene}, {"prefabs", testPrefabs}, {"serialization", testSerialization}, {"physics", testPhysics}, {"characters", testCharacters}, {"mesh_colliders", testMeshColliders}, {"animation", testAnimation}, {"animation_graph", testAnimationGraph}, {"terrain", testTerrain}, {"scatter", testScatter}, {"decals", testDecals}, {"water", testWater}, {"sequence", testSequence}, {"ragdoll", testRagdoll}, {"limbs", testLimbs}, {"crowd", testCrowd}, {"body_tree", testBodyTree}, {"body_changes", testBodyChanges}, {"zones", testZones}, {"stages", testStages}, {"particles", testParticles},
-    {"material_graph", testMaterialGraph}, {"sculpting", testSculpting}, {"text_field", testTextField}, {"bending_lods", testBendingLods}, {"shapes", testShapes}, {"paths", testPaths}, {"navigation_start", testNavigationStart}, {"together", testTogether}, {"lobby", testLobby}, {"strangers", testStrangers}, {"heap", testHeap}, {"tape", testTape}, {"lua_order", testLuaOrder}, {"island_game", testIslandGame}, {"navigation", testNavigation}, {"joints", testJoints}, {"audio", testAudio}, {"acoustics", testAcoustics}, {"scripts", testScripts}, {"script_budget", testScriptBudget}, {"script_kit", testScriptKit}, {"assets", testAssets}, {"textures", testTextures}, {"import", testImport}, {"blender_import", testBlenderImport}, {"shape_keys", testShapeKeys}, {"compressed_models", testCompressedModels}, {"import_hash", testHash}, {"jobs", testJobs},
+    {"material_graph", testMaterialGraph}, {"sculpting", testSculpting}, {"unwrapping", testUnwrapping}, {"text_field", testTextField}, {"bending_lods", testBendingLods}, {"shapes", testShapes}, {"paths", testPaths}, {"navigation_start", testNavigationStart}, {"together", testTogether}, {"lobby", testLobby}, {"strangers", testStrangers}, {"heap", testHeap}, {"tape", testTape}, {"lua_order", testLuaOrder}, {"island_game", testIslandGame}, {"navigation", testNavigation}, {"joints", testJoints}, {"audio", testAudio}, {"acoustics", testAcoustics}, {"scripts", testScripts}, {"script_budget", testScriptBudget}, {"script_kit", testScriptKit}, {"assets", testAssets}, {"textures", testTextures}, {"import", testImport}, {"blender_import", testBlenderImport}, {"shape_keys", testShapeKeys}, {"compressed_models", testCompressedModels}, {"import_hash", testHash}, {"jobs", testJobs},
                                                      {"render_graph", testRenderGraph}, {"audit", testAudit}, {"determinism", testDeterminism}, {"frame_rate", testFrameRate}};
 
 }  // namespace

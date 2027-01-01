@@ -90,6 +90,7 @@ add_library(orange_engine STATIC
     engine/nav/NavSystem.cpp
     engine/terrain/Terrain.cpp
     engine/geometry/PolyMesh.cpp
+    engine/geometry/PolyUnwrap.cpp
     engine/geometry/Sculpt.cpp
     engine/geometry/PolyCombine.cpp
     engine/geometry/PolyShapes.cpp

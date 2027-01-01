@@ -2011,7 +2011,14 @@ int Editor::selfTest() {
         show("sculpted");
         key(ImGuiKey_V);
         check(modelTool_ == 0 && shown().lods.size() > 1, "detail levels come back afterwards");
-        check(s.valid(s.findUuid(lumpId)), "the object is still there");
+        runAction("Unwrap");
+        run(2);
+        const auto laid = [&] { return std::all_of(body().faces.begin(), body().faces.end(), [](const PolyFace& f) { return f.uv.size() == f.points.size(); }); };
+        check(laid() && undo_.size() == steps + 4, "unwrap it");
+        runAction("Lay everything by size");
+        check(!laid(), "lay it by size again");
+        undo();
+        check(laid() && s.valid(s.findUuid(lumpId)), "undo that");
         sculptBrush_ = {};
         openScene("scenes/shapes.scene");
         mouse = ImVec2(-1, -1);

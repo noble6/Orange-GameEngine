@@ -95,6 +95,9 @@ public:
     void mirror(int axis, bool weld);
     void rounder(int times);  // Every face becomes four, and everything gets smoother.
     int weld(float distance);  // Returns how many points went away.
+    // Lays all faces out flat in a picture, without overlap and as large as they are. Cuts where faces turn away by more
+    // than that many degrees, and along seams. Margin is part of the picture. Returns the number of pieces.
+    int unwrap(float degrees = 60, const std::vector<PolyEdge>& seams = {}, float margin = 0.01f);
     bool flatten(const PolySelection& s);  // Into the plane that fits best.
 
     PolyMesh part(const std::vector<int>& which) const;

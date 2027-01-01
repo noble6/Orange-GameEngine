@@ -226,6 +226,35 @@ void Editor::drawModel() {
         }
     }
 
+    if (ImGui::CollapsingHeader("One picture around it")) {
+        number("Cut above", &unwrapAngle_, 0.5f, 5, 89, "%.0f deg", "A new piece begins where faces turn away by more than this. Larger angles make fewer pieces that are more distorted");
+        tool("Unwrap", "Unwrap", "Lays all faces out flat next to each other, so that a painted picture fits around the shape. Picked edges are cut as well");
+        tool("Lay all by size", "Lay everything by size", "Back to one repeat per meter");
+        ImGui::NewLine();
+        const float side = std::min(width, 320.0f);
+        const ImVec2 at = ImGui::GetCursorScreenPos();
+        ImGui::Dummy(ImVec2(side, side));
+        ImDrawList* list = ImGui::GetWindowDrawList();
+        list->AddRectFilled(at, ImVec2(at.x + side, at.y + side), IM_COL32(24, 25, 28, 255));
+        const std::string& picture = world_.assets.materials()[static_cast<std::size_t>(world_.assets.material(scene.get<MeshRenderer>(e)->material))].albedoMap;
+        if (!picture.empty()) {
+            if (const std::uint64_t texture = app_.assetTexture(world_.assets.thumbnail(picture)); texture != 0) list->AddImage(ImTextureRef(static_cast<ImTextureID>(texture)), at, ImVec2(at.x + side, at.y + side), ImVec2(0, 0), ImVec2(1, 1), IM_COL32(255, 255, 255, 150));
+        }
+        list->PushClipRect(at, ImVec2(at.x + side, at.y + side), true);
+        const std::vector<int> chosen = s->mesh.as(picked_, PolySelection::Faces).faces;
+        std::size_t drawn = 0;
+        for (std::size_t f = 0; f < s->mesh.faces.size() && drawn < 40000; ++f) {
+            const PolyFace& g = s->mesh.faces[f];
+            if (g.uv.size() != g.points.size()) continue;
+            const bool mine = std::binary_search(chosen.begin(), chosen.end(), static_cast<int>(f));
+            for (std::size_t i = 0; i < g.points.size(); ++i, ++drawn) list->PathLineTo(ImVec2(at.x + g.uv[i].x * side, at.y + g.uv[i].y * side));
+            if (mine) list->AddConvexPolyFilled(list->_Path.Data, list->_Path.Size, IM_COL32(255, 138, 30, 90));
+            list->PathStroke(mine ? IM_COL32(255, 138, 30, 255) : IM_COL32(210, 212, 220, 120), 1.0f, ImDrawFlags_Closed);
+        }
+        list->PopClipRect();
+        if (drawn == 0) list->AddText(ImVec2(at.x + 10, at.y + 10), IM_COL32(140, 142, 150, 255), "Faces show pictures by their size");
+    }
+
     if (ImGui::CollapsingHeader("Whole shape", ImGuiTreeNodeFlags_DefaultOpen)) {
         float smooth = s->mesh.smooth;
         if (number("Smooth below", &smooth, 0.5f, 0, 180, "%.0f deg", "Faces that meet at a smaller angle look like one round surface. 0 shows every face")) {

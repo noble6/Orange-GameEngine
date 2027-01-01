@@ -647,6 +647,13 @@ void Editor::modelActions() {
         s.picked.clear();
         return s.mesh.faces.size() < 250000 && s.mesh.subdivide(all, 1);
     }), shape);
+    add("Unwrap", "", 0, [this] {
+        const std::vector<PolyEdge> seams = picked_.mode == PolySelection::Edges ? picked_.edges : std::vector<PolyEdge>{};
+        int pieces = 0;
+        changeShape("Unwrap", [&](ShapeState& s) { return (pieces = s.mesh.unwrap(unwrapAngle_, seams)) > 0; });
+        modelHint_ = "Laid out in " + std::to_string(pieces) + (pieces == 1 ? " piece" : " pieces");
+        modelHintUntil_ = ImGui::GetTime() + 4;
+    }, shape);
     add("Draw a footprint", ICON_FA_PENCIL, 0, [this] {
         settleModel();
         modelTool_ = 2;
@@ -778,6 +785,16 @@ void Editor::modelActions() {
         }
         return !faces.empty();
     }), some);
+
+    add("Lay everything by size", "", 0, change("Lay everything by size", [](ShapeState& s) {
+        for (PolyFace& g : s.mesh.faces) {
+            g.uv.clear();
+            g.shift = {};
+            g.angle = 0;
+            g.repeat = {1, 1};
+        }
+        return true;
+    }), shape);
 
     add("Round shape", "", 0, change("Round shape", [](ShapeState& s) {
         s.picked.clear();
