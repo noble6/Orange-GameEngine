@@ -16,6 +16,7 @@
 #include <fstream>
 #include <map>
 #include <random>
+#include <set>
 
 #include <array>
 #include <atomic>
@@ -708,6 +709,92 @@ void testModelExport() {
         }
     }
     CHECK(spots == 1 && lamps == 1);
+
+    // Somebody with bones, from a model and from a shape: every point is in the same place in every clip afterwards.
+    fs::copy_file(fs::path(ORANGE_PROJECTS) / "templates" / "third_person" / "models" / "character.glb", folder.path / "character.glb");
+    ShapeAsset worm;
+    recipe.kind = PolyRecipe::Cylinder;
+    recipe.size = {0.5f, 2, 0.5f};
+    worm.mesh = make(recipe);
+    PolySelection all;
+    for (int f = 0; f < static_cast<int>(worm.mesh.faces.size()); ++f) all.faces.push_back(f);
+    CHECK(worm.mesh.subdivide(all, 2));
+    Vec3 low = worm.mesh.points[0];
+    for (const Vec3& p : worm.mesh.points) low = minVec(low, p);
+    worm.bones.add("Low", -1, {0, low.y, 0}, {0, low.y + 1, 0});
+    worm.bones.add("High", 0, {0, low.y + 1, 0}, {0, low.y + 2, 0});
+    worm.bones.clips.push_back({"Bow", 1, true, true, {}});
+    worm.bones.setKey(0, 1, 0, {});
+    worm.bones.setKey(0, 1, 0.5f, {{0, 0.1f, 0}, axisAngle({1, 0, 0}, 1.2f), {1, 1, 1}});
+    CHECK(worm.bones.share(worm.mesh) && worm.write(folder.path / "worm.shape"));
+    World moving;
+    moving.assets.setRoot(folder.path);
+    const Entity man = moving.instantiate("character.glb");
+    moving.scene.transform(man).position = Vec3{3, 0, 1};
+    moving.scene.markDirty(man);
+    std::vector<Entity> saved{man};
+    for (int i = 0; i < 2; ++i) {
+        const Entity one = moving.scene.create("Worm " + std::to_string(i));
+        moving.scene.transform(one).position = Vec3{0, 0, static_cast<float>(i) * 2};
+        moving.scene.markDirty(one);
+        moving.scene.add<MeshRenderer>(one).mesh = "worm.shape";
+        moving.scene.add<Animator>(one).rig = "worm.shape";
+        saved.push_back(one);
+    }
+    moving.scene.updateTransforms();
+    CHECK(writeGltf(moving.scene, moving.assets, saved, folder.path / "moving.glb", &report).empty() && report.notes.empty());
+    // Every clip sets the same bones, or what one clip leaves behind would be seen in the next one.
+    editGlb(folder.path / "moving.glb", [&](Json& j) {
+        std::map<std::string, std::set<std::pair<int, std::string>>> sets;
+        for (const Json& a : j["animations"]) {
+            for (const Json& c : a["channels"]) sets[a["name"]].insert({c["target"]["node"].get<int>(), c["target"]["path"].get<std::string>()});
+        }
+        CHECK(sets.size() == static_cast<std::size_t>(report.clips) && sets["Idle"].size() > 10);
+        for (const auto& [name, set] : sets) CHECK(name == "Bow" || set == sets["Idle"]);
+    });
+    World after;
+    after.assets.setRoot(folder.path);
+    after.instantiate("moving.glb");
+    after.scene.updateTransforms();
+    const Rig* rig = after.assets.rig("moving.glb");
+    const Rig* was = moving.assets.rig("character.glb");
+    CHECK(rig != nullptr && was != nullptr && report.clips == static_cast<int>(was->clips.size()) + 1 && rig->clips.size() == was->clips.size() + 1);
+    // Where the skin is: sums that do not depend on the order of the points.
+    const auto skinned = [](World& of, const std::string& clip, float time) {
+        std::vector<Vec3> out;
+        std::vector<Mat4> nodes;
+        for (const Entity e : of.scene.pool<MeshRenderer>().entities()) {
+            const MeshAsset& m = of.assets.meshes()[static_cast<std::size_t>(of.assets.mesh(of.scene.get<MeshRenderer>(e)->mesh))];
+            const Entity owner = AnimationSystem::animatorOf(of.scene, e);
+            const Rig* r = owner != kNoEntity ? of.assets.rig(of.scene.get<Animator>(owner)->rig) : nullptr;
+            if (r == nullptr || m.skin.empty()) continue;
+            r->pose(r->findClip(clip), time, -1, 0, 1, nodes);
+            for (std::size_t i = 0; i < m.lods[0].indexCount; ++i) {
+                const std::uint32_t v = m.indices[m.lods[0].firstIndex + i];
+                Vec3 p{};
+                for (std::size_t k = 0; k < 4; ++k) {
+                    if (m.skin[v].weights[k] == 0) continue;
+                    const Rig::Joint& j = r->joints[m.skin[v].joints[k]];
+                    p += transformPoint(nodes[static_cast<std::size_t>(j.node)] * j.inverseBind, m.vertices[v].position) * (static_cast<float>(m.skin[v].weights[k]) / 255.0f);
+                }
+                out.push_back(transformPoint(of.scene.transform(e).world, p));
+            }
+        }
+        Vec3 lower{1e9f, 1e9f, 1e9f}, upper{-1e9f, -1e9f, -1e9f}, sum{};
+        for (const Vec3& p : out) {
+            lower = minVec(lower, p);
+            upper = maxVec(upper, p);
+            sum += p * (1.0f / static_cast<float>(out.size()));
+        }
+        return std::make_tuple(lower, upper, sum, out.size());
+    };
+    for (const std::string& clip : {std::string("Bow"), was->clips[0].name, was->clips.back().name}) {
+        for (const float time : {0.0f, 0.21f, 0.5f, 0.77f}) {
+            const auto [a, b, c, n] = skinned(moving, clip, time);
+            const auto [a2, b2, c2, n2] = skinned(after, clip, time);
+            CHECK(n == n2 && n > 1000 && length(a - a2) < 3e-3f && length(b - b2) < 3e-3f && length(c - c2) < 1e-3f);
+        }
+    }
 }
 
 void testBlenderImport() {

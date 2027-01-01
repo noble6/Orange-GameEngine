@@ -1,6 +1,6 @@
 #pragma once
 // Writes entities as a .glb file, which Blender and most other programs open: meshes in full detail, materials with
-// their pictures, and the same tree of objects. What is used several times is stored once.
+// their pictures, characters with their bones and clips, and the same tree of objects. What is used several times is stored once.
 
 #include <filesystem>
 #include <string>
@@ -17,6 +17,7 @@ struct GltfReport {
     int meshes = 0;
     int materials = 0;
     int pictures = 0;
+    int clips = 0;
     std::size_t triangles = 0;
     std::size_t bytes = 0;
     std::vector<std::string> notes;  // What could not be taken along.

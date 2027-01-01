@@ -42,4 +42,4 @@ Everything can be undone. Nothing of this costs more in a game than an imported 
 
 * While parts are edited the shape stands as it was modeled.
 * A mesh collider keeps the shape at rest. Use a capsule for somebody who moves.
-* **Save as model** does not write bones yet.
+* **Save as model** writes bones, skin and clips, so that a start made here can go on in Blender.

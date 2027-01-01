@@ -1391,7 +1391,7 @@ bool Editor::saveModel(const std::string& file, std::string& trouble) {
     GltfReport report;
     trouble = writeGltf(world_.scene, world_.assets, selection_.empty() ? world_.scene.roots() : selection_, world_.assets.resolve(file), &report);
     if (!trouble.empty()) return false;
-    ORANGE_INFO("Saved %s: %d objects, %d meshes, %zu triangles, %d materials, %d pictures, %.1f MB", file.c_str(), report.objects, report.meshes, report.triangles, report.materials, report.pictures, static_cast<double>(report.bytes) / 1048576);
+    ORANGE_INFO("Saved %s: %d objects, %d meshes, %zu triangles, %d materials, %d pictures, %d clips, %.1f MB", file.c_str(), report.objects, report.meshes, report.triangles, report.materials, report.pictures, report.clips, static_cast<double>(report.bytes) / 1048576);
     for (const std::string& note : report.notes) ORANGE_WARN("%s: %s", file.c_str(), note.c_str());
     return true;
 }
