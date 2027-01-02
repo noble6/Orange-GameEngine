@@ -2832,7 +2832,7 @@ void testRelay() {
         wrong[wrong.size() - 1] = wrong.back() == '2' ? '3' : '2';
         if (!listed) CHECK(!join(guest, wrong) && guest.s.trouble().find("code") != std::string::npos);
         wrong = code;
-        wrong[0] = wrong[0] == 'A' ? 'B' : 'A';
+        wrong[0] = wrong[0] == '2' ? '3' : '2';  // Without any digit it would be the name of a computer.
         CHECK(!join(guest, wrong) && guest.s.trouble() == "there is no game with this code");
         CHECK(join(guest, code) && guest.s.code() == code);
         CHECK(until([&] { return guest.w.players.size() == 2 && guest.s.tick() > 130 && host.s.compared() > 1; }, [&] {
