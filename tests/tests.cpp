@@ -1,13 +1,10 @@
 // Engine tests that need no GPU. Run one with "orange_tests <name>", all of them without arguments.
 #include <meshoptimizer.h>
-#include <arpa/inet.h>
-#include <netinet/in.h>
-#include <sys/socket.h>
-#include <unistd.h>
 
 #include <SDL2/SDL.h>
 #include <stb_image_write.h>
 
+#include <bit>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -34,7 +31,9 @@
 #include "engine/runtime/SceneAudit.h"
 #include "engine/net/Finder.h"
 #include "engine/net/Relay.h"
+#include "engine/core/Calc.h"
 #include "engine/net/Session.h"
+#include "engine/net/Sockets.h"
 #include "engine/runtime/World.h"
 #include "engine/runtime/WorldState.h"
 #include "engine/script/ScriptGraph.h"
@@ -70,6 +69,32 @@ struct TempFolder {
 };
 
 bool near(float a, float b, float tolerance = 1e-3f) { return std::fabs(a - b) <= tolerance; }
+
+// Somebody who does not play by the rules: calls a port of this computer, and waits for answers as long as it likes.
+int call(int port) {
+    const int s = net::open(AF_INET, SOCK_STREAM);
+    sockaddr_in at{};
+    at.sin_family = AF_INET;
+    at.sin_port = htons(static_cast<std::uint16_t>(port));
+    at.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    pollfd ready{};
+    ready.fd = s;
+    ready.events = POLLOUT;
+    return s >= 0 && net::connect(s, reinterpret_cast<sockaddr*>(&at), sizeof at) && net::wait(&ready, 1, 5000) == 1 && !net::failed(s) ? s : -1;
+}
+long hear(int s, void* out, std::size_t size, int milliseconds) {
+    pollfd ready{};
+    ready.fd = s;
+    ready.events = POLLIN;
+    net::wait(&ready, 1, milliseconds);
+    return net::receive(s, out, size);
+}
+bool say(int s, const std::string& text) { return net::send(s, text.data(), text.size()) == static_cast<long>(text.size()); }
+#ifdef _WIN32
+constexpr int kDone = SD_SEND;
+#else
+constexpr int kDone = SHUT_WR;
+#endif
 
 Entity box(Scene& s, const Vec3& position, const Vec3& scale, bool dynamic) {
     const Entity e = s.create("Box");
@@ -115,6 +140,7 @@ void testPrefabs() {
     CHECK(s.saveFile(file.string()));
     std::ifstream in(file);
     const Json packed = Json::parse(in);
+    in.close();
     CHECK(packed["entities"].size() == 3);  // Two instances and the flag.
     CHECK(packed["entities"][0].dump().size() < 700);
     CHECK(packed["entities"][2].contains("changes") || packed["entities"][1].contains("changes"));
@@ -158,6 +184,7 @@ void testPrefabs() {
     CHECK(s.saveFile(file.string()));
     std::ifstream full(file);
     const Json kept = Json::parse(full);
+    full.close();
     fs::rename(folder.path / "cart.prefab", folder.path / "away.prefab");
     w.clearPrefabCache();
     CHECK(s.loadFile(file.string()) && s.saveFile(file.string()));
@@ -2390,11 +2417,17 @@ return N)");
     guest.w.input.setKey(Input::scancode("W"), true);
     const Vec3 stood = place(guest);
     next[1] = {};
-    for (int i = 0; i < 2 + later;) {
+    for (int i = 0, tries = 0; i < 2 + later && tries < 5000; ++tries) {
         guest.s.pump(guest.w);
-        if (!guest.s.ready(guest.w)) break;
-        guest.w.tick();
-        ++i;
+        if (guest.s.ready(guest.w)) {
+            guest.w.tick();
+            ++i;
+        } else {
+            // So far ahead already that it has to wait for the host.
+            host.s.pump(host.w);
+            if (host.s.ready(host.w)) host.w.tick();
+            std::this_thread::sleep_for(std::chrono::microseconds(200));
+        }
     }
     CHECK(length(place(guest) - stood) > 0.001f);
     guest.w.input.setKey(Input::scancode("W"), false);
@@ -2577,15 +2610,15 @@ return M)");
     {
         Scene s;
         s.add<Script>(s.create("Menu")).file = "scripts/menu.lua";
-        CHECK(s.saveFile(folder.path / "scenes/menu.scene"));
+        CHECK(s.saveFile((folder.path / "scenes/menu.scene").string()));
         Scene l;
         l.add<Camera>(l.create("Eye"));
         const Entity hero = l.create("Hero");
         l.add<PlayerEntity>(hero);
         l.add<Script>(hero).file = "scripts/hero.lua";
-        CHECK(l.saveFile(folder.path / "scenes/level.scene"));
+        CHECK(l.saveFile((folder.path / "scenes/level.scene").string()));
         l.create("Next");
-        CHECK(l.saveFile(folder.path / "scenes/next.scene"));
+        CHECK(l.saveFile((folder.path / "scenes/next.scene").string()));
     }
     struct Machine {
         World w;
@@ -2596,7 +2629,7 @@ return M)");
     for (Machine* m : {&a, &b}) {
         m->w.assets.setRoot(folder.path);
         m->s.returns = true;
-        m->w.scene.loadFile(folder.path / "scenes/menu.scene");
+        m->w.scene.loadFile((folder.path / "scenes/menu.scene").string());
         m->w.saves.values["coins"] = m == &a ? 100 : 5;
         m->w.startPlay(1);
     }
@@ -2686,12 +2719,8 @@ void testStrangers() {
     int refused = 0;
     // Every second one of the later ones knows how to begin, and sends its nonsense sealed as it should be.
     for (int i = 0; i < 260; ++i) {
-        const int s = socket(AF_INET, SOCK_STREAM, 0);
-        sockaddr_in at{};
-        at.sin_family = AF_INET;
-        at.sin_port = htons(static_cast<std::uint16_t>(host.port()));
-        at.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-        CHECK(connect(s, reinterpret_cast<sockaddr*>(&at), sizeof at) == 0);
+        const int s = call(host.port());
+        CHECK(s >= 0);
         std::string bytes;
         switch (i % 8) {
             case 0: for (int k = 0; k < 300; ++k) bytes.push_back(static_cast<char>(random())); break;
@@ -2703,21 +2732,19 @@ void testStrangers() {
             case 6: bytes = message('H', std::string(5000, '[')); break;
             default: bytes = "GET / HTTP/1.1\r\n\r\n"; break;
         }
-        const timeval patience{0, 1000};
-        setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &patience, sizeof patience);
         if (i >= 240) {
             // Beginnings that are none.
-            bytes = message('S', std::string(1, 4) + std::string(static_cast<std::size_t>(i % 2 == 0 ? 32 : i - 230), i % 4 == 0 ? 0 : 'x'));
+            bytes = message('S', std::string(1, 5) + std::string(static_cast<std::size_t>(i % 2 == 0 ? 32 : i - 230), i % 4 == 0 ? 0 : 'x'));
             if (i % 4 == 2) bytes += bytes;
         } else if (i >= 120) {
             Secret own(false, "");
-            const std::string hello(own.hello().begin(), own.hello().end()), first = message('S', std::string(1, 4) + hello);
-            CHECK(::send(s, first.data(), first.size(), MSG_NOSIGNAL) == static_cast<ssize_t>(first.size()));
+            const std::string hello(own.hello().begin(), own.hello().end()), first = message('S', std::string(1, 5) + hello);
+            CHECK(say(s, first));
             std::uint8_t answer[37]{};
             std::size_t got = 0;
             for (int k = 0; k < 2000 && got < sizeof answer; ++k) {
                 host.pump(w);
-                if (const ssize_t n = recv(s, answer + got, sizeof answer - got, 0); n > 0) got += static_cast<std::size_t>(n);
+                if (const long n = hear(s, answer + got, sizeof answer - got, 1); n > 0) got += static_cast<std::size_t>(n);
             }
             CHECK(got == sizeof answer && answer[4] == 'S' && own.meet(answer + 5));
             std::vector<std::uint8_t> out;
@@ -2736,19 +2763,19 @@ void testStrangers() {
             if (i == 137 || i == 201) out.back() ^= 1;  // Each of them makes the next one wait for a second.
             bytes.assign(out.begin(), out.end());
         }
-        CHECK(::send(s, bytes.data(), bytes.size(), MSG_NOSIGNAL) == static_cast<ssize_t>(bytes.size()));
-        shutdown(s, SHUT_WR);
+        CHECK(say(s, bytes));
+        shutdown(s, kDone);
         for (int k = 0; k < 200; ++k) {
             host.pump(w);
             if (host.ready(w)) w.tick();
             char part[4096];
-            const ssize_t n = recv(s, part, sizeof part, 0);
-            if (n == 0 || (n < 0 && errno == ECONNRESET)) {
+            const long n = hear(s, part, sizeof part, 1);
+            if (n == 0 || n == net::kBroken) {
                 ++refused;
                 break;
             }
         }
-        ::close(s);
+        net::close(s);
     }
     CHECK(refused == 260 && host.active() && w.players.size() == 1);
     host.leave(w);
@@ -2848,41 +2875,35 @@ void testRelay() {
     std::vector<int> open;
     int answered = 0;
     for (int i = 0; i < 200; ++i) {
-        const int s = socket(AF_INET, SOCK_STREAM, 0);
-        sockaddr_in at{};
-        at.sin_family = AF_INET;
-        at.sin_port = htons(static_cast<std::uint16_t>(relay.port()));
-        at.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-        CHECK(connect(s, reinterpret_cast<sockaddr*>(&at), sizeof at) == 0);
-        std::string say;
+        const int s = call(relay.port());
+        CHECK(s >= 0);
+        std::string words;
         switch (i % 10) {
-            case 0: for (int k = 0; k < 2000; ++k) say.push_back(static_cast<char>(random())); break;
-            case 1: say = "ORANGE 1 JOIN \n"; break;
-            case 2: say = "ORANGE 1 ACCEPT AAAAAAAAAAAAAAAAAAAAAAAAAA\nhello"; break;
-            case 3: say = "ORANGE 2 LIST 0\n"; break;
-            case 4: say = "ORANGE 1 HOST 00 1 0 1 zz\n"; break;
-            case 5: say = "ORANGE 1 HOST 00 1 0 1 41\nPLAYERS 99999999999999999999\nGUEST x\n"; break;
-            case 6: say = "ORANGE 1 LIST ../..\n"; break;
-            case 7: say = "ORANGE 1 HO"; break;
-            case 8: say = "GET / HTTP/1.1\r\n\r\n"; break;
-            default: say = "ORANGE 1 LIST 00\n"; break;
+            case 0: for (int k = 0; k < 2000; ++k) words.push_back(static_cast<char>(random())); break;
+            case 1: words = "ORANGE 1 JOIN \n"; break;
+            case 2: words = "ORANGE 1 ACCEPT AAAAAAAAAAAAAAAAAAAAAAAAAA\nhello"; break;
+            case 3: words = "ORANGE 2 LIST 0\n"; break;
+            case 4: words = "ORANGE 1 HOST 00 1 0 1 zz\n"; break;
+            case 5: words = "ORANGE 1 HOST 00 1 0 1 41\nPLAYERS 99999999999999999999\nGUEST x\n"; break;
+            case 6: words = "ORANGE 1 LIST ../..\n"; break;
+            case 7: words = "ORANGE 1 HO"; break;
+            case 8: words = "GET / HTTP/1.1\r\n\r\n"; break;
+            default: words = "ORANGE 1 LIST 00\n"; break;
         }
-        CHECK(::send(s, say.data(), say.size(), MSG_NOSIGNAL) == static_cast<ssize_t>(say.size()));
+        CHECK(say(s, words));
         if (i % 10 == 7 && open.size() < 20) {
             open.push_back(s);
             continue;
         }
-        shutdown(s, SHUT_WR);
-        const timeval patience{5, 0};
-        setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &patience, sizeof patience);
+        shutdown(s, kDone);
         char part[512];
-        ssize_t n = 0;
-        while ((n = recv(s, part, sizeof part, 0)) > 0) {}
-        answered += n == 0 || errno == ECONNRESET ? 1 : 0;
-        ::close(s);
+        long n = 0;
+        while ((n = hear(s, part, sizeof part, 5000)) > 0) {}
+        answered += n == 0 || n == net::kBroken ? 1 : 0;
+        net::close(s);
     }
     CHECK(answered == 180);
-    for (const int s : open) ::close(s);
+    for (const int s : open) net::close(s);
     stop = true;
     server.join();
     for (int i = 0; i < 20; ++i) relay.pump(5);
@@ -2895,26 +2916,22 @@ void testRelay() {
     CHECK(strict.open(0));
     std::vector<int> many;
     for (int i = 0; i < 5; ++i) {
-        const int s = socket(AF_INET, SOCK_STREAM, 0);
-        sockaddr_in at{};
-        at.sin_family = AF_INET;
-        at.sin_port = htons(static_cast<std::uint16_t>(strict.port()));
-        at.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-        CHECK(connect(s, reinterpret_cast<sockaddr*>(&at), sizeof at) == 0);
+        const int s = call(strict.port());
+        CHECK(s >= 0);
         many.push_back(s);
         strict.pump(50);
     }
     CHECK(strict.connections() == 3);
     std::string heard;
     for (int i = 0; i < 3; ++i) {
-        CHECK(::send(many[static_cast<std::size_t>(i)], "ORANGE 1 LIST 00\n", 17, MSG_NOSIGNAL) == 17);
+        CHECK(say(many[static_cast<std::size_t>(i)], "ORANGE 1 LIST 00\n"));
         for (int k = 0; k < 5; ++k) strict.pump(10);
         char part[200];
-        const ssize_t n = recv(many[static_cast<std::size_t>(i)], part, sizeof part, 0);
-        heard.append(part, static_cast<std::size_t>(std::max<ssize_t>(n, 0)));
+        const long n = hear(many[static_cast<std::size_t>(i)], part, sizeof part, 1000);
+        heard.append(part, static_cast<std::size_t>(std::max(n, 0l)));
     }
     CHECK(heard == "END\nEND\nNO too many calls, try again in a minute\n");
-    for (const int s : many) ::close(s);
+    for (const int s : many) net::close(s);
 }
 
 // A straight arm that bends at the elbow. Seen from afar it must still bend, and the detail levels have to know how
@@ -5136,6 +5153,21 @@ void testJoints() {
 }
 
 void testAudit() {
+    {
+        // A prefab whose name is none, as somebody may have left behind in a file.
+        World w;
+        TempFolder folder("audit_prefab");
+        w.assets.setRoot(folder.path);
+        for (const char* name : {"65", "\"\"", "\"scenes\"", "[1]"}) {
+            fs::create_directories(folder.path / "scenes");
+            folder.write("scenes/odd.scene", std::string(R"({"entities":[{"id":"a1","prefab":)") + name + R"(,"changes":{"b1":{"name":"Left"}}}]})");
+            CHECK(w.scene.loadFile((folder.path / "scenes/odd.scene").string()) && w.scene.entityCount() == 1);
+            auditScene(w.scene, w.assets, false);
+            const Json saved = w.scene.save();
+            w.scene.load(saved);
+            CHECK(w.scene.entityCount() == 1);
+        }
+    }
     // The shipped scenes have no broken references.
     for (const char* project : {ORANGE_DEFAULT_PROJECT, ORANGE_TEMPLATES "/third_person", ORANGE_TEMPLATES "/first_person", ORANGE_TEMPLATES "/top_down"}) {
         for (const fs::directory_entry& e : fs::directory_iterator(fs::path(project) / "scenes")) {
@@ -5514,7 +5546,54 @@ void testNavigation() {
     }
 }
 
+// The same bits on every computer. Should this number ever change, then so has the protocol for playing together, and
+// old recordings no longer fit.
+void testCalc() {
+    std::uint64_t all = 14695981039346656037ull;
+    const auto take = [&](double v) {
+        const std::uint64_t bits = std::isnan(v) ? 1 : std::bit_cast<std::uint64_t>(v);
+        all = (all ^ bits) * 1099511628211ull;
+        all ^= all >> 29;
+    };
+    std::mt19937_64 random(7);
+    const auto between = [&](double a, double b) { return a + (b - a) * (static_cast<double>(random() >> 11) * 0x1p-53); };
+    double worst = 0;
+    const auto compare = [&](double ours, double system) {
+        take(ours);
+        if (std::isfinite(system) && std::fabs(system) > 1e-290) worst = std::max(worst, std::fabs(ours / system - 1));
+    };
+    for (int i = 0; i < 20000; ++i) {
+        const double a = between(-20, 20), b = between(-1e7, 1e7), unit = between(-1, 1), plus = calc::exp(between(-30, 30));
+        compare(calc::sin(a), std::sin(a));
+        compare(calc::cos(a), std::cos(a));
+        compare(calc::tan(a), std::tan(a));
+        compare(calc::sin(b), std::sin(b));
+        compare(calc::cos(b), std::cos(b));
+        compare(calc::atan(a), std::atan(a));
+        compare(calc::atan2(a, b), std::atan2(a, b));
+        compare(calc::asin(unit), std::asin(unit));
+        compare(calc::acos(unit), std::acos(unit));
+        compare(calc::exp(a), std::exp(a));
+        compare(calc::log(plus), std::log(plus));
+        compare(calc::log2(plus), std::log2(plus));
+        compare(calc::log10(plus), std::log10(plus));
+        compare(calc::pow(plus, a), std::pow(plus, a));
+        compare(calc::hypot(a, b), std::hypot(a, b));
+        take(calc::pow(static_cast<float>(plus), static_cast<float>(unit)));
+        take(calc::sin(static_cast<float>(a)));
+    }
+    std::printf("  at most %.1f units of the last digit from the system, all together %016llx\n", worst * 0x1p53, static_cast<unsigned long long>(all));
+#ifdef __GLIBC__
+    CHECK(worst < 1e-15);  // Others are not that good themselves.
+#endif
+    CHECK(all == 0xfdc7e24bbcc1210full);
+    CHECK(calc::pow(10.0, 3.0) == 1000 && calc::pow(2.0, -3.0) == 0.125 && calc::pow(9.0, 0.5) == 3 && calc::pow(-2.0, 3.0) == -8 && calc::pow(10.0f, 2.0f) == 100.0f);
+    CHECK(calc::log10(1000.0) == 3 && calc::log2(8.0) == 3 && calc::exp(0.0) == 1 && calc::cos(0.0) == 1 && calc::acos(1.0) == 0);
+    CHECK(std::isnan(calc::acos(1.5)) && std::isnan(calc::pow(-2.0, 0.5)) && std::isnan(calc::log(-1.0)) && std::isinf(calc::log(0.0)) && calc::atan2(0.0, -1.0) > 3.14);
+}
+
 const std::pair<const char*, void (*)()> kTests[] = {{"scene", testScene}, {"prefabs", testPrefabs}, {"serialization", testSerialization}, {"physics", testPhysics}, {"characters", testCharacters}, {"mesh_colliders", testMeshColliders}, {"animation", testAnimation}, {"animation_graph", testAnimationGraph}, {"terrain", testTerrain}, {"scatter", testScatter}, {"decals", testDecals}, {"water", testWater}, {"sequence", testSequence}, {"ragdoll", testRagdoll}, {"limbs", testLimbs}, {"crowd", testCrowd}, {"body_tree", testBodyTree}, {"body_changes", testBodyChanges}, {"zones", testZones}, {"large_scene", testLargeScene}, {"json_packer", testJsonPacker}, {"stages", testStages}, {"particles", testParticles},
+    {"calc", testCalc},
     {"material_graph", testMaterialGraph}, {"sculpting", testSculpting}, {"flow", testFlow}, {"unwrapping", testUnwrapping}, {"shape_bones", testShapeBones}, {"text_field", testTextField}, {"bending_lods", testBendingLods}, {"shapes", testShapes}, {"paths", testPaths}, {"navigation_start", testNavigationStart}, {"secret", testSecret}, {"together", testTogether}, {"prediction", testPrediction}, {"fair_aim", testFairAim}, {"lobby", testLobby}, {"strangers", testStrangers}, {"relay", testRelay}, {"heap", testHeap}, {"tape", testTape}, {"world_state", testWorldState}, {"lua_order", testLuaOrder}, {"island_game", testIslandGame}, {"navigation", testNavigation}, {"joints", testJoints}, {"audio", testAudio}, {"acoustics", testAcoustics}, {"scripts", testScripts}, {"script_budget", testScriptBudget}, {"script_kit", testScriptKit}, {"assets", testAssets}, {"textures", testTextures}, {"import", testImport}, {"blender_import", testBlenderImport}, {"model_export", testModelExport}, {"shape_keys", testShapeKeys}, {"compressed_models", testCompressedModels}, {"import_hash", testHash}, {"jobs", testJobs},
                                                      {"render_graph", testRenderGraph}, {"audit", testAudit}, {"determinism", testDeterminism}, {"frame_rate", testFrameRate}};
 

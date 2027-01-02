@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "engine/core/Math.h"
+#include "engine/core/Calc.h"
 
 namespace orange {
 
@@ -44,7 +45,7 @@ struct LineList {
         Vec3 last{};
         for (int i = 0; i <= kSegments; ++i) {
             const float a = from + (to - from) * static_cast<float>(i) / kSegments;
-            const Vec3 p = center + u * (std::cos(a) * radius) + v * (std::sin(a) * radius);
+            const Vec3 p = center + u * (calc::cos(a) * radius) + v * (calc::sin(a) * radius);
             if (i > 0) line(last, p, color);
             last = p;
         }

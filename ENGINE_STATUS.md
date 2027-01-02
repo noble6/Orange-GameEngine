@@ -1,6 +1,6 @@
 # Engine status, version 3.0
 
-Linux and Vulkan 1.3. Developed on Arch based systems with RADV, tested in CI on Ubuntu 24.04 with lavapipe.
+Linux, Windows and Vulkan 1.3. Developed on Arch based systems with RADV, tested in CI on Ubuntu 24.04 with lavapipe. The Windows build is made on Linux and tested with Wine. Nobody has tried it on a real Windows yet.
 
 ## Working
 
@@ -25,7 +25,7 @@ Linux and Vulkan 1.3. Developed on Arch based systems with RADV, tested in CI on
 
 ## Not there yet
 
-* Windows and macOS builds
+* A macOS build
 * Ray tracing hardware is not used. Light from things that are both small and not on the screen is missing
 
 ## The original prototype

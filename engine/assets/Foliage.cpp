@@ -3,6 +3,7 @@
 
 #include "engine/assets/AssetLibrary.h"
 #include "engine/assets/Primitives.h"
+#include "engine/core/Calc.h"
 
 namespace orange {
 namespace {
@@ -19,7 +20,7 @@ struct Random {
         const float y = next() * 2 - 1;
         const float a = next() * 2 * kPi;
         const float r = std::sqrt(std::max(1 - y * y, 0.0f));
-        return Vec3{std::cos(a) * r, y, std::sin(a) * r};
+        return Vec3{calc::cos(a) * r, y, calc::sin(a) * r};
     }
 };
 
@@ -45,7 +46,7 @@ bool AssetLibrary::generateFoliage(const std::string& name, MeshAsset& mesh) {
             const float a = static_cast<float>(i) * 2.39996f;
             const float y = 1 - (static_cast<float>(i) + 0.5f) / 13 * 1.75f;
             const float ring = std::sqrt(std::max(1 - y * y, 0.0f));
-            lobes.emplace_back(Vec3{std::cos(a) * ring, y * 0.8f, std::sin(a) * ring} * 0.29f, 0.15f + 0.05f * r.next());
+            lobes.emplace_back(Vec3{calc::cos(a) * ring, y * 0.8f, calc::sin(a) * ring} * 0.29f, 0.15f + 0.05f * r.next());
         }
         for (int i = 0; i < 3584; ++i) {
             const auto& [center, radius] = lobes[1 + static_cast<std::size_t>(i) % (lobes.size() - 1)];
@@ -56,13 +57,13 @@ bool AssetLibrary::generateFoliage(const std::string& name, MeshAsset& mesh) {
         }
     } else if (name == "builtin:pine") {
         for (int i = 0; i < 4096; ++i) {
-            const float k = std::pow(r.next(), 0.62f);  // More branches where the tree is wide.
+            const float k = calc::pow(r.next(), 0.62f);  // More branches where the tree is wide.
             const float tier = std::floor((1 - k) * 12) / 12;
             const float height = 0.16f + 0.84f * tier;
-            const float reach = 0.24f * std::pow(1 - tier, 0.85f) + 0.012f;
+            const float reach = 0.24f * calc::pow(1 - tier, 0.85f) + 0.012f;
             const float a = std::floor(r.next() * (13 - tier * 6)) / (13 - tier * 6) * 2 * kPi + tier * 40 + (r.next() - 0.5f) * 0.32f;
             const float d = 0.12f + 0.88f * std::sqrt(r.next());
-            const Vec3 out{std::cos(a), 0, std::sin(a)};
+            const Vec3 out{calc::cos(a), 0, calc::sin(a)};
             const Vec3 at = out * (reach * d) + Vec3{0, height - reach * d * 0.42f + 0.05f * (1 - d), 0};
             const Vec3 side = cross(out, Vec3{0, 1, 0}) * (r.next() < 0.5f ? 1.0f : -1.0f);
             leaves.push_back({at, normalizedOrZero(out * 0.8f + side * (0.75f * (1.1f - d)) + Vec3{0, -0.3f, 0}), normalizedOrZero(out * 0.55f + Vec3{0, 0.75f, 0}), 0.04f + 0.02f * r.next(), 0.0145f});
@@ -80,8 +81,8 @@ bool AssetLibrary::generateFoliage(const std::string& name, MeshAsset& mesh) {
             for (int i = 0; i <= nu; ++i) {
                 const float phi = (static_cast<float>(j) / static_cast<float>(nv) - 0.5f) * kPi;
                 const float a = static_cast<float>(i % nu) / static_cast<float>(nu) * 2 * kPi;
-                const float ring = cone ? 1 - static_cast<float>(j) / static_cast<float>(nv) : std::cos(phi);
-                const Vec3 d{std::sin(a) * ring, cone ? static_cast<float>(j) / static_cast<float>(nv) : std::sin(phi), std::cos(a) * ring};
+                const float ring = cone ? 1 - static_cast<float>(j) / static_cast<float>(nv) : calc::cos(phi);
+                const Vec3 d{calc::sin(a) * ring, cone ? static_cast<float>(j) / static_cast<float>(nv) : calc::sin(phi), calc::cos(a) * ring};
                 mesh.vertices.push_back(pack({center + Vec3{d.x * size.x, d.y * size.y, d.z * size.z}, normalizedOrZero(Vec3{d.x, -0.25f, d.z}), Vec2{d.x, d.y}}));
             }
         }

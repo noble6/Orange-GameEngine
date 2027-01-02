@@ -499,7 +499,11 @@ int Editor::selfTest() {
         const char* real = std::getenv("ORANGE_TEST_BLEND");
         const fs::path file = root / "models" / "thing.blend";
         const fs::path answer = root / "answer.gltf";
+        #ifdef _WIN32
+        const fs::path program = root / "blender.cmd";
+#else
         const fs::path program = root / "blender.sh";
+#endif
         const auto made = [&](const char* name) { std::ofstream(answer) << R"({"asset": {"version": "2.0"}, "scene": 0, "scenes": [{"nodes": [0]}], "nodes": [{"name": ")" << name << R"("}]})"; };
         const auto later = [&](const fs::path& p) { fs::last_write_time(p, fs::last_write_time(p) + std::chrono::seconds(2)); };
         const auto until = [&](const std::function<bool()>& done) {
@@ -511,8 +515,12 @@ int Editor::selfTest() {
             return done();
         };
         if (real == nullptr) {
+#ifdef _WIN32
+            std::ofstream(program) << "@echo off\n:next\nset last=%~1\nshift\nif not \"%~1\"==\"\" goto next\nif not exist \"" << answer.string() << "\" (\necho Error: nothing there\nexit /b 1\n)\ncopy /y \"" << answer.string() << "\" \"%last%\" >nul\n";
+#else
             std::ofstream(program) << "#!/bin/sh\nfor last; do :; done\n[ -f '" << answer.string() << "' ] || { echo 'Error: nothing there'; exit 1; }\ncp '" << answer.string() << "' \"$last\"\n";
             fs::permissions(program, fs::perms::owner_all);
+#endif
             programs::setVariable("ORANGE_BLENDER", program.string());
             std::ofstream(file) << "a scene";
             made("First");
@@ -642,9 +650,10 @@ int Editor::selfTest() {
     std::string message;
     saveScene("scenes/main.scene");
     check(exportGame(message), "export");
-    check(fs::exists(fs::path(message) / "project" / "project.json") && fs::exists(fs::path(message) / "Self_Test") && !fs::exists(fs::path(message) / "project" / "build"), "the export is complete");
-    const std::string command = "\"" + (fs::path(message) / "Self_Test").string() + "\" --headless --frames=30 > /dev/null 2>&1";
-    check(std::system(command.c_str()) == 0, "the exported game runs");
+    check(fs::exists(fs::path(message) / "project" / "project.json") && fs::exists(fs::path(message) / (std::string("Self_Test") + programs::kSuffix)) && !fs::exists(fs::path(message) / "project" / "build"), "the export is complete");
+    std::string excuse;
+    const int game = programs::start({(fs::path(message) / (std::string("Self_Test") + programs::kSuffix)).string(), "--headless", "--frames=30"}, (root / "game.log").string(), excuse);
+    check(game != 0 && programs::wait(game) == 0, "the exported game runs");
     {
         const Entity hero = s.create("Together");
         s.add<PlayerEntity>(hero);

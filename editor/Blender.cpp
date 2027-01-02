@@ -9,6 +9,7 @@
 #include "editor/Editor.h"
 #include "engine/core/Log.h"
 #include "engine/core/Programs.h"
+#include "engine/core/Files.h"
 
 namespace fs = std::filesystem;
 
@@ -134,7 +135,7 @@ void Editor::pollBlends() {
             if (code == 0 && fs::file_size(fresh, ec) > 0 && !ec) {
                 // As old as what was read. If the .blend file was saved meanwhile, it is newer and read again.
                 fs::last_write_time(fresh, b.reading, ec);
-                fs::rename(fresh, made, ec);
+                replaceFile(fresh, made, ec);
                 fs::remove(log, ec);
                 ORANGE_INFO("Converted %s", name.c_str());
             } else {

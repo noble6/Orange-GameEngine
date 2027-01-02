@@ -12,6 +12,7 @@
 #include "engine/core/CpuProfiler.h"
 #include "engine/core/Jobs.h"
 #include "engine/core/Log.h"
+#include "engine/core/Calc.h"
 
 namespace orange {
 namespace {
@@ -264,7 +265,7 @@ void AnimationSystem::advanceGraph(Entity e, Animator& a, const AnimGraph& graph
     prepare(graph, p);
     const Binding& b = bind(graph, rig);
     if (!a.playing) return;
-    const float follow = 1 - std::exp(-dt / 0.07f);
+    const float follow = 1 - calc::exp(-dt / 0.07f);
     for (std::size_t i = 0; i < p.values.size(); ++i) p.eased[i] += (p.values[i] - p.eased[i]) * follow;
     dt *= a.speed;
     thread_local std::vector<std::size_t> used;

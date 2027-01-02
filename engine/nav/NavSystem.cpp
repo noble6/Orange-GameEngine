@@ -5,6 +5,7 @@
 #include "engine/core/CpuProfiler.h"
 #include "engine/core/Log.h"
 #include "engine/nav/Navigation.h"
+#include "engine/core/Calc.h"
 
 namespace orange {
 
@@ -143,7 +144,7 @@ void NavSystem::update(Scene& scene, PhysicsWorld& physics, float dt) {
             float left = 0;
             while (true) {
                 const Vec3 to = a.path[a.corner] - p;
-                left = std::hypot(to.x, to.z);
+                left = calc::hypot(to.x, to.z);
                 const bool last = a.corner + 1 >= a.path.size();
                 if (last || left > std::max(0.15f, a.speed * dt * 1.5f)) break;
                 ++a.corner;
@@ -227,7 +228,7 @@ void NavSystem::update(Scene& scene, PhysicsWorld& physics, float dt) {
             };
             if (count > 0 && lengthSquared(wish) > 1e-4f && collides(wish) < 2) {
                 // Of some directions and speeds, the one that is nearest to the wish and does not hit anyone soon.
-                const float heading = std::atan2(wish.z, wish.x);
+                const float heading = calc::atan2(wish.z, wish.x);
                 Vec3 best{};
                 float least = 1e9f;
                 for (int c = 0; c <= 36; ++c) {
@@ -235,7 +236,7 @@ void NavSystem::update(Scene& scene, PhysicsWorld& physics, float dt) {
                     // Right before left, so that two who meet head on do not mirror each other.
                     const float angle = heading + static_cast<float>(turn) * 0.2618f * (c % 2 == 0 ? -1.0f : 1.0f);
                     const float speed = c == 36 ? 0.0f : a.speed * (c < 24 ? 1.0f : 0.5f);
-                    const Vec3 v = Vec3{std::cos(angle), 0, std::sin(angle)} * speed;
+                    const Vec3 v = Vec3{calc::cos(angle), 0, calc::sin(angle)} * speed;
                     const float when = collides(v);
                     float cost = length(v - wish) + (when < 2 ? a.speed * 0.5f / when : 0.0f) + (c % 2 == 0 ? 0.1f : 0.0f);
                     if (cost >= least) continue;
@@ -296,8 +297,8 @@ void NavSystem::update(Scene& scene, PhysicsWorld& physics, float dt) {
             Vec3 ws;
             decomposeTransform(scene.transform(e).world, wp, wq, ws);
             const Vec3 forward = rotate(wq, Vec3{0, 0, -1});
-            const float now = std::atan2(-forward.x, -forward.z);
-            float turn = std::remainder(std::atan2(-v.x, -v.z) - now, 6.2831853f);
+            const float now = calc::atan2(-forward.x, -forward.z);
+            float turn = std::remainder(calc::atan2(-v.x, -v.z) - now, 6.2831853f);
             const float most = radians(a.turnSpeed) * dt;
             turn = std::clamp(turn, -most, most);
             scene.setWorldTransform(e, after, axisAngle(Vec3{0, 1, 0}, now + turn));

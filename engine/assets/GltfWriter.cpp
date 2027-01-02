@@ -14,6 +14,7 @@
 
 #include "engine/anim/Animation.h"
 #include "engine/assets/AssetLibrary.h"
+#include "engine/core/Files.h"
 
 namespace orange {
 namespace {
@@ -486,7 +487,7 @@ std::string writeGltf(Scene& scene, AssetLibrary& assets, const std::vector<Enti
             return "cannot write " + file.string();
         }
     }
-    std::filesystem::rename(fresh, file, ec);
+    replaceFile(fresh, file, ec);
     if (ec) return "cannot write " + file.string();
     out.bytes = size;
     out.notes.assign(w.notes.begin(), w.notes.end());

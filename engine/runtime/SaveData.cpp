@@ -4,6 +4,7 @@
 #include <fstream>
 
 #include "engine/core/Log.h"
+#include "engine/core/Files.h"
 
 namespace orange {
 
@@ -35,6 +36,7 @@ void SaveData::open(const std::string& path) {
         values = std::move(j);
         return;
     }
+    in.close();
     // Keep it: someone may want to repair it.
     std::error_code ec;
     std::filesystem::rename(path, path + ".broken", ec);
@@ -56,7 +58,7 @@ bool SaveData::flush() {
             return false;
         }
     }
-    std::filesystem::rename(next, path_, ec);
+    replaceFile(next, path_, ec);
     if (ec) ORANGE_ERROR("Cannot write %s: %s", path_.c_str(), ec.message().c_str());
     return !ec;
 }

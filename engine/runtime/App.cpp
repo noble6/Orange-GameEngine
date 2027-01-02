@@ -27,6 +27,7 @@ bool App::initialize(const AppOptions& options) {
     vsync = options.vsync;
     if (offscreen_) SDL_SetHint(SDL_HINT_VIDEODRIVER, "dummy");
     SDL_SetHint(SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH, "1");
+    SDL_SetMainReady();
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS | SDL_INIT_GAMECONTROLLER) != 0) {
         ORANGE_ERROR("Cannot start SDL: %s", SDL_GetError());
         return false;

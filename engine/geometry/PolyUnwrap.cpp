@@ -9,6 +9,7 @@
 
 #include "engine/core/Jobs.h"
 #include "engine/geometry/PolyMesh.h"
+#include "engine/core/Calc.h"
 
 namespace orange {
 namespace {
@@ -169,10 +170,10 @@ void layOut(const PolyMesh& mesh, Piece& piece) {
     for (const std::vector<int>& face : net.corners) {
         for (std::size_t i = 0; i < face.size(); ++i) {
             const Vec2 &a = flat[at(face[i])], &b = flat[at(face[(i + 1) % face.size()])];
-            const float l = std::hypot(b.x - a.x, b.y - a.y);
+            const float l = calc::hypot(b.x - a.x, b.y - a.y);
             if (l <= longest * 1.0001f) continue;
             longest = l;
-            start = -std::atan2(b.y - a.y, b.x - a.x);
+            start = -calc::atan2(b.y - a.y, b.x - a.x);
         }
     }
     float least = FLT_MAX;
@@ -183,7 +184,7 @@ void layOut(const PolyMesh& mesh, Piece& piece) {
         const float a = start + radians(static_cast<float>(k) * 5);
         Vec2 lo{FLT_MAX, FLT_MAX}, hi{-FLT_MAX, -FLT_MAX};
         for (const Vec2& p : flat) {
-            const Vec2 q{p.x * std::cos(a) - p.y * std::sin(a), p.x * std::sin(a) + p.y * std::cos(a)};
+            const Vec2 q{p.x * calc::cos(a) - p.y * calc::sin(a), p.x * calc::sin(a) + p.y * calc::cos(a)};
             lo = {std::min(lo.x, q.x), std::min(lo.y, q.y)};
             hi = {std::max(hi.x, q.x), std::max(hi.y, q.y)};
         }
@@ -191,8 +192,8 @@ void layOut(const PolyMesh& mesh, Piece& piece) {
         if (room >= least * 0.98f) continue;
         least = room;
         lowest = lo;
-        c = std::cos(a);
-        s = std::sin(a);
+        c = calc::cos(a);
+        s = calc::sin(a);
         piece.size = {(hi.x - lo.x) * grow, (hi.y - lo.y) * grow};
     }
     for (const std::vector<int>& face : net.corners) {
@@ -296,7 +297,7 @@ int PolyMesh::unwrap(float degrees, const std::vector<PolyEdge>& seams, float ma
     std::vector<int> first(faces.size());
     std::iota(first.begin(), first.end(), 0);
     std::stable_sort(first.begin(), first.end(), [&](int a, int b) { return areas[at(a)] > areas[at(b)]; });
-    const float least = std::cos(radians(std::clamp(degrees, 1.0f, 89.0f)));
+    const float least = calc::cos(radians(std::clamp(degrees, 1.0f, 89.0f)));
     std::vector<int> in(faces.size(), -1);
     std::vector<Piece> pieces;
     for (const int seed : first) {
@@ -382,7 +383,7 @@ std::vector<std::vector<int>> PolyMesh::pieces() const {
 bool PolyMesh::placePicture(const std::vector<int>& which, const Vec2& around, float angle, const Vec2& scale, const Vec2& by) {
     if (which.empty() || !std::isfinite(angle + scale.x + scale.y + by.x + by.y) || scale.x == 0 || scale.y == 0) return false;
     fixPicture(which);
-    const float c = std::cos(radians(angle)), s = std::sin(radians(angle));
+    const float c = calc::cos(radians(angle)), s = calc::sin(radians(angle));
     for (const int f : which) {
         for (Vec2& uv : faces[at(f)].uv) {
             const Vec2 p{(uv.x - around.x) * scale.x, (uv.y - around.y) * scale.y};

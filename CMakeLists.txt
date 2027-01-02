@@ -1,11 +1,19 @@
 cmake_minimum_required(VERSION 3.18)
 
 project(orange_engine VERSION 3.0.0 LANGUAGES C CXX)
+if(WIN32)
+    enable_language(RC)
+endif()
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
+if(NOT MSVC)
+    # Never one rounding where the source says two: the result would depend on the processor the program is built for.
+    add_compile_options(-ffp-contract=off)
+endif()
 
 option(ORANGE_BUILD_ENGINE "Build the engine, editor and player (needs SDL2, Vulkan and glslc)" ON)
 option(ORANGE_BUILD_LEGACY "Build the original terminal prototype and 2D demo" ON)
@@ -36,6 +44,7 @@ option(TPS_ENGINE_REQUIRE_VULKAN "Require Vulkan SDK and fail configure if missi
 set(TPS_ENGINE_SOURCES
     main.cpp
     engine/core/Engine.cpp
+    engine/core/Calc.cpp
     engine/core/Profiler.cpp
     engine/graphics/Renderer.cpp
     engine/graphics/RenderGraph.cpp
@@ -165,6 +174,11 @@ if(ORANGE_BUILD_TOOLS)
     # For a server: needs nothing but this.
     add_executable(orange_relay tools/orange_relay.cpp engine/net/Relay.cpp engine/net/Sockets.cpp)
     target_include_directories(orange_relay PRIVATE ${PROJECT_SOURCE_DIR})
+    if(WIN32)
+        target_link_libraries(orange_relay PRIVATE ws2_32 iphlpapi bcrypt)
+        target_link_options(orange_relay PRIVATE -static)
+        target_link_options(orange_texcomp PRIVATE -static)
+    endif()
     install(TARGETS orange_relay RUNTIME DESTINATION .)
     target_include_directories(orange_texcomp SYSTEM PRIVATE ${stb_SOURCE_DIR} ${bc7enc_rdo_SOURCE_DIR})
     target_include_directories(orange_texcomp PRIVATE ${PROJECT_SOURCE_DIR})

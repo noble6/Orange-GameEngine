@@ -3,6 +3,7 @@
 #include <numbers>
 
 #include "engine/geometry/PolyMesh.h"
+#include "engine/core/Calc.h"
 
 namespace orange {
 namespace {
@@ -30,7 +31,7 @@ std::vector<Vec3> circle(int sides, float rx, float rz) {
     std::vector<Vec3> out;
     for (int i = 0; i < sides; ++i) {
         const float a = 2 * kPi * static_cast<float>(i) / static_cast<float>(sides);
-        out.push_back({std::sin(a) * rx, 0, std::cos(a) * rz});
+        out.push_back({calc::sin(a) * rx, 0, calc::cos(a) * rz});
     }
     return out;
 }
@@ -119,7 +120,7 @@ PolyMesh make(const PolyRecipe& r) {
             m.points.push_back({0, 0, 0});
             for (int k = 1; k < rows; ++k) {
                 const float a = kPi * static_cast<float>(k) / static_cast<float>(rows);
-                for (Vec3 p : circle(sides, x * std::sin(a), z * std::sin(a))) m.points.push_back({p.x, y * 0.5f * (1 - std::cos(a)), p.z});
+                for (Vec3 p : circle(sides, x * calc::sin(a), z * calc::sin(a))) m.points.push_back({p.x, y * 0.5f * (1 - calc::cos(a)), p.z});
             }
             m.points.push_back({0, y, 0});
             const int top = static_cast<int>(m.points.size()) - 1;
@@ -185,7 +186,7 @@ PolyMesh make(const PolyRecipe& r) {
             std::vector<Vec2> p{{-x, 0}, {-wide, 0}};
             for (int k = leg > 0 ? 0 : 1; k <= sides - (leg > 0 ? 0 : 1); ++k) {
                 const float a = kPi * static_cast<float>(k) / static_cast<float>(sides);
-                p.push_back({-std::cos(a) * wide, leg + std::sin(a) * top});
+                p.push_back({-calc::cos(a) * wide, leg + calc::sin(a) * top});
             }
             p.insert(p.end(), {{wide, 0}, {x, 0}, {x, y}, {-x, y}});
             m = profile(p, size.z, 1);

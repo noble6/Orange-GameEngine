@@ -5,6 +5,7 @@
 
 #include "engine/assets/AssetLibrary.h"
 #include "engine/physics/PhysicsWorld.h"
+#include "engine/core/Calc.h"
 
 namespace orange {
 namespace {
@@ -19,10 +20,10 @@ Quat rotationOf(const Mat4& m) {
 
 Vec3 originOf(const Mat4& m) { return Vec3{m.m[3][0], m.m[3][1], m.m[3][2]}; }
 
-float angleBetween(const Vec3& a, const Vec3& b) { return std::acos(std::clamp(dot(a, b), -1.0f, 1.0f)); }
+float angleBetween(const Vec3& a, const Vec3& b) { return calc::acos(std::clamp(dot(a, b), -1.0f, 1.0f)); }
 
 float twistAround(const Quat& q, const Vec3& axis) {
-    float v = 2 * std::atan2(dot(Vec3{q.x, q.y, q.z}, axis), q.w);
+    float v = 2 * calc::atan2(dot(Vec3{q.x, q.y, q.z}, axis), q.w);
     if (v > kPi) v -= 2 * kPi;
     if (v < -kPi) v += 2 * kPi;
     return v;

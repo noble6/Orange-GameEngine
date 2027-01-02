@@ -1,5 +1,6 @@
 #include "engine/runtime/SceneAudit.h"
 #include "engine/terrain/PathSystem.h"
+#include "engine/core/Calc.h"
 
 #include <algorithm>
 #include <cmath>
@@ -61,7 +62,7 @@ SceneAudit auditScene(Scene& scene, AssetLibrary& assets, bool wait) {
     }
     for (std::size_t i = 0; i < scene.pool<Info>().size(); ++i) {
         const Info& info = scene.pool<Info>().data()[i];
-        const std::string file = info.packed && info.packed->contains("prefab") ? (*info.packed)["prefab"].get<std::string>() : info.prefab;
+        const std::string file = info.packed && info.packed->contains("prefab") && (*info.packed)["prefab"].is_string() ? (*info.packed)["prefab"].get<std::string>() : info.prefab;
         if (!file.empty()) require("prefab", file, scene.pool<Info>().entities()[i]);
     }
     for (std::size_t i = 0; i < scene.pool<Terrain>().size(); ++i) {
@@ -167,8 +168,8 @@ SceneAudit auditScene(Scene& scene, AssetLibrary& assets, bool wait) {
         const float useful = usefulRange(l);
         if (l.range > useful * 1.25f && useful > 0.1f) {
             wide.push_back(e);
-            volume += std::pow(static_cast<double>(l.range), 3);
-            needed += std::pow(static_cast<double>(useful), 3);
+            volume += calc::pow(static_cast<double>(l.range), 3);
+            needed += calc::pow(static_cast<double>(useful), 3);
         }
     }
     if (scene.pool<NavAgent>().size() > 0 && scene.pool<NavArea>().size() == 0) add(Finding::Warning, "no-navigation", "Agents without a navigation area", "They walk straight ahead, through walls. Add one with Create, Navigation area.").entities = scene.pool<NavAgent>().entities();

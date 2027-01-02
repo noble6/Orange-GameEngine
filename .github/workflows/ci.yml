@@ -41,3 +41,47 @@ jobs:
         with:
           name: orange-engine-linux
           path: build/orange-engine-*.tar.gz
+
+  # Built on Linux for Windows, and tested with Wine.
+  windows:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            ninja-build glslc g++-mingw-w64-x86-64-posix wine wine64
+          curl -fsSL -o sdl.tar.gz https://github.com/libsdl-org/SDL/releases/download/release-2.32.10/SDL2-devel-2.32.10-mingw.tar.gz
+          echo "83a5d74012311edc3c0d40ea6faecbe57ad692aa033fa5dc273cc937e3938ff2  sdl.tar.gz" | sha256sum -c
+          mkdir "$RUNNER_TEMP/sdl" && tar xzf sdl.tar.gz -C "$RUNNER_TEMP/sdl" --strip-components=1
+
+      - name: Configure
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE=cmake/mingw.cmake \
+            -DSDL2_DIR="$RUNNER_TEMP/sdl/x86_64-w64-mingw32/lib/cmake/SDL2" -DORANGE_BUILD_LEGACY=OFF \
+            -DTPS_ENGINE_WARNINGS_AS_ERRORS=ON -DCMAKE_CROSSCOMPILING_EMULATOR=wine
+
+      - name: Build
+        run: cmake --build build
+
+      # Without those that draw: Wine has no Vulkan device here.
+      - name: Test
+        run: |
+          wineboot --init && wineserver --wait
+          ctest --test-dir build --output-on-failure --parallel 4 --label-exclude gpu
+        env:
+          SDL_AUDIODRIVER: dummy
+          WINEDEBUG: -all
+          WINEDLLOVERRIDES: winedbg.exe=d
+
+      - name: Package
+        run: cd build && cpack
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: orange-engine-windows
+          path: build/orange-engine-*.zip

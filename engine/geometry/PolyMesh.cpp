@@ -9,6 +9,8 @@
 #include <unordered_map>
 
 #include "engine/assets/AssetLibrary.h"
+#include "engine/core/Files.h"
+#include "engine/core/Calc.h"
 
 namespace orange {
 namespace {
@@ -366,7 +368,7 @@ Vec2 PolyMesh::uvAt(int face, int corner) const {
         t = {dot(p, right), dot(p, down)};
     }
     const float a = radians(f.angle);
-    const float c = std::cos(a), s = std::sin(a);
+    const float c = calc::cos(a), s = calc::sin(a);
     return {(t.x * c - t.y * s) * f.repeat.x + f.shift.x, (t.x * s + t.y * c) * f.repeat.y + f.shift.y};
 }
 
@@ -536,7 +538,7 @@ std::vector<std::vector<int>> PolyMesh::islands(const std::vector<int>& which) c
 std::vector<int> PolyMesh::coplanar(int face, float degrees) const {
     const auto all = edges();
     const Vec3 n = normal(face);
-    const float least = std::cos(radians(degrees));
+    const float least = calc::cos(radians(degrees));
     std::set<int> seen{face};
     std::vector<int> stack{face};
     while (!stack.empty()) {
@@ -1329,7 +1331,7 @@ bool PolyMesh::fill(PolySelection& s) {
         std::vector<std::pair<float, int>> order;
         for (const int p : s.points) {
             const Vec3 d = points[static_cast<std::size_t>(p)] - c;
-            order.emplace_back(std::atan2(dot(d, y), dot(d, x)), p);
+            order.emplace_back(calc::atan2(dot(d, y), dot(d, x)), p);
         }
         std::sort(order.begin(), order.end());
         std::vector<int> r;
@@ -1894,7 +1896,7 @@ void PolyMesh::build(int slot, std::vector<SourceVertex>& vertices, std::vector<
         normals.push_back(normal(static_cast<int>(f)));
         for (const int p : faces[f].points) at[static_cast<std::size_t>(p)].push_back(static_cast<int>(f));
     }
-    const float least = std::cos(radians(std::clamp(smooth, 0.0f, 180.0f)) + 1e-4f);
+    const float least = calc::cos(radians(std::clamp(smooth, 0.0f, 180.0f)) + 1e-4f);
     for (std::size_t f = 0; f < faces.size(); ++f) {
         const PolyFace& g = faces[f];
         if (slot >= 0 && g.slot != slot) continue;
@@ -1924,7 +1926,7 @@ void PolyMesh::build(int slot, std::vector<SourceVertex>& vertices, std::vector<
                     const std::size_t k = static_cast<std::size_t>(std::find(q.begin(), q.end(), g.points[i]) - q.begin());
                     const Vec3 u = normalizedOrZero(points[static_cast<std::size_t>(q[(k + 1) % q.size()])] - v.position);
                     const Vec3 w = normalizedOrZero(points[static_cast<std::size_t>(q[(k + q.size() - 1) % q.size()])] - v.position);
-                    n += m * std::acos(std::clamp(dot(u, w), -1.0f, 1.0f));
+                    n += m * calc::acos(std::clamp(dot(u, w), -1.0f, 1.0f));
                 }
                 n = normalizedOrZero(n);
                 if (lengthSquared(n) < 0.5f) n = normals[f];
@@ -2125,7 +2127,7 @@ bool ShapeAsset::write(const std::filesystem::path& file) const {
             return false;
         }
     }
-    std::filesystem::rename(temp, file, ec);
+    replaceFile(temp, file, ec);
     return !ec;
 }
 

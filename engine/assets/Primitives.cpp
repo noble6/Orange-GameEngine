@@ -1,4 +1,5 @@
 #include "engine/assets/Primitives.h"
+#include "engine/core/Calc.h"
 
 #include <functional>
 
@@ -37,7 +38,7 @@ void quad(Vertices& v, Indices& idx, Vec3 center, Vec3 du, Vec3 dv, int n = 1) {
 void disc(Vertices& v, Indices& idx, float y, float radius, bool up, int n) {
     surface(v, idx, n, 1, [&](float s, float t) {
         const float a = s >= 1 ? 0.0f : s * 2 * kPi * (up ? 1.0f : -1.0f);
-        const Vec3 d{std::sin(a), 0, std::cos(a)};
+        const Vec3 d{calc::sin(a), 0, calc::cos(a)};
         const float r = radius * (1 - t);
         return SourceVertex{Vec3{d.x * r, y, d.z * r}, Vec3{0, up ? 1.0f : -1.0f, 0},
                             Vec2{0.5f + d.x * r, 0.5f + d.z * r}};
@@ -46,7 +47,7 @@ void disc(Vertices& v, Indices& idx, float y, float radius, bool up, int n) {
 
 Vec3 polar(float s, float phi) {
     const float a = s >= 1 ? 0.0f : s * 2 * kPi;  // Close the seam exactly, or pixels leak through it.
-    return Vec3{std::sin(a) * std::cos(phi), std::sin(phi), std::cos(a) * std::cos(phi)};
+    return Vec3{calc::sin(a) * calc::cos(phi), calc::sin(phi), calc::cos(a) * calc::cos(phi)};
 }
 
 float hash(int x, int y) {
@@ -122,24 +123,24 @@ bool generatePrimitive(const std::string& name, Vertices& v, Indices& idx) {
         surface(v, idx, 64, 24, [](float s, float t) {
             const Vec3 d = polar(s, 0);
             const float b = t >= 1 ? 0.0f : t * 2 * kPi;
-            const Vec3 n{d.x * std::cos(b), std::sin(b), d.z * std::cos(b)};
+            const Vec3 n{d.x * calc::cos(b), calc::sin(b), d.z * calc::cos(b)};
             return SourceVertex{d * 0.375f + n * 0.125f, n, Vec2{s * 3, t}};
         });
     } else if (name == "builtin:trunk") {
         // Stands on the origin, a little crooked, with a foot that widens into the ground.
         surface(v, idx, 14, 10, [](float s, float t) {
             const Vec3 d = polar(s, 0);
-            const float foot = std::exp(-t * 14) * 0.3f;
-            const float r = 0.36f - 0.2f * t + foot * (1 + 0.35f * std::cos(s * 2 * kPi * 5));
-            const Vec3 bend{std::sin(t * 4.2f) * 0.1f, 0, std::sin(t * 3.1f + 0.5f) * 0.12f - 0.0575f};
+            const float foot = calc::exp(-t * 14) * 0.3f;
+            const float r = 0.36f - 0.2f * t + foot * (1 + 0.35f * calc::cos(s * 2 * kPi * 5));
+            const Vec3 bend{calc::sin(t * 4.2f) * 0.1f, 0, calc::sin(t * 3.1f + 0.5f) * 0.12f - 0.0575f};
             return SourceVertex{Vec3{d.x * r + bend.x, t, d.z * r + bend.z}, normalizedOrZero(Vec3{d.x, 0.1f + foot * 2, d.z}), Vec2{s * 2, t * 3}};
         });
     } else if (name == "builtin:rock") {
         surface(v, idx, 64, 32, [](float s, float t) {
             const Vec3 n = polar(s, (t - 0.5f) * kPi);
             float r = 0.42f;
-            r += 0.09f * std::sin(n.x * 3 + 1.3f) * std::cos(n.y * 2.5f) * std::sin(n.z * 3.5f + 0.4f);
-            r += 0.018f * std::sin(n.x * 8 + n.y * 6) * std::cos(n.z * 7);
+            r += 0.09f * calc::sin(n.x * 3 + 1.3f) * calc::cos(n.y * 2.5f) * calc::sin(n.z * 3.5f + 0.4f);
+            r += 0.018f * calc::sin(n.x * 8 + n.y * 6) * calc::cos(n.z * 7);
             return SourceVertex{n * r, n, Vec2{s * 2, 1 - t}};
         });
         // Displaced surface, so rebuild the normals from the triangles.
@@ -239,7 +240,7 @@ bool generateTexture(const std::string& name, TextureAsset& tex) {
                 const float dx = (static_cast<float>(x) + 0.5f) / 256.0f - 1.0f;
                 const float dy = (static_cast<float>(y) + 0.5f) / 256.0f - 1.0f;
                 const float r = std::sqrt(dx * dx + dy * dy);
-                const float angle = std::atan2(dy, dx) / 6.2831853f + 0.5f;
+                const float angle = calc::atan2(dy, dx) / 6.2831853f + 0.5f;
                 const float grain = height(static_cast<int>(x), static_cast<int>(y));
                 const float rim = std::clamp((1.0f - r) * 8.0f, 0.0f, 1.0f);
                 float light = 1;
@@ -253,13 +254,13 @@ bool generateTexture(const std::string& name, TextureAsset& tex) {
                     light = 0.85f + 0.3f * grain;
                 } else if (name == "builtin:hole") {
                     const float edge = 0.17f + 0.08f * (fbm(angle, 0.71f, 14) - 0.5f);
-                    const float ray = std::pow(1.0f - std::fabs(2.0f * fbm(angle, 0.13f, 11) - 1.0f), 14.0f) * std::clamp(1.0f - r * 1.15f, 0.0f, 1.0f);
+                    const float ray = calc::pow(1.0f - std::fabs(2.0f * fbm(angle, 0.13f, 11) - 1.0f), 14.0f) * std::clamp(1.0f - r * 1.15f, 0.0f, 1.0f);
                     const float chip = std::clamp((0.42f + 0.25f * (grain - 0.5f) - r) * 9.0f, 0.0f, 1.0f);
                     const float core = std::clamp((edge - r) * 30.0f, 0.0f, 1.0f);
                     light = mathLerp(0.62f + 0.3f * grain, 0.03f, std::max(core, ray * 0.9f));
                     alpha = std::max({core, chip * 0.8f, ray});
                 } else {
-                    alpha = std::pow(std::clamp(1.0f - r * (0.85f + 0.5f * grain), 0.0f, 1.0f), 0.8f);
+                    alpha = calc::pow(std::clamp(1.0f - r * (0.85f + 0.5f * grain), 0.0f, 1.0f), 0.8f);
                     light = 0.05f + 0.1f * grain;
                 }
                 std::uint8_t* p = &tex.data[(static_cast<std::size_t>(y) * n + x) * 4];

@@ -4,6 +4,7 @@
 
 #include "editor/Editor.h"
 #include "engine/core/Log.h"
+#include "engine/core/Files.h"
 
 namespace fs = std::filesystem;
 
@@ -85,7 +86,7 @@ bool Editor::renameAsset(const std::string& from, const std::string& to, std::st
                 continue;
             }
         }
-        fs::rename(temp, it->path(), ec);
+        replaceFile(temp, it->path(), ec);
         references += changed;
         ++files;
     }

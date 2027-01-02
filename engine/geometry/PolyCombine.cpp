@@ -5,6 +5,7 @@
 #include <set>
 
 #include "engine/geometry/PolyMesh.h"
+#include "engine/core/Calc.h"
 
 namespace orange {
 namespace {
@@ -291,7 +292,7 @@ private:
                 if (on) return inner(t.normal, piece.normal) > 0 ? 2 : 3;
             }
             const double la = size(a), lb = size(b), ld = size(d);
-            turns += 2 * std::atan2(inner(a, outer(b, d)), la * lb * ld + inner(a, b) * ld + inner(b, d) * la + inner(d, a) * lb);
+            turns += 2 * calc::atan2(inner(a, outer(b, d)), la * lb * ld + inner(a, b) * ld + inner(b, d) * la + inner(d, a) * lb);
         }
         return std::fabs(turns) > 2 * std::numbers::pi ? -1 : 1;
     }

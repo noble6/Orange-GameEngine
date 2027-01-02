@@ -1,6 +1,6 @@
 # Orange Engine
 
-A game engine and editor for Linux, written in C++20 and Vulkan, that treats performance as a feature you can see and control. Build scenes in the editor, script them in Lua, and know what every effect costs before you ship it.
+A game engine and editor for Linux and Windows, written in C++20 and Vulkan, that treats performance as a feature you can see and control. Build scenes in the editor, script them in Lua, and know what every effect costs before you ship it.
 
 ![The editor with a scene open](docs/images/editor.jpg)
 
@@ -71,6 +71,8 @@ cmake --build build
 The first configure downloads pinned releases of the libraries listed in `cmake/ThirdParty.cmake` and checks their hashes. A GPU with Vulkan 1.3 is required.
 
 To get a folder that runs from anywhere: `cmake --install build --prefix orange`.
+
+For Windows, the same sources are built on Linux with MinGW. See [Windows](docs/windows.md).
 
 ## First steps
 

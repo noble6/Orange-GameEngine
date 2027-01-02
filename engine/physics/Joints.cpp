@@ -3,6 +3,7 @@
 #include <cmath>
 
 #include "engine/physics/PhysicsWorld.h"
+#include "engine/core/Calc.h"
 
 namespace orange {
 namespace {
@@ -24,7 +25,7 @@ Vec3 rotationVector(Quat q) {
     if (q.w < 0) q = Quat{-q.x, -q.y, -q.z, -q.w};
     const Vec3 v{q.x, q.y, q.z};
     const float s = length(v);
-    return s > 1e-6f ? v * (2 * std::atan2(s, q.w) / s) : v * 2.0f;
+    return s > 1e-6f ? v * (2 * calc::atan2(s, q.w) / s) : v * 2.0f;
 }
 
 Vec3 anyTangent(const Vec3& n) { return normalizedOrZero(std::fabs(n.x) > 0.7f ? cross(n, Vec3{0, 1, 0}) : cross(n, Vec3{1, 0, 0})); }
@@ -145,7 +146,7 @@ void PhysicsWorld::solveJoint(JointState& j, Mover& a, Mover& b, float h, bool u
         if (j.def.limited) {
             const Quat d = conjugate(a.rotation * j.reference) * b.rotation;
             const float angle = [&] {
-                float v = 2 * std::atan2(dot(Vec3{d.x, d.y, d.z}, j.axisB), d.w);
+                float v = 2 * calc::atan2(dot(Vec3{d.x, d.y, d.z}, j.axisB), d.w);
                 if (v > kPi) v -= 2 * kPi;
                 if (v < -kPi) v += 2 * kPi;
                 return v;
@@ -224,9 +225,9 @@ void PhysicsWorld::solveJoint(JointState& j, Mover& a, Mover& b, float h, bool u
         const Vec3 n = normalizedOrZero(cross(to, from));
         const float had = std::max(dot(j.angular, n), 0.0f);
         twist(n * had - j.angular);  // What the warm start pushed in a direction that no longer fits.
-        j.angular = n * (lengthSquared(n) > 0.5f ? stop(n, radians(j.def.swing) - std::acos(std::clamp(dot(from, to), -1.0f, 1.0f)), had) : 0.0f);
+        j.angular = n * (lengthSquared(n) > 0.5f ? stop(n, radians(j.def.swing) - calc::acos(std::clamp(dot(from, to), -1.0f, 1.0f)), had) : 0.0f);
         const Quat d = conjugate(a.rotation * j.reference) * b.rotation;
-        float angle = 2 * std::atan2(dot(Vec3{d.x, d.y, d.z}, j.axisB), d.w);
+        float angle = 2 * calc::atan2(dot(Vec3{d.x, d.y, d.z}, j.axisB), d.w);
         if (angle > kPi) angle -= 2 * kPi;
         if (angle < -kPi) angle += 2 * kPi;
         j.lower = stop(from, angle - radians(j.def.lowerAngle), j.lower);
@@ -284,7 +285,7 @@ float PhysicsWorld::jointLean(Entity e) const {
     for (const JointState& j : joints_) {
         if (j.entity != e) continue;
         const Body& a = j.a >= 0 ? bodies_[static_cast<std::size_t>(j.a)] : ground_;
-        return degrees(std::acos(std::clamp(dot(rotate(a.rotation, j.axisA), rotate(bodies_[static_cast<std::size_t>(j.b)].rotation, j.axisB)), -1.0f, 1.0f)));
+        return degrees(calc::acos(std::clamp(dot(rotate(a.rotation, j.axisA), rotate(bodies_[static_cast<std::size_t>(j.b)].rotation, j.axisB)), -1.0f, 1.0f)));
     }
     return 0;
 }

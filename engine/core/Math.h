@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cmath>
 
+#include "engine/core/Calc.h"
+
 struct Vec2 {
     float x = 0.0f;
     float y = 0.0f;
@@ -106,7 +108,7 @@ inline Mat4 lookAt(const Vec3& eye, const Vec3& center, const Vec3& up) noexcept
 }
 
 inline Mat4 perspective(float fovY, float aspect, float zNear, float zFar) noexcept {
-    const float tanHalfFovy = std::tan(fovY * 0.5f);
+    const float tanHalfFovy = orange::calc::tan(fovY * 0.5f);
     Mat4 Result;
     Result.m[0][0] = 0.0f;
     Result.m[1][1] = 0.0f;
@@ -125,7 +127,7 @@ inline Mat4 perspective(float fovY, float aspect, float zNear, float zFar) noexc
 
 // Projection with reversed depth (near = 1, infinity = 0). Keeps float depth precision usable at range.
 inline Mat4 perspectiveReverseZ(float fovY, float aspect, float zNear) noexcept {
-    const float f = 1.0f / std::tan(fovY * 0.5f);
+    const float f = 1.0f / orange::calc::tan(fovY * 0.5f);
     Mat4 r;
     r.m[0][0] = f / aspect;
     r.m[1][1] = f;
@@ -275,8 +277,8 @@ inline Vec3 rotate(const Quat& q, const Vec3& v) noexcept {
 }
 
 inline Quat axisAngle(const Vec3& axis, float angle) noexcept {
-    const Vec3 a = normalizedOrZero(axis) * std::sin(angle * 0.5f);
-    return Quat{a.x, a.y, a.z, std::cos(angle * 0.5f)};
+    const Vec3 a = normalizedOrZero(axis) * orange::calc::sin(angle * 0.5f);
+    return Quat{a.x, a.y, a.z, orange::calc::cos(angle * 0.5f)};
 }
 
 // The shortest turn that brings one unit vector to another.
@@ -296,11 +298,11 @@ inline Quat fromEuler(const Vec3& deg) noexcept {
 inline Vec3 toEuler(const Quat& q) noexcept {
     const float sinPitch = std::clamp(2.0f * (q.w * q.x - q.y * q.z), -1.0f, 1.0f);
     if (std::fabs(sinPitch) > 0.99999f) {
-        return Vec3{degrees(std::asin(sinPitch)), degrees(2.0f * std::atan2(q.y, q.w)), 0.0f};
+        return Vec3{degrees(orange::calc::asin(sinPitch)), degrees(2.0f * orange::calc::atan2(q.y, q.w)), 0.0f};
     }
-    return Vec3{degrees(std::asin(sinPitch)),
-                degrees(std::atan2(2.0f * (q.x * q.z + q.w * q.y), 1.0f - 2.0f * (q.x * q.x + q.y * q.y))),
-                degrees(std::atan2(2.0f * (q.x * q.y + q.w * q.z), 1.0f - 2.0f * (q.x * q.x + q.z * q.z)))};
+    return Vec3{degrees(orange::calc::asin(sinPitch)),
+                degrees(orange::calc::atan2(2.0f * (q.x * q.z + q.w * q.y), 1.0f - 2.0f * (q.x * q.x + q.y * q.y))),
+                degrees(orange::calc::atan2(2.0f * (q.x * q.y + q.w * q.z), 1.0f - 2.0f * (q.x * q.x + q.z * q.z)))};
 }
 
 inline Mat4 composeTransform(const Vec3& t, const Quat& q, const Vec3& s) noexcept {

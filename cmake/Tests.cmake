@@ -1,16 +1,18 @@
 add_executable(orange_tests tests/tests.cpp)
 target_link_libraries(orange_tests PRIVATE orange_engine)
+orange_program(orange_tests)
 target_compile_definitions(orange_tests PRIVATE ORANGE_PROJECTS="${PROJECT_SOURCE_DIR}/projects" ORANGE_TEST_DATA="${PROJECT_SOURCE_DIR}/tests/data")
 # Imports go to the build folder, not to the cache of whoever runs the tests.
 set(ORANGE_TEST_CACHE ORANGE_CACHE=${PROJECT_BINARY_DIR}/test-cache)
 # Damaged files must not crash anything. More rounds, best with the address sanitizer: orange_damage PROJECT ROUNDS
 add_executable(orange_damage tests/damage.cpp)
 target_link_libraries(orange_damage PRIVATE orange_engine)
+orange_program(orange_damage)
 foreach(project third_person island)
     add_test(NAME damage_${project} COMMAND orange_damage ${PROJECT_SOURCE_DIR}/projects/templates/${project} 40)
 endforeach()
 
-foreach(name scene prefabs serialization physics characters mesh_colliders animation animation_graph terrain scatter decals water sequence ragdoll limbs crowd body_tree body_changes zones stages particles material_graph sculpting flow json_packer large_scene model_export world_state prediction unwrapping shape_bones text_field bending_lods shapes paths navigation_start secret together fair_aim lobby strangers relay heap tape lua_order island_game navigation joints audio acoustics scripts script_budget script_kit assets textures import blender_import shape_keys compressed_models import_hash jobs render_graph audit determinism frame_rate)
+foreach(name calc scene prefabs serialization physics characters mesh_colliders animation animation_graph terrain scatter decals water sequence ragdoll limbs crowd body_tree body_changes zones stages particles material_graph sculpting flow json_packer large_scene model_export world_state prediction unwrapping shape_bones text_field bending_lods shapes paths navigation_start secret together fair_aim lobby strangers relay heap tape lua_order island_game navigation joints audio acoustics scripts script_budget script_kit assets textures import blender_import shape_keys compressed_models import_hash jobs render_graph audit determinism frame_rate)
     add_test(NAME ${name} COMMAND orange_tests ${name})
     set_tests_properties(${name} PROPERTIES ENVIRONMENT "${ORANGE_TEST_CACHE}")
 endforeach()

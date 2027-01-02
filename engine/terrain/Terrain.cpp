@@ -7,6 +7,8 @@
 #include <random>
 
 #include "engine/assets/AssetLibrary.h"
+#include "engine/core/Files.h"
+#include "engine/core/Calc.h"
 
 namespace orange {
 namespace {
@@ -30,7 +32,7 @@ float noise(float x, float z, std::uint32_t seed) {
     // Gradients instead of values: no visible grid.
     const auto corner = [&](int dx, int dz) {
         const float a = hash(ix + dx, iz + dz, seed) * 3.14159265f;
-        return std::cos(a) * (x - fx - static_cast<float>(dx)) + std::sin(a) * (z - fz - static_cast<float>(dz));
+        return calc::cos(a) * (x - fx - static_cast<float>(dx)) + calc::sin(a) * (z - fz - static_cast<float>(dz));
     };
     const float u = fade(x - fx);
     const float v = fade(z - fz);
@@ -168,7 +170,7 @@ bool TerrainAsset::write(const std::filesystem::path& file) const {
         if (!out.flush()) return false;
     }
     std::error_code ec;
-    std::filesystem::rename(temp, file, ec);
+    replaceFile(temp, file, ec);
     return !ec;
 }
 
@@ -274,10 +276,10 @@ TerrainRect applyBrush(TerrainAsset& t, const TerrainBrush& b, const Vec2& cente
     const float reach = b.strength * seconds;
     for (int z = rect.z0; z <= rect.z1; ++z) {
         for (int x = rect.x0; x <= rect.x1; ++x) {
-            const float f = falloff(std::hypot(static_cast<float>(x) - gx, static_cast<float>(z) - gz) * t.cell, b);
+            const float f = falloff(calc::hypot(static_cast<float>(x) - gx, static_cast<float>(z) - gz) * t.cell, b);
             if (f <= 0) continue;
             float& h = t.at(x, z);
-            const float follow = 1 - std::exp(-reach * 10 * f);
+            const float follow = 1 - calc::exp(-reach * 10 * f);
             switch (b.mode) {
                 case TerrainBrush::Raise: h += reach * f * b.radius; break;
                 case TerrainBrush::Lower: h -= reach * f * b.radius; break;
@@ -305,7 +307,7 @@ TerrainRect erodeTerrain(TerrainAsset& t, const TerrainRect& area, int drops, st
     float brush[2 * kReach + 1][2 * kReach + 1];
     float sum = 0;
     for (int z = -kReach; z <= kReach; ++z) {
-        for (int x = -kReach; x <= kReach; ++x) sum += brush[z + kReach][x + kReach] = std::max(0.0f, 2.6f - std::hypot(static_cast<float>(x), static_cast<float>(z)));
+        for (int x = -kReach; x <= kReach; ++x) sum += brush[z + kReach][x + kReach] = std::max(0.0f, 2.6f - calc::hypot(static_cast<float>(x), static_cast<float>(z)));
     }
     for (auto& row : brush) {
         for (float& f : row) f /= sum;
@@ -331,7 +333,7 @@ TerrainRect erodeTerrain(TerrainAsset& t, const TerrainRect& area, int drops, st
             const float height = mathLerp(mathLerp(a, b, u), mathLerp(c, d, u), v);
             dx = dx * 0.1f - mathLerp(b - a, d - c, v) * 0.9f;
             dz = dz * 0.1f - mathLerp(c - a, d - b, u) * 0.9f;
-            const float l = std::hypot(dx, dz);
+            const float l = calc::hypot(dx, dz);
             if (l < 1e-6f) break;
             dx /= l;
             dz /= l;
@@ -397,7 +399,7 @@ void generateTerrain(TerrainAsset& t, const TerrainRecipe& r) {
                 size *= 0.48f;
             }
             const float h = mathLerp(hills * 0.5f + 0.35f, ridges * 0.9f - 0.1f, std::clamp(r.ridges, 0.0f, 1.0f));
-            const float d = std::hypot(px, pz) * r.feature;
+            const float d = calc::hypot(px, pz) * r.feature;
             float keep = 1;
             if (r.flatMiddle > 0) {
                 keep = std::clamp((d - r.flatMiddle) / (r.flatMiddle * 1.5f), 0.0f, 1.0f);
@@ -414,7 +416,7 @@ void generateTerrain(TerrainAsset& t, const TerrainRecipe& r) {
 }
 
 void autoPaint(TerrainAsset& t, float steep, float snowLine) {
-    const float limit = std::cos(radians(std::clamp(steep, 1.0f, 89.0f)));
+    const float limit = calc::cos(radians(std::clamp(steep, 1.0f, 89.0f)));
     const auto blend = [](float a, float b, float v) {
         const float s = std::clamp((v - a) / (b - a), 0.0f, 1.0f);
         return s * s * (3 - 2 * s);

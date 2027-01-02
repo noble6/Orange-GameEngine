@@ -5,6 +5,7 @@
 #include <cmath>
 
 #include "engine/physics/PhysicsWorld.h"
+#include "engine/core/Calc.h"
 
 namespace orange {
 namespace {
@@ -20,7 +21,7 @@ std::uint32_t mixBits(std::uint32_t v) {
 Vec2 carried(float k, float t) {
     const float kt = k * t;
     if (kt < 1e-2f) return {t * (1 - kt * (0.5f - kt / 6)), 0.5f * t * t * (1 - kt / 3)};
-    const float gone = (1 - std::exp(-kt)) / k;
+    const float gone = (1 - calc::exp(-kt)) / k;
     return {gone, (t - gone) / k};
 }
 
@@ -128,8 +129,8 @@ void ParticleSystem::guide(Emitter& em, const ParticleBirth& b, const PhysicsWor
         const float r = std::sqrt(std::max(0.0f, 1 - z * z));
         const float speed = b.speed * (1 - b.speedJitter * static_cast<float>(g % 3) * 0.5f);
         const float out = std::sqrt(static_cast<float>(g * 7 % kGuides) / static_cast<float>(kGuides)) * b.radius;
-        const Vec3 start = b.origin + rotate(b.turn, Vec3{out * std::cos(a * 3), 0, out * std::sin(a * 3)});
-        const Vec3 v = rotate(b.turn, Vec3{r * std::cos(a), z, r * std::sin(a)}) * speed;
+        const Vec3 start = b.origin + rotate(b.turn, Vec3{out * calc::cos(a * 3), 0, out * calc::sin(a * 3)});
+        const Vec3 v = rotate(b.turn, Vec3{r * calc::cos(a), z, r * calc::sin(a)}) * speed;
         Vec3 from = start;
         int found = 0;
         for (int i = 1; i <= kSteps; ++i) {
@@ -195,7 +196,7 @@ void ParticleSystem::update(Scene& scene, float dt, const PhysicsWorld* physics)
         b.travel = travel;
         b.step = dt;
         b.speed = p.speed;
-        b.cosSpread = std::cos(radians(p.spread));
+        b.cosSpread = calc::cos(radians(p.spread));
         b.radius = p.radius;
         b.lifetime = std::max(p.lifetime, 0.01f);
         b.gravity = p.gravity;
@@ -275,8 +276,8 @@ bool ParticleSystem::place(const ParticleBirth& b, std::uint32_t index, Vec3& po
     const float around = random() * 2 * kPi;
     const float out = std::sqrt(random()) * b.radius;
     const float speed = b.speed * (1 - b.speedJitter * random());
-    const Vec3 start = b.origin - b.travel * early + rotate(b.turn, Vec3{out * std::cos(around), 0, out * std::sin(around)});
-    const Vec3 v = rotate(b.turn, Vec3{r * std::cos(a), z, r * std::sin(a)}) * speed;
+    const Vec3 start = b.origin - b.travel * early + rotate(b.turn, Vec3{out * calc::cos(around), 0, out * calc::sin(around)});
+    const Vec3 v = rotate(b.turn, Vec3{r * calc::cos(a), z, r * calc::sin(a)}) * speed;
     std::array<ParticleSurface, kMaxSurfaces> surfaces;
     const std::uint32_t count = looks != nullptr ? b.surfaces % 32 : 0;
     for (std::uint32_t i = 0; i < count; ++i) surfaces[i] = std::bit_cast<ParticleSurface>((*looks)[b.surfaces / 32 + i]);

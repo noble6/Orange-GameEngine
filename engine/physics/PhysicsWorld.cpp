@@ -11,6 +11,7 @@
 #include "engine/core/CpuProfiler.h"
 #include "engine/core/Jobs.h"
 #include "engine/water/Water.h"
+#include "engine/core/Calc.h"
 
 namespace orange {
 namespace {
@@ -1609,7 +1610,7 @@ void PhysicsWorld::moveCharacter(Scene& scene, Entity e, float dt) {
         cc->velocity.y *= 1 / (1 + 3 * cc->submerged * dt);
     }
     const bool wasGrounded = cc->grounded;
-    const float slopeLimit = std::cos(radians(cc->maxSlope));
+    const float slopeLimit = calc::cos(radians(cc->maxSlope));
     const Vec3 origin{scene.transform(e).world.m[3][0], scene.transform(e).world.m[3][1], scene.transform(e).world.m[3][2]};
     Body probe = *self;
     probe.position = origin + probe.offset;

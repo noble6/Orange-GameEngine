@@ -51,6 +51,7 @@ void AudioEngine::unlock() {
 }
 
 bool AudioEngine::initialize() {
+    SDL_SetMainReady();
     if (SDL_InitSubSystem(SDL_INIT_AUDIO) != 0) {
         ORANGE_WARN("Audio disabled: %s", SDL_GetError());
         return false;

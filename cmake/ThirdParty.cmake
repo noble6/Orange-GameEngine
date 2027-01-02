@@ -23,6 +23,19 @@ target_include_directories(nlohmann_json SYSTEM INTERFACE ${nlohmann_json_SOURCE
 
 # Headers are pinned, only the loader comes from the system.
 find_library(ORANGE_VULKAN_LOADER NAMES vulkan vulkan-1 libvulkan.so.1)
+if(NOT ORANGE_VULKAN_LOADER AND MINGW AND vulkan_headers_SOURCE_DIR)
+    # vulkan-1.dll comes with the graphics driver. To link with it, the names of what is in it are enough.
+    file(READ ${vulkan_headers_SOURCE_DIR}/include/vulkan/vulkan_core.h ORANGE_VULKAN_TEXT)
+    string(REGEX MATCHALL "VKAPI_CALL vk[A-Za-z0-9]+\\(" ORANGE_VULKAN_NAMES "${ORANGE_VULKAN_TEXT}")
+    list(TRANSFORM ORANGE_VULKAN_NAMES REPLACE "VKAPI_CALL (vk[A-Za-z0-9]+)\\(" "\\1")
+    list(REMOVE_DUPLICATES ORANGE_VULKAN_NAMES)
+    list(JOIN ORANGE_VULKAN_NAMES "\n" ORANGE_VULKAN_NAMES)
+    file(WRITE ${CMAKE_BINARY_DIR}/vulkan-1.def "LIBRARY vulkan-1.dll\nEXPORTS\n${ORANGE_VULKAN_NAMES}\n")
+    execute_process(COMMAND ${CMAKE_DLLTOOL} -d ${CMAKE_BINARY_DIR}/vulkan-1.def -l ${CMAKE_BINARY_DIR}/libvulkan-1.a RESULT_VARIABLE ORANGE_DLLTOOL_RESULT)
+    if(ORANGE_DLLTOOL_RESULT EQUAL 0)
+        set(ORANGE_VULKAN_LOADER ${CMAKE_BINARY_DIR}/libvulkan-1.a)
+    endif()
+endif()
 if(ORANGE_VULKAN_LOADER)
     add_library(orange_vulkan INTERFACE)
     target_include_directories(orange_vulkan SYSTEM INTERFACE ${vulkan_headers_SOURCE_DIR}/include)

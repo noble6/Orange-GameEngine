@@ -86,8 +86,13 @@ Json World::readPrefab(const std::string& file) {
     if (AssetLibrary::isModel(file)) {
         json = assets.importModel(file);
     } else {
-        std::ifstream in(assets.resolve(file));
-        if (in) json = Json::parse(in, nullptr, false);
+        // A folder can be opened like a file on Linux, and only fails when it is read.
+        const std::filesystem::path path = assets.resolve(file);
+        std::error_code ec;
+        if (std::filesystem::is_regular_file(path, ec)) {
+            std::ifstream in(path);
+            if (in) json = Json::parse(in, nullptr, false);
+        }
     }
     if (!json.is_object() || !json.contains("entities") || !json["entities"].is_array()) return Json();
     // Whoever uses a prefab can rely on this much, also if somebody edited the file by hand.

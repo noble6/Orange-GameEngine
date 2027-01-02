@@ -8,6 +8,7 @@
 
 #include "engine/core/Jobs.h"
 #include "engine/core/Log.h"
+#include "engine/core/Files.h"
 
 namespace orange {
 namespace {
@@ -498,7 +499,7 @@ bool Scene::saveFile(const std::string& path) {
         }
     }
     std::error_code ec;
-    std::filesystem::rename(temp, path, ec);
+    replaceFile(temp, path, ec);
     if (ec) {
         ORANGE_ERROR("Cannot write %s: %s", path.c_str(), ec.message().c_str());
         return false;

@@ -21,6 +21,7 @@
 #include "engine/assets/Primitives.h"
 #include "engine/core/Log.h"
 #include "engine/scene/Scene.h"
+#include "engine/core/Calc.h"
 
 namespace fs = std::filesystem;
 
@@ -437,8 +438,8 @@ MeshAsset AssetLibrary::buildMesh(std::string name, std::vector<SourceVertex> so
             for (std::size_t i = 0; i < unique; ++i) {
                 const Vec3 d = mesh.shapes.deltas[k * unique + i].position * (1.0f / std::max(scale, 1e-9f));
                 float* to = &bends[i * space + space - 3];
-                to[0] += d.x * std::cos(turn) - d.y * std::sin(turn);
-                to[1] += d.x * std::sin(turn) + d.y * std::cos(turn);
+                to[0] += d.x * calc::cos(turn) - d.y * calc::sin(turn);
+                to[1] += d.x * calc::sin(turn) + d.y * calc::cos(turn);
                 to[2] += k % 2 == 0 ? d.z : -d.z;
             }
         }

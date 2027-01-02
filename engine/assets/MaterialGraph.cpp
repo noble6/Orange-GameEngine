@@ -1,4 +1,5 @@
 #include "engine/assets/MaterialGraph.h"
+#include "engine/core/Calc.h"
 
 #include <algorithm>
 #include <bit>
@@ -19,7 +20,7 @@ constexpr std::uint32_t kSeeds = 4;
 constexpr std::size_t kMaxSteps = 96;
 constexpr std::size_t kMaxNumbers = 200;
 
-float linear(float c) { return c <= 0.04045f ? c / 12.92f : std::pow((c + 0.055f) / 1.055f, 2.4f); }
+float linear(float c) { return c <= 0.04045f ? c / 12.92f : calc::pow((c + 0.055f) / 1.055f, 2.4f); }
 
 float get(const Vec4& v, int i) { return i == 0 ? v.x : i == 1 ? v.y : i == 2 ? v.z : v.w; }
 Vec4 all(float f) { return {f, f, f, f}; }
@@ -75,7 +76,7 @@ Vec4 pure(std::uint32_t op, const Vec4& a, const Vec4& b, const Vec4& c, std::ui
         case Sub: return each(a, b, [](float x, float y) { return x - y; });
         case Mul: return each(a, b, [](float x, float y) { return x * y; });
         case Div: return each(a, b, [](float x, float y) { return std::fabs(y) < 1e-6f ? 0.0f : x / y; });
-        case Pow: return each(a, b, [](float x, float y) { return std::pow(std::max(x, 1e-6f), y); });
+        case Pow: return each(a, b, [](float x, float y) { return calc::pow(std::max(x, 1e-6f), y); });
         case Min: return each(a, b, [](float x, float y) { return std::min(x, y); });
         case Max: return each(a, b, [](float x, float y) { return std::max(x, y); });
         case Mix: return {mathLerp(a.x, b.x, c.x), mathLerp(a.y, b.y, c.y), mathLerp(a.z, b.z, c.z), mathLerp(a.w, b.w, c.w)};
@@ -87,7 +88,7 @@ Vec4 pure(std::uint32_t op, const Vec4& a, const Vec4& b, const Vec4& c, std::ui
             };
             return {one(a.x, b.x, c.x), one(a.y, b.y, c.y), one(a.z, b.z, c.z), one(a.w, b.w, c.w)};
         }
-        case Sin: return each(a, a, [](float x, float) { return std::sin(x); });
+        case Sin: return each(a, a, [](float x, float) { return calc::sin(x); });
         case Fract: return each(a, a, [](float x, float) { return x - std::floor(x); });
         case Floor: return each(a, a, [](float x, float) { return std::floor(x); });
         case Abs: return each(a, a, [](float x, float) { return std::fabs(x); });
@@ -117,7 +118,7 @@ Vec4 pure(std::uint32_t op, const Vec4& a, const Vec4& b, const Vec4& c, std::ui
         }
         case Cell: return all(unit(hash(whole(a.x), whole(a.y), whole(a.z))));
         case Turn: {  // Around the middle of a repeat.
-            const float s = std::sin(b.x), k = std::cos(b.x);
+            const float s = calc::sin(b.x), k = calc::cos(b.x);
             const float x = a.x - 0.5f, y = a.y - 0.5f;
             return {x * k - y * s + 0.5f, x * s + y * k + 0.5f, 0, 0};
         }

@@ -39,4 +39,4 @@ Once a second the recording also stores a fingerprint of where everything is. Th
 
 * Changing values in the Inspector while the game runs. They are not part of the recording.
 * `pairs` over a table whose keys are entities or other tables, when the order matters. Such keys are sorted by address, which differs between runs. Names and numbers as keys are fine, and `ipairs` always is.
-* Another version of the engine, or a build by another compiler, may round differently.
+* Another version of the engine, if it moves things in another way. The system does not matter: the engine brings its own `sin`, `pow` and the like, also for Lua, which give the same result to the last bit on Linux and Windows.

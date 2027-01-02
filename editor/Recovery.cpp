@@ -12,6 +12,7 @@
 #include "engine/core/Jobs.h"
 #include "engine/core/Log.h"
 #include "engine/core/Programs.h"
+#include "engine/core/Files.h"
 
 namespace orange {
 namespace fs = std::filesystem;
@@ -82,7 +83,7 @@ void Editor::keepWork(const Json* scene) {
             }
         }
         std::error_code failed;
-        fs::rename(file + ".tmp", file, failed);
+        replaceFile(file + ".tmp", file, failed);
     });
     // A huge scene takes a moment to collect. Then less often, so that it stays below half a percent of the time.
     nextKeep_ = seconds() + std::max(keepEvery_, (seconds() - started) * 200);

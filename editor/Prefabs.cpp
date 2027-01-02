@@ -4,6 +4,7 @@
 
 #include "editor/Editor.h"
 #include "engine/core/Log.h"
+#include "engine/core/Files.h"
 
 namespace fs = std::filesystem;
 
@@ -21,7 +22,7 @@ bool writeJson(const fs::path& path, const Json& json) {
         if (!out.flush()) return false;
     }
     std::error_code ec;
-    fs::rename(temp, path, ec);
+    replaceFile(temp, path, ec);
     return !ec;
 }
 

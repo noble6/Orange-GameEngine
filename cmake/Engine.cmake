@@ -1,5 +1,11 @@
 find_package(SDL2 REQUIRED)
 find_package(Threads REQUIRED)
+if(WIN32)
+    # Our includes start with SDL2/, and our main is main.
+    get_target_property(ORANGE_SDL_INCLUDES SDL2::SDL2 INTERFACE_INCLUDE_DIRECTORIES)
+    set(ORANGE_SDL_PARENTS ${ORANGE_SDL_INCLUDES})
+    list(TRANSFORM ORANGE_SDL_PARENTS APPEND "/..")
+endif()
 if(NOT ORANGE_VULKAN_LOADER)
     message(FATAL_ERROR "The Vulkan loader was not found. Install it, or configure with -DORANGE_BUILD_ENGINE=OFF")
 endif()
@@ -31,6 +37,10 @@ file(CONFIGURE OUTPUT ${CMAKE_BINARY_DIR}/lua/lvm.c CONTENT "${ORANGE_LVM_PATCHE
 list(REMOVE_ITEM ORANGE_LUA_SOURCES ${lua_SOURCE_DIR}/lvm.c)
 list(APPEND ORANGE_LUA_SOURCES ${CMAKE_BINARY_DIR}/lua/lvm.c)
 set_source_files_properties(${CMAKE_BINARY_DIR}/lua/lvm.c PROPERTIES LANGUAGE CXX)
+# With math functions that give the same result on every computer, see Calc.h.
+foreach(source ${ORANGE_LUA_SOURCES})
+    set_property(SOURCE ${source} APPEND PROPERTY COMPILE_OPTIONS -include ${PROJECT_SOURCE_DIR}/engine/script/LuaMath.h)
+endforeach()
 file(GLOB ORANGE_MESHOPT_SOURCES ${meshoptimizer_SOURCE_DIR}/src/*.cpp)
 
 add_library(orange_thirdparty STATIC
@@ -53,6 +63,13 @@ target_include_directories(orange_thirdparty SYSTEM PUBLIC
 set_source_files_properties(${bc7enc_rdo_SOURCE_DIR}/bc7enc.cpp ${bc7enc_rdo_SOURCE_DIR}/bc7decomp.cpp ${bc7enc_rdo_SOURCE_DIR}/rgbcx.cpp PROPERTIES COMPILE_OPTIONS "-w;-fno-strict-aliasing;-include;cstdint")
 target_link_libraries(orange_thirdparty PUBLIC orange_vulkan SDL2::SDL2 nlohmann_json::nlohmann_json Threads::Threads)
 target_compile_options(orange_thirdparty PRIVATE -w)
+# Lua's half of Calc.h comes with the engine, which is linked after this. So it needs it here.
+target_sources(orange_thirdparty PRIVATE engine/core/Calc.cpp)
+target_include_directories(orange_thirdparty PRIVATE ${PROJECT_SOURCE_DIR})
+target_compile_definitions(orange_thirdparty PUBLIC SDL_MAIN_HANDLED)
+if(WIN32)
+    target_include_directories(orange_thirdparty SYSTEM PUBLIC ${ORANGE_SDL_PARENTS})
+endif()
 
 # Only the half of Draco that reads, which is what compressed glTF files need.
 file(GLOB_RECURSE ORANGE_DRACO_SOURCES ${draco_SOURCE_DIR}/src/draco/attributes/*.cc ${draco_SOURCE_DIR}/src/draco/compression/*.cc
@@ -73,6 +90,7 @@ target_compile_options(orange_draco PRIVATE -w)
 add_library(orange_engine STATIC
     engine/core/JsonPacker.cpp
     engine/core/Log.cpp
+    engine/core/Files.cpp
     engine/core/Jobs.cpp
     engine/core/Programs.cpp
     engine/scene/Scene.cpp
@@ -138,6 +156,9 @@ add_library(orange_engine STATIC
     engine/runtime/App.cpp)
 target_include_directories(orange_engine PUBLIC ${PROJECT_SOURCE_DIR})
 target_link_libraries(orange_engine PUBLIC orange_thirdparty PRIVATE orange_draco)
+if(WIN32)
+    target_link_libraries(orange_engine PUBLIC ws2_32 iphlpapi bcrypt)
+endif()
 target_compile_definitions(orange_engine PUBLIC
     ORANGE_DEFAULT_PROJECT="${PROJECT_SOURCE_DIR}/projects/samples"
     ORANGE_TEMPLATES="${PROJECT_SOURCE_DIR}/projects/templates"
@@ -147,6 +168,15 @@ target_compile_options(orange_engine PRIVATE -Wall -Wextra -Wshadow -Wnon-virtua
 if(TPS_ENGINE_WARNINGS_AS_ERRORS)
     target_compile_options(orange_engine PRIVATE -Werror)
 endif()
+
+# What Windows has to know about a program: that it speaks UTF-8, and wants no black window when somebody clicks on it.
+function(orange_program target)
+    if(WIN32)
+        target_sources(${target} PRIVATE ${PROJECT_SOURCE_DIR}/resources/windows/orange.rc)
+        target_link_options(${target} PRIVATE -static)
+        add_custom_command(TARGET ${target} POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:SDL2::SDL2> $<TARGET_FILE_DIR:${target}>)
+    endif()
+endfunction()
 
 # ---- Shaders ---------------------------------------------------------------------------------------
 set(ORANGE_SHADER_DIR ${PROJECT_BINARY_DIR}/shaders)
@@ -175,12 +205,14 @@ add_custom_target(orange_resources ALL DEPENDS ${ORANGE_SPIRV}
 # ---- Programs --------------------------------------------------------------------------------------
 add_executable(orange_player player/main.cpp)
 target_link_libraries(orange_player PRIVATE orange_engine)
+orange_program(orange_player)
 add_dependencies(orange_player orange_resources)
 
 if(EXISTS ${PROJECT_SOURCE_DIR}/editor/main.cpp)
     file(GLOB ORANGE_EDITOR_SOURCES CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/editor/*.cpp)
     add_executable(orange_editor ${ORANGE_EDITOR_SOURCES})
     target_link_libraries(orange_editor PRIVATE orange_engine)
+    orange_program(orange_editor)
     target_compile_options(orange_editor PRIVATE -Wall -Wextra -Wshadow -Wno-missing-field-initializers)
     add_dependencies(orange_editor orange_resources orange_player)
 endif()
@@ -196,12 +228,17 @@ install(TARGETS orange_player RUNTIME DESTINATION .)
 if(TARGET orange_editor)
     install(TARGETS orange_editor RUNTIME DESTINATION .)
 endif()
+if(WIN32)
+    install(FILES $<TARGET_FILE:SDL2::SDL2> DESTINATION .)
+    set(CPACK_GENERATOR ZIP)
+else()
+    set(CPACK_GENERATOR TGZ)
+endif()
 install(FILES ${ORANGE_SPIRV} DESTINATION shaders)
 install(DIRECTORY resources/fonts DESTINATION resources)
 install(DIRECTORY projects/templates/ DESTINATION templates)
 install(DIRECTORY projects/samples/ DESTINATION samples PATTERN build EXCLUDE PATTERN .trash EXCLUDE)
 install(FILES LICENSE README.md DESTINATION .)
-set(CPACK_GENERATOR TGZ)
 set(CPACK_PACKAGE_NAME orange-engine)
 set(CPACK_PACKAGE_FILE_NAME orange-engine-${PROJECT_VERSION}-${CMAKE_SYSTEM_NAME}-${CMAKE_SYSTEM_PROCESSOR})
 set(CPACK_STRIP_FILES ON)

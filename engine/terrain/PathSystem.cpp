@@ -12,6 +12,7 @@
 #include "engine/scene/Prefab.h"
 #include "engine/terrain/ScatterSystem.h"
 #include "engine/terrain/TerrainSystem.h"
+#include "engine/core/Calc.h"
 
 namespace orange {
 namespace {
@@ -25,9 +26,9 @@ bool samePlaces(const std::vector<Vec3>& a, const std::vector<Vec3>& b) {
 
 // Turns -Z to a direction and keeps X level.
 Quat facing(const Vec3& way) {
-    const float flat = std::hypot(way.x, way.z);
-    const Quat turn = axisAngle(Vec3{0, 1, 0}, flat > 1e-5f ? std::atan2(-way.x, -way.z) : 0.0f);
-    return turn * axisAngle(Vec3{1, 0, 0}, std::atan2(way.y, flat));
+    const float flat = calc::hypot(way.x, way.z);
+    const Quat turn = axisAngle(Vec3{0, 1, 0}, flat > 1e-5f ? calc::atan2(-way.x, -way.z) : 0.0f);
+    return turn * axisAngle(Vec3{1, 0, 0}, calc::atan2(way.y, flat));
 }
 
 }  // namespace
@@ -119,7 +120,7 @@ bool PathSystem::onRoad(float x, float z, float margin) const {
         const float dx = r.to.x - r.from.x;
         const float dz = r.to.y - r.from.y;
         const float t = std::clamp(((x - r.from.x) * dx + (z - r.from.y) * dz) / std::max(dx * dx + dz * dz, 1e-8f), 0.0f, 1.0f);
-        return std::hypot(r.from.x + dx * t - x, r.from.y + dz * t - z) < r.half + margin;
+        return calc::hypot(r.from.x + dx * t - x, r.from.y + dz * t - z) < r.half + margin;
     });
 }
 

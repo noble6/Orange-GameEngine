@@ -4,6 +4,9 @@
 #include <bcrypt.h>
 #include <iphlpapi.h>
 #include <mstcpip.h>
+#ifndef SIO_UDP_CONNRESET
+#define SIO_UDP_CONNRESET _WSAIOW(IOC_VENDOR, 12)
+#endif
 #else
 #include <fcntl.h>
 #include <ifaddrs.h>

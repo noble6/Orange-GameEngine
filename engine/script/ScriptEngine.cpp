@@ -16,6 +16,7 @@
 #include "engine/runtime/World.h"
 #include "engine/script/ScriptGraph.h"
 #include "engine/water/Water.h"
+#include "engine/core/Calc.h"
 
 namespace fs = std::filesystem;
 
@@ -639,8 +640,8 @@ int entityLookAt(lua_State* L) {
     const Entity e = toEntity(L, 1);
     const Vec3 d = toVec3(L, 2) - worldPosition(scene, e);
     if (lengthSquared(d) > 1e-10f) {
-        const float yaw = degrees(std::atan2(-d.x, -d.z));
-        const float pitch = degrees(std::atan2(d.y, std::sqrt(d.x * d.x + d.z * d.z)));
+        const float yaw = degrees(calc::atan2(-d.x, -d.z));
+        const float pitch = degrees(calc::atan2(d.y, std::sqrt(d.x * d.x + d.z * d.z)));
         scene.transform(e).rotation = fromEuler(Vec3{pitch, yaw, 0});
         scene.markDirty(e);
     }

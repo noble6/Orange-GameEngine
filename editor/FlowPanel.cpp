@@ -11,6 +11,7 @@
 #include "editor/Editor.h"
 #include "engine/core/Log.h"
 #include "engine/runtime/IconsFontAwesome6.h"
+#include "engine/core/Files.h"
 
 namespace fs = std::filesystem;
 
@@ -166,7 +167,7 @@ void Editor::saveFlow() {
         }
     }
     std::error_code ec;
-    fs::rename(temp, path, ec);
+    replaceFile(temp, path, ec);
     if (ec) ORANGE_ERROR("Cannot write %s", flow_.path.c_str());
     else flow_.saved = flow_.last;
 }

@@ -9,6 +9,7 @@
 #include "engine/core/CpuProfiler.h"
 #include "engine/core/Jobs.h"
 #include "engine/physics/PhysicsWorld.h"
+#include "engine/core/Calc.h"
 
 namespace orange {
 namespace {
@@ -34,16 +35,16 @@ void turnBranch(const Rig& rig, std::vector<Mat4>& nodes, int root, const Vec3& 
     moveBranch(rig, nodes, root, composeTransform(pivot - rotate(q, pivot), q, Vec3{1, 1, 1}));
 }
 
-float angleBetween(const Vec3& a, const Vec3& b) { return std::atan2(length(cross(a, b)), dot(a, b)); }
+float angleBetween(const Vec3& a, const Vec3& b) { return calc::atan2(length(cross(a, b)), dot(a, b)); }
 
-float follow(float speed, float dt) { return 1 - std::exp(-speed * dt); }
+float follow(float speed, float dt) { return 1 - calc::exp(-speed * dt); }
 
 // A share of a rotation, the short way round.
 Quat part(const Quat& q, float t) {
     const Vec3 v{q.x, q.y, q.z};
     const float s = length(v);
     if (s < 1e-6f) return Quat{};
-    float angle = 2 * std::atan2(s, q.w);
+    float angle = 2 * calc::atan2(s, q.w);
     if (angle > 3.14159265f) angle -= 6.2831853f;
     return axisAngle(v * (1 / s), angle * t);
 }
@@ -66,7 +67,7 @@ void LimbSystem::reach(const Rig& rig, std::vector<Mat4>& nodes, int a, int b, i
     if (upper < 1e-5f || lower < 1e-5f || lengthSquared(target - pa) < 1e-8f) return;
     // A hair short of straight, so the knee never snaps.
     const float distance = std::clamp(length(target - pa), std::fabs(upper - lower) * 1.01f + 1e-4f, (upper + lower) * 0.999f);
-    const float bend = std::acos(std::clamp((upper * upper + lower * lower - distance * distance) / (2 * upper * lower), -1.0f, 1.0f));
+    const float bend = calc::acos(std::clamp((upper * upper + lower * lower - distance * distance) / (2 * upper * lower), -1.0f, 1.0f));
     Vec3 axis = cross(pa - pb, pc - pb);
     if (length(axis) < 1e-3f * upper * lower) axis = cross(pa - pb, front * -1.0f);
     axis = normalizedOrZero(axis);

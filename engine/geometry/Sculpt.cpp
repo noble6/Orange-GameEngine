@@ -7,6 +7,7 @@
 
 #include "engine/assets/AssetLibrary.h"
 #include "engine/core/Jobs.h"
+#include "engine/core/Calc.h"
 
 namespace orange {
 namespace {
@@ -138,7 +139,7 @@ bool Sculptor::touch(PolyMesh& mesh, const SculptBrush& b, const Vec3& at, int f
     const std::vector<std::pair<int, float>> in = reach(mesh, b, at, face);
     if (in.empty()) return false;
     // The same in a second, whatever the frame rate.
-    const float share = 1 - std::exp(-std::clamp(b.strength, 0.0f, 1.0f) * 12 * seconds);
+    const float share = 1 - calc::exp(-std::clamp(b.strength, 0.0f, 1.0f) * 12 * seconds);
     const float step = b.radius * std::clamp(b.strength, 0.0f, 1.0f) * 1.5f * seconds * (b.lower ? -1.0f : 1.0f);
     Vec3 normal, middle;
     float all = 0;
@@ -284,7 +285,7 @@ Vec3 Sculptor::vertexNormal(const PolyMesh& mesh, int vertex) const {
         const std::size_t k = static_cast<std::size_t>(std::find(q.begin(), q.end(), point) - q.begin());
         const Vec3 u = normalizedOrZero(mesh.points[at_(q[(k + 1) % q.size()])] - here);
         const Vec3 v = normalizedOrZero(mesh.points[at_(q[(k + q.size() - 1) % q.size()])] - here);
-        n += normals_[at_(*f)] * std::acos(std::clamp(dot(u, v), -1.0f, 1.0f));
+        n += normals_[at_(*f)] * calc::acos(std::clamp(dot(u, v), -1.0f, 1.0f));
     }
     n = normalizedOrZero(n);
     if (lengthSquared(n) < 0.5f) n = normals_[at_(c.face)];
@@ -297,7 +298,7 @@ void Sculptor::build(const PolyMesh& mesh, std::vector<MeshAsset>& out) {
     vertices_.clear();
     blend_.first.assign(1, 0);
     blend_.all.clear();
-    const float least = std::cos(radians(std::clamp(mesh.smooth, 0.0f, 180.0f)) + 1e-4f);
+    const float least = calc::cos(radians(std::clamp(mesh.smooth, 0.0f, 180.0f)) + 1e-4f);
     std::vector<int> firstOf(mesh.faces.size() + 1, 0);
     for (std::size_t f = 0; f < mesh.faces.size(); ++f) firstOf[f + 1] = firstOf[f] + static_cast<int>(mesh.faces[f].points.size());
     // Corners of one point that look the same are one vertex.

@@ -4,6 +4,12 @@
 #include <string>
 #include <vector>
 
+#ifdef __MINGW32__
+#define ORANGE_PRINTF gnu_printf  // What is used here knows %zu, unlike what Windows has.
+#else
+#define ORANGE_PRINTF printf
+#endif
+
 namespace orange {
 
 enum class LogLevel { Info, Warning, Error };
@@ -17,7 +23,7 @@ struct LogEntry {
 // Process wide log. Everything goes to stderr and into a bounded history the editor console reads.
 class Log {
 public:
-    static void write(LogLevel level, const char* fmt, ...) __attribute__((format(printf, 2, 3)));
+    static void write(LogLevel level, const char* fmt, ...) __attribute__((format(ORANGE_PRINTF, 2, 3)));
     static void clear();
     static std::vector<LogEntry> snapshot();
     static int errorCount();

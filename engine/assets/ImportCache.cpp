@@ -8,6 +8,7 @@
 #include <fstream>
 
 #include "engine/core/Log.h"
+#include "engine/core/Files.h"
 
 #ifdef _WIN32
 #include <process.h>
@@ -117,7 +118,7 @@ bool ImportCache::write(const fs::path& to, std::initializer_list<std::span<cons
         for (const auto& part : parts) out.write(reinterpret_cast<const char*>(part.data()), static_cast<std::streamsize>(part.size()));
         ok = static_cast<bool>(out.flush());
     }
-    if (ok) fs::rename(next, to, ec);
+    if (ok) replaceFile(next, to, ec);
     if (!ok || ec) {
         fs::remove(next, ec);
         return false;

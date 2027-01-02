@@ -151,7 +151,7 @@ The method is CPace with X25519, XChaCha20-Poly1305 and BLAKE2b from [Monocypher
 
 ## Limits
 
-* Everyone needs the same build of the engine and the same scripts, scenes, prefabs and models. The files are compared when joining.
+* Linux and Windows play together. Everyone needs the same version of the engine and the same scripts, scenes, prefabs and models. The files are compared when joining.
 * A computer that cannot keep up with 60 ticks per second slows everybody down. Somebody who is silent for 10 seconds is dropped.
 * After an hour of play, a newcomer has an hour to run through. That can take minutes in a heavy scene.
 * Only shots with `Physics.aim` are judged by what the shooter saw. Blows, explosions and things that fly meet others where they truly are.

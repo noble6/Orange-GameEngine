@@ -13,6 +13,7 @@
 #include "engine/core/CpuProfiler.h"
 #include "engine/core/Log.h"
 #include "engine/runtime/IconsFontAwesome6.h"
+#include "engine/core/Files.h"
 
 namespace fs = std::filesystem;
 
@@ -551,7 +552,7 @@ void Editor::pollShaders() {
         }
         built.push_back(target);
     }
-    for (const fs::path& b : built) fs::rename(b.string() + ".new", b, ec);
+    for (const fs::path& b : built) replaceFile(b.string() + ".new", b, ec);
     if (app_.renderer.reloadShaders()) ORANGE_INFO("Shaders reloaded");
     else ORANGE_ERROR("Shaders compiled but the pipelines were rejected, still using the old ones");
 }

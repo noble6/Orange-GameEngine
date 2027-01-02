@@ -12,6 +12,7 @@
 #include "engine/terrain/PathSystem.h"
 #include "engine/terrain/TerrainSystem.h"
 #include "engine/water/Water.h"
+#include "engine/core/Calc.h"
 
 namespace orange {
 namespace {
@@ -153,7 +154,7 @@ void ScatterSystem::plant(Scene& scene, AssetLibrary& assets, Entity e, Spawned&
     const Quat unturn = conjugate(turned);
     const float step = std::max(r.spacing, 0.1f);
     const std::uint32_t seed = static_cast<std::uint32_t>(r.seed) * 7919u + 17u;
-    const float steep = std::cos(radians(std::clamp(r.maxSlope, 0.0f, 90.0f)));
+    const float steep = calc::cos(radians(std::clamp(r.maxSlope, 0.0f, 90.0f)));
     const std::string name = std::filesystem::path(r.thing.substr(r.thing.find(':') + 1)).stem().string();
     // Places belong to the world, not to the area, so moving the area does not shuffle what stays inside.
     const auto cellOf = [&](float v) { return static_cast<int>(std::floor(v / step)); };
@@ -162,7 +163,7 @@ void ScatterSystem::plant(Scene& scene, AssetLibrary& assets, Entity e, Spawned&
             const std::uint32_t h = mix(mix(static_cast<std::uint32_t>(x), seed), static_cast<std::uint32_t>(z));
             const auto random = [&](std::uint32_t k) { return unit(mix(h, k)); };
             Vec3 at{(static_cast<float>(x) + 0.5f + (random(1) - 0.5f) * 0.8f) * step, middle.y, (static_cast<float>(z) + 0.5f + (random(2) - 0.5f) * 0.8f) * step};
-            const float away = std::hypot(at.x - middle.x, at.z - middle.z);
+            const float away = calc::hypot(at.x - middle.x, at.z - middle.z);
             if (away > r.radius || away < r.clearing) continue;
             float chance = r.coverage;
             if (r.clumps > 0) {
@@ -191,7 +192,7 @@ void ScatterSystem::plant(Scene& scene, AssetLibrary& assets, Entity e, Spawned&
                 const Vec3 up = normalizedOrZero(Vec3{0, 1, 0} * (1 - r.followGround) + normal * r.followGround);
                 const Vec3 axis = cross(Vec3{0, 1, 0}, up);
                 const float sine = length(axis);
-                if (sine > 1e-4f) q = axisAngle(axis * (1 / sine), std::atan2(sine, up.y)) * q;
+                if (sine > 1e-4f) q = axisAngle(axis * (1 / sine), calc::atan2(sine, up.y)) * q;
             }
             at.y -= r.sink * k;
             ++s.places;

@@ -1,4 +1,5 @@
 #include "engine/water/Water.h"
+#include "engine/core/Calc.h"
 
 #include <algorithm>
 #include <cmath>
@@ -14,13 +15,13 @@ std::array<Wave, kWaves> wavesOf(const Water& w, double time) {
     float length = std::max(w.waveLength, 0.1f);
     float total = 0;
     std::array<float, kWaves> share{};
-    for (int i = 0; i < kWaves; ++i) total += share[static_cast<std::size_t>(i)] = std::pow(0.66f, static_cast<float>(i) * 1.15f);
+    for (int i = 0; i < kWaves; ++i) total += share[static_cast<std::size_t>(i)] = calc::pow(0.66f, static_cast<float>(i) * 1.15f);
     for (int i = 0; i < kWaves; ++i) {
         Wave& o = out[static_cast<std::size_t>(i)];
         const float k = 6.2831853f / length;
         const float a = radians(w.waveDirection + kTurn[i] * w.spread);
-        o.x = std::sin(a) * k;
-        o.z = -std::cos(a) * k;
+        o.x = calc::sin(a) * k;
+        o.z = -calc::cos(a) * k;
         // In deep water long waves travel faster.
         const double turns = std::sqrt(9.81 * static_cast<double>(k)) * static_cast<double>(w.waveSpeed) * time;
         o.phase = static_cast<float>(std::fmod(turns, 6.283185307179586)) + kStart[i];
@@ -31,8 +32,8 @@ std::array<Wave, kWaves> wavesOf(const Water& w, double time) {
 }
 
 bool coversWater(const Water& w, const Mat4& m, float x, float z) {
-    const float sx = std::hypot(m.m[0][0], m.m[0][2]);
-    const float sz = std::hypot(m.m[2][0], m.m[2][2]);
+    const float sx = calc::hypot(m.m[0][0], m.m[0][2]);
+    const float sz = calc::hypot(m.m[2][0], m.m[2][2]);
     if (sx < 1e-6f || sz < 1e-6f) return false;
     const float dx = x - m.m[3][0];
     const float dz = z - m.m[3][2];
@@ -86,8 +87,8 @@ bool waterAt(Scene& scene, double time, float x, float z, float& height, Vec3* n
             float sx = 0;
             float sz = 0;
             for (const Wave& o : waves) {
-                const float k = std::hypot(o.x, o.z);
-                const float c = std::cos(o.x * px + o.z * pz - o.phase) * o.amplitude * w.choppiness / k;
+                const float k = calc::hypot(o.x, o.z);
+                const float c = calc::cos(o.x * px + o.z * pz - o.phase) * o.amplitude * w.choppiness / k;
                 sx += o.x * c;
                 sz += o.z * c;
             }
@@ -98,9 +99,9 @@ bool waterAt(Scene& scene, double time, float x, float z, float& height, Vec3* n
         Vec3 n{0, 1, 0};
         for (const Wave& o : waves) {
             const float a = o.x * px + o.z * pz - o.phase;
-            h += std::sin(a) * o.amplitude;
-            n.x -= o.x * std::cos(a) * o.amplitude;
-            n.z -= o.z * std::cos(a) * o.amplitude;
+            h += calc::sin(a) * o.amplitude;
+            n.x -= o.x * calc::cos(a) * o.amplitude;
+            n.z -= o.z * calc::cos(a) * o.amplitude;
         }
         if (found && h <= height) continue;
         found = true;

@@ -10,6 +10,7 @@
 #include "engine/nav/Navigation.h"
 #include "engine/physics/HeightField.h"
 #include "engine/water/Water.h"
+#include "engine/core/Calc.h"
 
 namespace orange {
 namespace {
@@ -129,7 +130,7 @@ void NavMap::sample(const PhysicsWorld& world, const std::vector<std::pair<Water
     std::vector<std::vector<float>> floors(kTile * kTile);
     std::vector<std::vector<Block>> blocks(kTile * kTile);
     std::vector<float> cover(kTile * kTile, -FLT_MAX);  // Everything below a terrain is inside of it.
-    const float slope = std::cos(radians(settings_.maxSlope));
+    const float slope = calc::cos(radians(settings_.maxSlope));
     const float x0 = origin_.x + static_cast<float>(tileX * kTile) * cell_;
     const float z0 = origin_.z + static_cast<float>(tileZ * kTile) * cell_;
     const float x1 = x0 + kTile * cell_;
@@ -281,7 +282,7 @@ void NavMap::assemble() {
             }
         }
     }
-    const float climb = std::max(settings_.stepHeight, cell_ * std::tan(radians(std::min(settings_.maxSlope, 80.0f)))) + 0.01f;
+    const float climb = std::max(settings_.stepHeight, cell_ * calc::tan(radians(std::min(settings_.maxSlope, 80.0f)))) + 0.01f;
     parallel(depth_, [&](int z) {
         const int dx[4] = {1, -1, 0, 0};
         const int dz[4] = {0, 0, 1, -1};
@@ -696,7 +697,7 @@ bool NavMap::randomPoint(const Vec3& middle, float radius, std::uint64_t pick, V
         h = (h ^ (h >> 31)) * 0x9E3779B97F4A7C15ull + 0x7F4A7C15ull;
         const float angle = static_cast<float>(h >> 40 & 0xFFFFu) / 65536.0f * 6.2831853f;
         const float distance = std::sqrt(static_cast<float>(h >> 20 & 0xFFFFu) / 65536.0f) * radius;
-        const Vec3 p = middle + Vec3{std::cos(angle), 0, std::sin(angle)} * distance;
+        const Vec3 p = middle + Vec3{calc::cos(angle), 0, calc::sin(angle)} * distance;
         const std::uint32_t k = find(Vec3{p.x, middle.y, p.z}, std::max(radius * 0.3f, 2.0f), true);
         if (k == kNone || islandOf(k) != islandOf(start)) continue;
         out = center(static_cast<int>(columnOf_[k]) % width_, static_cast<int>(columnOf_[k]) / width_, spans_[k].y);
