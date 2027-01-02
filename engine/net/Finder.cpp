@@ -1,16 +1,10 @@
 #include "engine/net/Finder.h"
 
-#include <arpa/inet.h>
-#include <fcntl.h>
-#include <ifaddrs.h>
-#include <net/if.h>
-#include <netinet/in.h>
-#include <sys/socket.h>
-#include <unistd.h>
-
 #include <algorithm>
 #include <chrono>
 #include <cstring>
+
+#include "engine/net/Sockets.h"
 
 // Question: "ORANGE?1", the fingerprint of the files of the game, and zeros up to kSize.
 // Answer:   "ORANGE!1", that fingerprint, number of the session, port, players (and 128 if it needs a password),
@@ -27,18 +21,16 @@ constexpr char kSays[] = "ORANGE!1";
 double now() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 
 int open(int port) {
-    const int s = socket(AF_INET, SOCK_DGRAM, 0);
+    const int s = net::open(AF_INET, SOCK_DGRAM);
     if (s < 0) return -1;
     const int on = 1;
-    fcntl(s, F_SETFL, O_NONBLOCK);
-    fcntl(s, F_SETFD, FD_CLOEXEC);
-    setsockopt(s, SOL_SOCKET, SO_BROADCAST, &on, sizeof on);
+    setsockopt(s, SOL_SOCKET, SO_BROADCAST, reinterpret_cast<const char*>(&on), sizeof on);
     sockaddr_in at{};
     at.sin_family = AF_INET;
     at.sin_addr.s_addr = htonl(INADDR_ANY);
     at.sin_port = htons(static_cast<std::uint16_t>(port));
     if (bind(s, reinterpret_cast<sockaddr*>(&at), sizeof at) == 0) return s;
-    ::close(s);
+    net::close(s);
     return -1;
 }
 
@@ -50,10 +42,9 @@ void Finder::answer(int socket, std::uint64_t content, const FoundGame& game) {
     std::uint8_t in[kSize + 1];
     for (int i = 0; i < 16; ++i) {  // The rest waits for the next time.
         sockaddr_in from{};
-        socklen_t size = sizeof from;
-        const ssize_t n = recvfrom(socket, in, sizeof in, 0, reinterpret_cast<sockaddr*>(&from), &size);
+        const long n = net::receiveFrom(socket, in, sizeof in, from);
         if (n < 0) return;
-        if (n != static_cast<ssize_t>(kSize) || std::memcmp(in, kAsks, 8) != 0 || std::memcmp(in + 8, &content, 8) != 0) continue;
+        if (n != static_cast<long>(kSize) || std::memcmp(in, kAsks, 8) != 0 || std::memcmp(in + 8, &content, 8) != 0) continue;
         std::uint8_t out[kSize]{};
         std::memcpy(out, kSays, 8);
         std::memcpy(out + 8, &content, 8);
@@ -65,12 +56,12 @@ void Finder::answer(int socket, std::uint64_t content, const FoundGame& game) {
         while (length > 0 && length < game.name.size() && (static_cast<unsigned char>(game.name[length]) & 0xC0) == 0x80) --length;  // Not in the middle of a letter.
         out[27] = static_cast<std::uint8_t>(length);
         std::memcpy(out + 28, game.name.data(), length);
-        sendto(socket, out, 28 + length, MSG_NOSIGNAL, reinterpret_cast<const sockaddr*>(&from), size);
+        net::sendTo(socket, out, 28 + length, from);
     }
 }
 
 void Finder::close() {
-    if (socket_ >= 0) ::close(socket_);
+    if (socket_ >= 0) net::close(socket_);
     socket_ = -1;
     found_.clear();
     asked_ = -10;
@@ -84,30 +75,22 @@ const std::vector<FoundGame>& Finder::look(std::uint64_t content, const std::vec
         std::uint8_t out[kSize]{};
         std::memcpy(out, kAsks, 8);
         std::memcpy(out + 8, &content, 8);
-        std::vector<in_addr_t> where{htonl(INADDR_LOOPBACK)};
-        ifaddrs* all = nullptr;
-        if (getifaddrs(&all) == 0) {
-            for (const ifaddrs* i = all; i != nullptr; i = i->ifa_next) {
-                if (i->ifa_addr == nullptr || i->ifa_addr->sa_family != AF_INET || (i->ifa_flags & IFF_BROADCAST) == 0 || (i->ifa_flags & IFF_UP) == 0 || i->ifa_broadaddr == nullptr) continue;
-                where.push_back(reinterpret_cast<const sockaddr_in*>(i->ifa_broadaddr)->sin_addr.s_addr);
-            }
-            freeifaddrs(all);
-        }
-        for (const in_addr_t a : where) {
+        std::vector<std::uint32_t> where = net::broadcasts();
+        where.push_back(htonl(INADDR_LOOPBACK));
+        for (const std::uint32_t a : where) {
             for (const int port : ports) {
                 sockaddr_in to{};
                 to.sin_family = AF_INET;
                 to.sin_addr.s_addr = a;
                 to.sin_port = htons(static_cast<std::uint16_t>(port));
-                sendto(socket_, out, sizeof out, MSG_NOSIGNAL, reinterpret_cast<const sockaddr*>(&to), sizeof to);
+                net::sendTo(socket_, out, sizeof out, to);
             }
         }
     }
     std::uint8_t in[kSize + 1];
     for (int i = 0; i < 64; ++i) {
         sockaddr_in from{};
-        socklen_t size = sizeof from;
-        const ssize_t n = recvfrom(socket_, in, sizeof in, 0, reinterpret_cast<sockaddr*>(&from), &size);
+        const long n = net::receiveFrom(socket_, in, sizeof in, from);
         if (n < 0) break;
         if (n < 28 || std::memcmp(in, kSays, 8) != 0 || std::memcmp(in + 8, &content, 8) != 0 || in[27] > kName || n != 28 + in[27]) continue;
         FoundGame g;

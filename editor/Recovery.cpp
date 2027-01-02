@@ -2,10 +2,6 @@
 // before a game starts, as scripts are what brings an editor down most easily. Saving or closing the editor the normal way
 // removes it. What is left when a project is opened was lost, and is offered.
 
-#include <signal.h>
-#include <unistd.h>
-
-#include <cerrno>
 #include <chrono>
 #include <ctime>
 #include <filesystem>
@@ -15,6 +11,7 @@
 #include "engine/assets/ImportCache.h"
 #include "engine/core/Jobs.h"
 #include "engine/core/Log.h"
+#include "engine/core/Programs.h"
 
 namespace orange {
 namespace fs = std::filesystem;
@@ -22,14 +19,6 @@ namespace fs = std::filesystem;
 namespace {
 
 double seconds() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
-
-// Another one each time the computer starts. Process ids are only good until then.
-std::string bootId() {
-    std::ifstream in("/proc/sys/kernel/random/boot_id");
-    std::string id;
-    in >> id;
-    return id;
-}
 
 }  // namespace
 
@@ -58,7 +47,7 @@ void Editor::keepWork(const Json* scene) {
     const std::string base = recoveryBase();
     std::error_code ec;
     fs::create_directories(fs::path(base).parent_path(), ec);
-    Json j{{"scene", scenePath_}, {"time", static_cast<std::int64_t>(std::time(nullptr))}, {"process", static_cast<int>(getpid())}, {"boot", bootId()}, {"terrains", Json::array()}, {"shapes", Json::array()}};
+    Json j{{"scene", scenePath_}, {"time", static_cast<std::int64_t>(std::time(nullptr))}, {"process", programs::self()}, {"boot", programs::mark(programs::self())}, {"terrains", Json::array()}, {"shapes", Json::array()}};
     for (const std::string& name : dirtyTerrains_) {
         const TerrainAsset* t = world_.assets.terrain(name);
         const std::string file = base + "-" + std::to_string(j["terrains"].size()) + ".terrain";
@@ -124,7 +113,7 @@ void Editor::findWork() {
     if (!j.is_object() || !is("scene", &Json::is_string) || !is("time", &Json::is_number_integer) || !is("process", &Json::is_number_integer) || !is("boot", &Json::is_string) || !is("content", &Json::is_object) || !is("terrains", &Json::is_array)) return;
     // Another editor may have this project open right now.
     const int process = j["process"].get<int>();
-    if (process > 0 && process != static_cast<int>(getpid()) && j["boot"] == bootId() && (kill(process, 0) == 0 || errno == EPERM)) return;
+    if (process > 0 && process != programs::self() && programs::running(process) && j["boot"] == programs::mark(process)) return;
     kept_ = std::make_unique<Json>(std::move(j));
 }
 
@@ -168,7 +157,11 @@ std::string Editor::keptTitle() const {
     if (kept_ == nullptr) return {};
     const std::time_t when = static_cast<std::time_t>((*kept_)["time"].get<std::int64_t>());
     std::tm local{};
+#ifdef _WIN32
+    localtime_s(&local, &when);
+#else
     localtime_r(&when, &local);
+#endif
     char text[64];
     std::strftime(text, sizeof text, "%d %B, %H:%M", &local);
     const std::string scene = (*kept_)["scene"].get<std::string>();

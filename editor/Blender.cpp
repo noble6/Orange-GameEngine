@@ -1,9 +1,5 @@
 // Opens .blend files: Blender itself, without its window, turns them into .glb files next to them.
-#include <fcntl.h>
-#include <spawn.h>
-#include <sys/wait.h>
-#include <unistd.h>
-
+#include <algorithm>
 #include <chrono>
 #include <cstdlib>
 #include <cstring>
@@ -12,6 +8,7 @@
 
 #include "editor/Editor.h"
 #include "engine/core/Log.h"
+#include "engine/core/Programs.h"
 
 namespace fs = std::filesystem;
 
@@ -58,34 +55,34 @@ std::string findBlender() {
     if (const char* own = std::getenv("ORANGE_BLENDER"); own != nullptr) places.emplace_back(own);
     if (const char* path = std::getenv("PATH"); path != nullptr) {
         std::stringstream list(path);
-        for (std::string folder; std::getline(list, folder, ':');) {
-            if (!folder.empty()) places.emplace_back(fs::path(folder) / "blender");
+        for (std::string folder; std::getline(list, folder, programs::kPathSeparator);) {
+            if (!folder.empty()) places.emplace_back(fs::path(folder) / (std::string("blender") + programs::kSuffix));
         }
     }
-    if (const char* home = std::getenv("HOME"); home != nullptr) places.emplace_back(fs::path(home) / ".local/bin/blender");
-    for (const char* other : {"/usr/bin/blender", "/usr/local/bin/blender", "/opt/blender/blender", "/snap/bin/blender", "/var/lib/flatpak/exports/bin/org.blender.Blender"}) places.emplace_back(other);
-    for (const fs::path& p : places) {
+#ifdef _WIN32
+    // The installer makes one folder for each version. The newest comes first.
+    if (const char* installed = std::getenv("ProgramFiles"); installed != nullptr) {
         std::error_code ec;
-        if (fs::is_regular_file(p, ec) && access(p.c_str(), X_OK) == 0) return p.string();
+        std::vector<fs::path> versions;
+        for (const fs::directory_entry& e : fs::directory_iterator(fs::path(installed) / "Blender Foundation", ec)) versions.push_back(e.path() / "blender.exe");
+        std::sort(versions.rbegin(), versions.rend());
+        places.insert(places.end(), versions.begin(), versions.end());
+    }
+#else
+    if (const std::string home = programs::home(); !home.empty()) places.emplace_back(fs::path(home) / ".local/bin/blender");
+    for (const char* other : {"/usr/bin/blender", "/usr/local/bin/blender", "/opt/blender/blender", "/snap/bin/blender", "/var/lib/flatpak/exports/bin/org.blender.Blender"}) places.emplace_back(other);
+#endif
+    for (const fs::path& p : places) {
+        if (programs::canRun(p.string())) return p.string();
     }
     return {};
 }
 
-int start(std::vector<std::string> words, const std::string& log) {
-    std::vector<char*> raw;
-    for (std::string& w : words) raw.push_back(w.data());
-    raw.push_back(nullptr);
-    posix_spawn_file_actions_t files;
-    posix_spawn_file_actions_init(&files);
-    if (!log.empty()) {
-        posix_spawn_file_actions_addopen(&files, STDOUT_FILENO, log.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
-        posix_spawn_file_actions_adddup2(&files, STDOUT_FILENO, STDERR_FILENO);
-    }
-    pid_t id = 0;
-    const int error = posix_spawn(&id, words[0].c_str(), &files, nullptr, raw.data(), environ);
-    posix_spawn_file_actions_destroy(&files);
-    if (error != 0) ORANGE_ERROR("Cannot start %s: %s", words[0].c_str(), std::strerror(error));
-    return error == 0 ? id : 0;
+int start(const std::vector<std::string>& words, const std::string& log) {
+    std::string why;
+    const int id = programs::start(words, log, why);
+    if (id == 0) ORANGE_ERROR("Cannot start %s: %s", words[0].c_str(), why.c_str());
+    return id;
 }
 
 // Older than everything if it does not exist. Zero is a day in the future here.
@@ -131,10 +128,10 @@ void Editor::pollBlends() {
         const std::string log = fresh.string() + ".log";
         std::error_code ec;
         if (b.process != 0) {
-            int status = 0;
-            if (waitpid(b.process, &status, WNOHANG) == 0) continue;
+            int code = 0;
+            if (!programs::ended(b.process, &code)) continue;
             b.process = 0;
-            if (WIFEXITED(status) && WEXITSTATUS(status) == 0 && fs::file_size(fresh, ec) > 0 && !ec) {
+            if (code == 0 && fs::file_size(fresh, ec) > 0 && !ec) {
                 // As old as what was read. If the .blend file was saved meanwhile, it is newer and read again.
                 fs::last_write_time(fresh, b.reading, ec);
                 fs::rename(fresh, made, ec);

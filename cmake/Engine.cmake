@@ -74,6 +74,7 @@ add_library(orange_engine STATIC
     engine/core/JsonPacker.cpp
     engine/core/Log.cpp
     engine/core/Jobs.cpp
+    engine/core/Programs.cpp
     engine/scene/Scene.cpp
     engine/scene/Prefab.cpp
     engine/assets/AssetLibrary.cpp
@@ -130,6 +131,7 @@ add_library(orange_engine STATIC
     engine/net/Relay.cpp
     engine/net/Secret.cpp
     engine/net/Session.cpp
+    engine/net/Sockets.cpp
     engine/runtime/Project.cpp
     engine/runtime/SaveData.cpp
     engine/runtime/SceneAudit.cpp

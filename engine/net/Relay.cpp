@@ -1,21 +1,12 @@
 #include "engine/net/Relay.h"
 
-#include <fcntl.h>
-#include <netinet/in.h>
-#include <netinet/tcp.h>
-#include <poll.h>
-#include <sys/socket.h>
-#include <unistd.h>
-#if defined(__APPLE__)
-#include <sys/random.h>
-#endif
-
 #include <algorithm>
-#include <cerrno>
 #include <chrono>
 #include <cstdlib>
 #include <cstring>
 #include <sstream>
+
+#include "engine/net/Sockets.h"
 
 namespace orange {
 namespace {
@@ -30,7 +21,7 @@ double now() { return std::chrono::duration<double>(std::chrono::steady_clock::n
 
 std::string random(std::size_t length) {
     std::string out(length, 0);
-    if (getentropy(out.data(), length) != 0) std::abort();  // Tokens that can be guessed would be worse.
+    net::random(out.data(), length);  // Tokens that can be guessed would be worse.
     for (char& c : out) c = Relay::kLetters[static_cast<unsigned char>(c) % 32];
     return out;
 }
@@ -62,33 +53,13 @@ Relay::Relay() = default;
 Relay::Relay(const Limits& limits) : limits_(limits) {}
 
 Relay::~Relay() {
-    for (const auto& l : lines_) ::close(l->socket);
-    if (listener_ >= 0) ::close(listener_);
+    for (const auto& l : lines_) net::close(l->socket);
+    if (listener_ >= 0) net::close(listener_);
 }
 
 bool Relay::open(int port) {
-    listener_ = socket(AF_INET6, SOCK_STREAM, 0);
-    const int on = 1, off = 0;
-    sockaddr_in6 at{};
-    at.sin6_family = AF_INET6;
-    at.sin6_addr = in6addr_any;
-    at.sin6_port = htons(static_cast<std::uint16_t>(port));
-    if (listener_ >= 0) {
-        setsockopt(listener_, SOL_SOCKET, SO_REUSEADDR, &on, sizeof on);
-        setsockopt(listener_, IPPROTO_IPV6, IPV6_V6ONLY, &off, sizeof off);
-    }
-    if (listener_ < 0 || bind(listener_, reinterpret_cast<sockaddr*>(&at), sizeof at) != 0 || listen(listener_, 64) != 0) {
-        trouble_ = std::strerror(errno);
-        if (listener_ >= 0) ::close(listener_);
-        listener_ = -1;
-        return false;
-    }
-    socklen_t size = sizeof at;
-    getsockname(listener_, reinterpret_cast<sockaddr*>(&at), &size);
-    port_ = ntohs(at.sin6_port);
-    fcntl(listener_, F_SETFL, O_NONBLOCK);
-    fcntl(listener_, F_SETFD, FD_CLOEXEC);
-    return true;
+    listener_ = net::listen(port, 64, port_, trouble_);
+    return listener_ >= 0;
 }
 
 int Relay::pairs() const {
@@ -188,9 +159,8 @@ void Relay::said(Line& line) {
 bool Relay::flush(Line& line) {
     std::size_t done = 0;
     while (done < line.out.size()) {
-        const ssize_t n = ::send(line.socket, line.out.data() + done, line.out.size() - done, MSG_NOSIGNAL);
-        if (n < 0 && errno == EINTR) continue;
-        if (n < 0 && errno != EAGAIN && errno != EWOULDBLOCK) line.gone = true;
+        const long n = net::send(line.socket, line.out.data() + done, line.out.size() - done);
+        if (n == net::kBroken) line.gone = true;
         if (n <= 0) break;
         done += static_cast<std::size_t>(n);
     }
@@ -208,22 +178,29 @@ void Relay::drop(Line& line) {
         line.other->born = now();
     }
     if (const auto c = callers_.find(line.from); c != callers_.end()) --c->second.lines;
-    ::close(line.socket);
+    net::close(line.socket);
 }
 
 void Relay::pump(int milliseconds) {
     if (listener_ < 0) return;
     const double began = now();
-    std::vector<pollfd> wait{{listener_, POLLIN, 0}};
+    std::vector<pollfd> wait;
+    const auto watch = [&](int socket, int events) {
+        pollfd one{};
+        one.fd = socket;
+        one.events = static_cast<short>(events);
+        wait.push_back(one);
+    };
+    watch(listener_, POLLIN);
     for (const auto& l : lines_) {
         l->budget = std::min(l->budget + (began - l->counted) * static_cast<double>(limits_.rate), static_cast<double>(limits_.rate) * 4);
         l->counted = began;
         // Nothing more is taken in while the other side cannot follow, or from who sends more than is fair.
         const bool room = (l->other == nullptr || l->other->out.size() < kFull) && l->in.size() < kFull && l->budget > 0;
-        wait.push_back({l->socket, static_cast<short>((room ? POLLIN : 0) | (l->out.empty() ? 0 : POLLOUT)), 0});
+        watch(l->socket, (room ? POLLIN : 0) | (l->out.empty() ? 0 : POLLOUT));
         if (!room) milliseconds = std::min(milliseconds, 20);
     }
-    poll(wait.data(), wait.size(), milliseconds);
+    net::wait(wait.data(), wait.size(), milliseconds);
     const double time = now();
     for (std::size_t i = 1; i < wait.size(); ++i) {
         Line& l = *lines_[i - 1];
@@ -232,14 +209,14 @@ void Relay::pump(int milliseconds) {
         if ((wait[i].revents & (POLLIN | POLLHUP | POLLERR)) != 0) {
             char part[16384];
             for (int k = 0; k < 4; ++k) {
-                const ssize_t n = recv(l.socket, part, sizeof part, 0);
+                const long n = net::receive(l.socket, part, sizeof part);
                 if (n > 0) {
                     l.in.append(part, static_cast<std::size_t>(n));
                     l.budget -= static_cast<double>(n);
                     l.heard = time;
                     continue;
                 }
-                if (n == 0 || (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR)) l.gone = true;
+                if (n != net::kLater) l.gone = true;
                 break;
             }
             said(l);  // Also the last words of somebody.
@@ -264,20 +241,15 @@ void Relay::pump(int milliseconds) {
     if ((wait[0].revents & POLLIN) == 0) return;
     for (int i = 0; i < 64; ++i) {
         sockaddr_in6 from{};
-        socklen_t size = sizeof from;
-        const int s = accept(listener_, reinterpret_cast<sockaddr*>(&from), &size);
+        const int s = net::accept(listener_, &from);
         if (s < 0) break;
         const std::string name = nameOf(from);
         Caller& c = callers_[name];
         if (static_cast<int>(lines_.size()) >= limits_.connections || c.lines >= limits_.each) {
-            ::close(s);
+            net::close(s);
             continue;
         }
         ++c.lines;
-        const int on = 1;
-        setsockopt(s, IPPROTO_TCP, TCP_NODELAY, &on, sizeof on);
-        fcntl(s, F_SETFL, O_NONBLOCK);
-        fcntl(s, F_SETFD, FD_CLOEXEC);
         auto l = std::make_unique<Line>();
         l->socket = s;
         l->from = name;

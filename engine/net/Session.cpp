@@ -1,16 +1,6 @@
 #include "engine/net/Session.h"
 
-#include <arpa/inet.h>
-#include <fcntl.h>
-#include <netdb.h>
-#include <netinet/in.h>
-#include <netinet/tcp.h>
-#include <poll.h>
-#include <sys/socket.h>
-#include <unistd.h>
-
 #include <algorithm>
-#include <cerrno>
 #include <chrono>
 #include <cstring>
 #include <filesystem>
@@ -21,6 +11,7 @@
 #include "engine/assets/ImportCache.h"
 #include "engine/core/Log.h"
 #include "engine/net/Finder.h"
+#include "engine/net/Sockets.h"
 #include "engine/runtime/World.h"
 #include "engine/runtime/WorldState.h"
 
@@ -72,13 +63,6 @@ Json unpack(const std::vector<std::uint8_t>& bytes) { return Json::parse(bytes.b
 std::string textOf(const Json& j, const char* key) {
     const auto it = j.find(key);
     return it != j.end() && it->is_string() ? it->get<std::string>() : std::string();
-}
-
-void prepare(int socket) {
-    const int on = 1;
-    setsockopt(socket, IPPROTO_TCP, TCP_NODELAY, &on, sizeof on);  // Input must not wait for more of it.
-    fcntl(socket, F_SETFL, fcntl(socket, F_GETFL, 0) | O_NONBLOCK);
-    fcntl(socket, F_SETFD, FD_CLOEXEC);
 }
 
 // The input of a player: what is pressed, the shape of the picture, and where that player sees the others from the own
@@ -149,27 +133,14 @@ bool Session::host(World& world, int port, unsigned seed, int delay) {
         ORANGE_ERROR("Cannot host: %s", trouble_.c_str());
         return false;
     }
-    listener_ = socket(AF_INET6, SOCK_STREAM, 0);
-    const int on = 1;
-    const int off = 0;
-    sockaddr_in6 at{};
-    at.sin6_family = AF_INET6;
-    at.sin6_addr = in6addr_any;
-    at.sin6_port = htons(static_cast<std::uint16_t>(port));
-    if (listener_ >= 0) {
-        setsockopt(listener_, SOL_SOCKET, SO_REUSEADDR, &on, sizeof on);
-        setsockopt(listener_, IPPROTO_IPV6, IPV6_V6ONLY, &off, sizeof off);  // IPv4 as well.
-    }
-    if (listener_ < 0 || bind(listener_, reinterpret_cast<sockaddr*>(&at), sizeof at) != 0 || listen(listener_, 8) != 0) {
-        trouble_ = std::string("port ") + std::to_string(port) + ": " + std::strerror(errno);
+    std::string why;
+    listener_ = net::listen(port, 8, port_, why);
+    if (listener_ < 0) {
+        trouble_ = std::string("port ") + std::to_string(port) + ": " + why;
         ORANGE_ERROR("Cannot host: %s", trouble_.c_str());
         close();
         return false;
     }
-    socklen_t size = sizeof at;
-    getsockname(listener_, reinterpret_cast<sockaddr*>(&at), &size);
-    port_ = ntohs(at.sin6_port);
-    prepare(listener_);
     answers_ = Finder::listen(port_);
     id_ = std::random_device{}() | static_cast<std::uint64_t>(std::random_device{}()) << 32;
     delay_ = std::clamp(delay, 1, 30);
@@ -201,34 +172,27 @@ bool Session::join(World& world, const std::string& address, int port, double se
     auto link = std::make_unique<Link>();
     MeetingCode code;
     const bool coded = !relay.empty() && MeetingCode::parse(address, code);
-    addrinfo hints{};
-    hints.ai_socktype = SOCK_STREAM;
     addrinfo* found = nullptr;
     if (coded) {
         Call call(relay);
-        for (const double started = now(); call.state() == Call::Calling && now() - started < seconds;) poll(nullptr, 0, 5);
+        for (const double started = now(); call.state() == Call::Calling && now() - started < seconds;) net::wait(nullptr, 0, 5);
         if (call.state() != Call::Open) return fail("the relay does not answer");
         const std::string room = "ORANGE 1 JOIN " + code.room + "\n";
         link->socket = call.take();
         link->out.assign(room.begin(), room.end());
         link->called = true;
         code_ = code.text();
-    } else if (getaddrinfo(address.c_str(), std::to_string(port).c_str(), &hints, &found) != 0) {
+    } else if (!net::lookUp(address, std::to_string(port), found)) {
         return fail("there is no such address");
     }
     for (const addrinfo* a = found; a != nullptr && link->socket < 0; a = a->ai_next) {
-        const int s = socket(a->ai_family, a->ai_socktype, a->ai_protocol);
+        const int s = net::open(a->ai_family, SOCK_STREAM);
         if (s < 0) continue;
-        prepare(s);
-        bool good = connect(s, a->ai_addr, a->ai_addrlen) == 0;
-        if (!good && errno == EINPROGRESS) {
-            pollfd wait{s, POLLOUT, 0};
-            int error = 0;
-            socklen_t size = sizeof error;
-            good = poll(&wait, 1, static_cast<int>(seconds * 1000)) == 1 && getsockopt(s, SOL_SOCKET, SO_ERROR, &error, &size) == 0 && error == 0;
-        }
-        if (good) link->socket = s;
-        else ::close(s);
+        pollfd wait{};
+        wait.fd = s;
+        wait.events = POLLOUT;
+        if (net::connect(s, a->ai_addr, a->ai_addrlen) && net::wait(&wait, 1, static_cast<int>(seconds * 1000)) == 1 && !net::failed(s)) link->socket = s;
+        else net::close(s);
     }
     if (found != nullptr) freeaddrinfo(found);
     if (link->socket < 0) return fail("nobody answers");
@@ -241,9 +205,11 @@ bool Session::join(World& world, const std::string& address, int port, double se
     world.saves.setAside();  // What the host has saved counts, and stays with the host.
     world.session = this;
     for (const double started = now(); !active_;) {
-        pollfd wait{host.socket, POLLIN, 0};
+        pollfd wait{};
+        wait.fd = host.socket;
+        wait.events = POLLIN;
         flush(host);
-        poll(&wait, 1, 20);
+        net::wait(&wait, 1, 20);
         const bool open = receive(host);
         char type = 0;
         Bytes payload;
@@ -260,12 +226,12 @@ bool Session::join(World& world, const std::string& address, int port, double se
 
 void Session::close() {
     for (const std::unique_ptr<Link>& l : links_) {
-        if (l->socket >= 0) ::close(l->socket);
+        if (l->socket >= 0) net::close(l->socket);
     }
     links_.clear();
-    if (listener_ >= 0) ::close(listener_);
+    if (listener_ >= 0) net::close(listener_);
     listener_ = -1;
-    if (answers_ >= 0) ::close(answers_);
+    if (answers_ >= 0) net::close(answers_);
     answers_ = -1;
     meeting_.reset();
     code_.clear();
@@ -374,10 +340,9 @@ void Session::flush(Link& link) {
     }
     std::size_t done = 0;
     while (done < link.out.size()) {
-        const ssize_t n = ::send(link.socket, link.out.data() + done, link.out.size() - done, MSG_NOSIGNAL);
+        const long n = net::send(link.socket, link.out.data() + done, link.out.size() - done);
         if (n <= 0) {
-            if (n < 0 && errno == EINTR) continue;
-            if (n < 0 && errno != EAGAIN && errno != EWOULDBLOCK) link.gone = "the connection broke";
+            if (n == net::kBroken) link.gone = "the connection broke";
             break;
         }
         done += static_cast<std::size_t>(n);
@@ -392,7 +357,7 @@ bool Session::receive(Link& link) {
     std::deque<std::pair<double, Bytes>>& late = late_[0];
     for (; slow && !late.empty() && late.front().first <= now(); late.pop_front()) link.in.insert(link.in.end(), late.front().second.begin(), late.front().second.end());
     for (std::size_t total = 0; total < (hosting() ? kFromGuest : kFromHost);) {
-        const ssize_t n = recv(link.socket, part, sizeof part, 0);
+        const long n = net::receive(link.socket, part, sizeof part);
         if (n > 0) {
             if (slow) late.emplace_back(now() + lag / 2 + jitter * std::rand() / RAND_MAX, Bytes(part, part + n));
             else link.in.insert(link.in.end(), part, part + n);
@@ -400,8 +365,7 @@ bool Session::receive(Link& link) {
             total += static_cast<std::size_t>(n);
             continue;
         }
-        if (n < 0 && errno == EINTR) continue;
-        return n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK);
+        return n == net::kLater;
     }
     return true;
 }
@@ -543,8 +507,7 @@ void Session::pump(World& world) {
     if (!active_) return;
     if (hosting()) {
         if (answers_ >= 0) Finder::answer(answers_, content_, FoundGame{title, {}, port_, static_cast<int>(members_.size()), id_, 0, !password.empty()});
-        for (int s = accept(listener_, nullptr, nullptr); s >= 0; s = accept(listener_, nullptr, nullptr)) {
-            prepare(s);
+        for (int s = net::accept(listener_); s >= 0; s = net::accept(listener_)) {
             auto link = std::make_unique<Link>();
             link->socket = s;
             link->heard = link->born = now();
@@ -596,7 +559,7 @@ void Session::pump(World& world) {
         const std::string why = std::exchange(l.gone, std::string());
         send(l, 'X', Bytes(why.begin(), why.end()));
         flush(l);
-        ::close(l.socket);
+        net::close(l.socket);
         it = links_.erase(it);
     }
 }
@@ -678,7 +641,7 @@ void Session::seal(World&) {
             members_.erase(l.number);
             send(l, 'X', Bytes(l.gone.begin(), l.gone.end()));
             flush(l);
-            ::close(l.socket);
+            net::close(l.socket);
             it = links_.erase(it);
             continue;
         }

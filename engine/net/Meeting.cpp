@@ -1,19 +1,7 @@
 #include "engine/net/Meeting.h"
 
-#include <fcntl.h>
-#include <netdb.h>
-#include <netinet/in.h>
-#include <netinet/tcp.h>
-#include <poll.h>
-#include <sys/socket.h>
-#include <unistd.h>
-#if defined(__APPLE__)
-#include <sys/random.h>
-#endif
-
 #include <algorithm>
 #include <atomic>
-#include <cerrno>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -24,6 +12,7 @@
 
 #include "engine/core/Log.h"
 #include "engine/net/Relay.h"
+#include "engine/net/Sockets.h"
 
 namespace orange {
 namespace {
@@ -92,15 +81,13 @@ Call::Call(const std::string& address) : found_(std::make_shared<Found>()), sinc
     if (name.size() > 2 && name.front() == '[' && name.back() == ']') name = name.substr(1, name.size() - 2);
     // Looking up a name can take seconds, and nothing can stop it. So it gets a thread that nobody waits for.
     std::thread([found = found_, name, port] {
-        addrinfo hints{};
-        hints.ai_socktype = SOCK_STREAM;
         addrinfo* list = nullptr;
-        if (getaddrinfo(name.c_str(), port.c_str(), &hints, &list) == 0) {
+        if (net::lookUp(name, port, list)) {
             for (const addrinfo* a = list; a != nullptr && found->all.size() < 8; a = a->ai_next) {
                 Found::Address one;
                 if (a->ai_addrlen > sizeof one.at) continue;
                 std::memcpy(&one.at, a->ai_addr, a->ai_addrlen);
-                one.size = a->ai_addrlen;
+                one.size = static_cast<socklen_t>(a->ai_addrlen);
                 found->all.push_back(one);
             }
             freeaddrinfo(list);
@@ -110,18 +97,14 @@ Call::Call(const std::string& address) : found_(std::make_shared<Found>()), sinc
 }
 
 Call::~Call() {
-    if (socket_ >= 0) ::close(socket_);
+    if (socket_ >= 0) net::close(socket_);
 }
 
 static int connecting(const sockaddr_storage& at, socklen_t size) {
-    const int s = socket(at.ss_family, SOCK_STREAM, 0);
+    const int s = net::open(at.ss_family, SOCK_STREAM);
     if (s < 0) return -1;
-    const int on = 1;
-    setsockopt(s, IPPROTO_TCP, TCP_NODELAY, &on, sizeof on);
-    fcntl(s, F_SETFL, O_NONBLOCK);
-    fcntl(s, F_SETFD, FD_CLOEXEC);
-    if (connect(s, reinterpret_cast<const sockaddr*>(&at), size) == 0 || errno == EINPROGRESS) return s;
-    ::close(s);
+    if (net::connect(s, reinterpret_cast<const sockaddr*>(&at), size)) return s;
+    net::close(s);
     return -1;
 }
 
@@ -131,16 +114,16 @@ Call::State Call::state() {
     if (!found_->done) return now() - since_ > 10 ? Failed : Calling;
     while (true) {
         if (socket_ >= 0) {
-            pollfd wait{socket_, POLLOUT, 0};
-            int error = 0;
-            socklen_t size = sizeof error;
-            if (poll(&wait, 1, 0) == 0) {
+            pollfd wait{};
+            wait.fd = socket_;
+            wait.events = POLLOUT;
+            if (net::wait(&wait, 1, 0) == 0) {
                 if (now() - since_ < 4) return Calling;
-            } else if (getsockopt(socket_, SOL_SOCKET, SO_ERROR, &error, &size) == 0 && error == 0) {
+            } else if (!net::failed(socket_)) {
                 open_ = true;
                 return Open;
             }
-            ::close(socket_);
+            net::close(socket_);
             socket_ = -1;
         }
         if (tries_ >= found_->all.size()) {
@@ -163,9 +146,8 @@ int Call::take() {
 bool Call::say(const std::string& text) {
     out_ += text;
     while (!out_.empty() && !broken_) {
-        const ssize_t n = ::send(socket_, out_.data(), out_.size(), MSG_NOSIGNAL);
-        if (n < 0 && errno == EINTR) continue;
-        if (n < 0 && errno != EAGAIN && errno != EWOULDBLOCK) broken_ = true;
+        const long n = net::send(socket_, out_.data(), out_.size());
+        if (n == net::kBroken) broken_ = true;
         if (n <= 0) break;
         out_.erase(0, static_cast<std::size_t>(n));
     }
@@ -175,13 +157,12 @@ bool Call::say(const std::string& text) {
 bool Call::hear(std::string& line) {
     char part[2048];
     while (!broken_ && in_.size() < 65536) {
-        const ssize_t n = recv(socket_, part, sizeof part, 0);
+        const long n = net::receive(socket_, part, sizeof part);
         if (n > 0) {
             in_.append(part, static_cast<std::size_t>(n));
             continue;
         }
-        if (n < 0 && errno == EINTR) continue;
-        if (n == 0 || (errno != EAGAIN && errno != EWOULDBLOCK)) broken_ = true;
+        if (n != net::kLater) broken_ = true;
         break;
     }
     const std::size_t end = in_.find('\n');
@@ -199,7 +180,7 @@ bool Call::hear(std::string& line) {
 Meeting::Meeting(std::string relay, std::uint64_t content, bool listed, bool locked, std::string name) : relay_(std::move(relay)) {
     if (!listed) {
         std::uint8_t raw[Relay::kRoomCode];
-        if (getentropy(raw, sizeof raw) != 0) std::abort();
+        net::random(raw, sizeof raw);
         for (const std::uint8_t r : raw) code_.own += Relay::kLetters[r % 32];
     }
     if (name.size() > 80) name.resize(80);

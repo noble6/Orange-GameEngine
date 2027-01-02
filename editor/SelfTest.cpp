@@ -1,9 +1,4 @@
-#include <sys/wait.h>
-#include <unistd.h>
-
 #include <chrono>
-#include <unistd.h>
-
 #include <thread>
 
 #include <SDL2/SDL.h>
@@ -18,6 +13,7 @@
 #include <stb_image_write.h>
 
 #include "editor/Editor.h"
+#include "engine/core/Programs.h"
 #include "engine/core/Log.h"
 
 namespace fs = std::filesystem;
@@ -517,7 +513,7 @@ int Editor::selfTest() {
         if (real == nullptr) {
             std::ofstream(program) << "#!/bin/sh\nfor last; do :; done\n[ -f '" << answer.string() << "' ] || { echo 'Error: nothing there'; exit 1; }\ncp '" << answer.string() << "' \"$last\"\n";
             fs::permissions(program, fs::perms::owner_all);
-            setenv("ORANGE_BLENDER", program.c_str(), 1);
+            programs::setVariable("ORANGE_BLENDER", program.string());
             std::ofstream(file) << "a scene";
             made("First");
         } else {
@@ -540,7 +536,7 @@ int Editor::selfTest() {
             check(until([&] { return Log::errorCount() > errors; }) && s.find("Second") != kNoEntity, "a file that cannot be converted changes nothing");
             std::string message;
             check(renameAsset("models/thing.blend", "models/other.blend", message) && fs::exists(root / "models" / "other.blend.glb") && s.info(s.instanceOf(s.find("Second"))).prefab == "models/other.blend.glb", "renaming takes the model along");
-            unsetenv("ORANGE_BLENDER");
+            programs::setVariable("ORANGE_BLENDER", {});
         }
         s.load(start);
         select(kNoEntity);
@@ -655,8 +651,7 @@ int Editor::selfTest() {
         saveScene("scenes/main.scene");
         int good = 0;
         for (const int id : playTogether({"--headless", "--frames=180"}, {"--headless", "--frames=60"})) {
-            int status = -1;
-            if (waitpid(id, &status, 0) == id && WIFEXITED(status) && WEXITSTATUS(status) == 0) ++good;
+            if (programs::wait(id) == 0) ++good;
         }
         check(good == 2, "two games play together");
         s.destroy(hero);
@@ -1641,6 +1636,7 @@ int Editor::selfTest() {
             Json j = Json::parse(in);
             in.close();
             j["process"] = process;
+            if (process > 0) j["boot"] = programs::mark(process);
             std::ofstream(base + ".json") << j.dump();
             hasKept_ = false;
         };
@@ -1659,8 +1655,13 @@ int Editor::selfTest() {
         play();
         check(written(true), "unsaved work is kept before the game starts");
         stop();
-        crash(getppid());
+        std::string why;
+        const int other = programs::start({(fs::path(App::executableDirectory()) / (std::string("orange_player") + programs::kSuffix)).string(), root.string(), "--headless", "--frames=2000000000"}, (root / "other.log").string(), why);
+        check(other != 0 && programs::running(other) && !programs::ended(other), "another program starts");
+        crash(other);
         check(openProject(root) && kept_ == nullptr, "the work of another editor that still runs is left alone");
+        programs::stop(other);
+        check(programs::wait(other) != 0 && !programs::running(other), "and stops");
         crash(-1);
         world_.assets.reloadTerrain(t->name);
         dirtyTerrains_.clear();

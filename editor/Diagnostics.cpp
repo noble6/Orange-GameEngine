@@ -9,6 +9,7 @@
 #include <sstream>
 
 #include "editor/Editor.h"
+#include "engine/core/Programs.h"
 #include "engine/core/CpuProfiler.h"
 #include "engine/core/Log.h"
 #include "engine/runtime/IconsFontAwesome6.h"
@@ -543,11 +544,7 @@ void Editor::pollShaders() {
         const fs::path target = out / (name + ".spv");
         const std::string command = std::string("\"") + ORANGE_GLSLC + "\" --target-env=vulkan1.3 -O" + defines + " \"" + (source / file).string() + "\" -o \"" + target.string() + ".new\" 2>&1";
         std::string output;
-        FILE* pipe = popen(command.c_str(), "r");
-        if (pipe == nullptr) return;
-        char buffer[512];
-        while (std::fgets(buffer, sizeof(buffer), pipe) != nullptr) output += buffer;
-        if (pclose(pipe) != 0) {
+        if (!programs::run(command, output)) {
             ORANGE_ERROR("Shader %s did not compile:\n%s", name.c_str(), output.c_str());
             for (const fs::path& b : built) fs::remove(b.string() + ".new", ec);
             return;

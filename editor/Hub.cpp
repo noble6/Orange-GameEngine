@@ -6,6 +6,7 @@
 #include <cctype>
 
 #include "editor/Editor.h"
+#include "engine/core/Programs.h"
 #include "engine/core/Log.h"
 #include "engine/runtime/IconsFontAwesome6.h"
 
@@ -63,8 +64,8 @@ void Editor::openHub() {
     std::sort(templates_.begin(), templates_.end(), [&](const Template& a, const Template& b) { return rank(a) != rank(b) ? rank(a) < rank(b) : a.id < b.id; });
     if (hubName_.empty()) hubName_ = "My Game";
     if (hubFolder_.empty()) {
-        const char* home = SDL_getenv("HOME");
-        hubFolder_ = (fs::path(home != nullptr ? home : ".") / "OrangeProjects").string();
+        const std::string home = programs::home();
+        hubFolder_ = (fs::path(home.empty() ? "." : home) / "OrangeProjects").string();
     }
 }
 

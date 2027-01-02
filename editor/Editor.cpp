@@ -1,9 +1,5 @@
 #include "editor/Editor.h"
 
-#include <spawn.h>
-#include <sys/wait.h>
-#include <unistd.h>
-
 #include <SDL2/SDL.h>
 #include <imgui_internal.h>
 #include <misc/cpp/imgui_stdlib.h>
@@ -15,6 +11,7 @@
 #include "engine/assets/GltfWriter.h"
 #include "engine/core/CpuProfiler.h"
 #include "engine/core/Log.h"
+#include "engine/core/Programs.h"
 #include "engine/runtime/IconsFontAwesome6.h"
 
 namespace fs = std::filesystem;
@@ -310,8 +307,13 @@ bool Editor::exportGame(std::string& result) {
     try {
         fs::create_directories(out / "project");
         const auto overwrite = fs::copy_options::overwrite_existing | fs::copy_options::recursive;
-        const fs::path program = base / "orange_player";
-        fs::copy_file(program, out / name, fs::copy_options::overwrite_existing);
+        const fs::path program = base / (std::string("orange_player") + programs::kSuffix);
+        fs::copy_file(program, out / (name + programs::kSuffix), fs::copy_options::overwrite_existing);
+#ifdef _WIN32
+        for (const fs::directory_entry& e : fs::directory_iterator(base)) {
+            if (e.path().extension() == ".dll") fs::copy_file(e.path(), out / e.path().filename(), fs::copy_options::overwrite_existing);
+        }
+#endif
         fs::copy(base / "shaders", out / "shaders", overwrite);
         fs::copy(base / "resources", out / "resources", overwrite);
         for (const fs::directory_entry& e : fs::directory_iterator(project_.root)) {
@@ -338,18 +340,16 @@ bool Editor::exportGame(std::string& result) {
 }
 
 std::vector<int> Editor::playTogether(const std::vector<std::string>& forHost, const std::vector<std::string>& forGuest) {
-    const std::string program = (fs::path(App::executableDirectory()) / "orange_player").string();
+    const std::string program = (fs::path(App::executableDirectory()) / (std::string("orange_player") + programs::kSuffix)).string();
     std::vector<int> started;
     for (const bool host : {true, false}) {
         const std::vector<std::string>& options = host ? forHost : forGuest;
         std::vector<std::string> words{program, project_.root.string(), "--scene=" + scenePath_, host ? "--host" : "--join=127.0.0.1"};
         words.insert(words.end(), options.begin(), options.end());
-        std::vector<char*> raw;
-        for (std::string& w : words) raw.push_back(w.data());
-        raw.push_back(nullptr);
-        pid_t id = 0;
-        if (const int error = posix_spawn(&id, program.c_str(), nullptr, nullptr, raw.data(), environ); error != 0) {
-            ORANGE_ERROR("Cannot start %s: %s", program.c_str(), std::strerror(error));
+        std::string why;
+        const int id = programs::start(words, {}, why);
+        if (id == 0) {
+            ORANGE_ERROR("Cannot start %s: %s", program.c_str(), why.c_str());
             break;
         }
         started.push_back(id);
@@ -1695,7 +1695,7 @@ void Editor::drawPalette() {
 }
 
 RenderView Editor::frame(float dt) {
-    std::erase_if(games_, [](int id) { return waitpid(id, nullptr, WNOHANG) != 0; });
+    std::erase_if(games_, [](int id) { return programs::ended(id); });
     if (std::exchange(world_.wish, {}).what != World::Wish::Nothing) {
         world_.sessionTrouble = "the editor plays alone, use Play Together";
         ORANGE_WARN("Game.host and Game.join do nothing in the editor. Play Together starts the game in windows of its own");

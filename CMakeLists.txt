@@ -163,7 +163,7 @@ if(ORANGE_BUILD_TOOLS)
     target_link_libraries(orange_texcomp PRIVATE Threads::Threads)
     install(TARGETS orange_texcomp RUNTIME DESTINATION .)
     # For a server: needs nothing but this.
-    add_executable(orange_relay tools/orange_relay.cpp engine/net/Relay.cpp)
+    add_executable(orange_relay tools/orange_relay.cpp engine/net/Relay.cpp engine/net/Sockets.cpp)
     target_include_directories(orange_relay PRIVATE ${PROJECT_SOURCE_DIR})
     install(TARGETS orange_relay RUNTIME DESTINATION .)
     target_include_directories(orange_texcomp SYSTEM PRIVATE ${stb_SOURCE_DIR} ${bc7enc_rdo_SOURCE_DIR})

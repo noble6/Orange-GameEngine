@@ -1,15 +1,11 @@
 #include "engine/net/Secret.h"
 
 #include <monocypher.h>
-#include <unistd.h>
-#if defined(__APPLE__)
-#include <sys/random.h>
-#endif
 
 #include <cstdlib>
 #include <cstring>
 
-#include "engine/core/Log.h"
+#include "engine/net/Sockets.h"
 
 namespace orange {
 namespace {
@@ -24,10 +20,7 @@ struct Secret::Keys {
 };
 
 Secret::Secret(bool host, const std::string& password) : host_(host) {
-    if (getentropy(own_.data(), own_.size()) != 0) {
-        ORANGE_ERROR("The system gives no random numbers, so nothing can be kept secret");  // Cannot go on with a key that others could guess.
-        std::abort();
-    }
+    net::random(own_.data(), own_.size());
     // The password chooses the point of the curve that both start from.
     std::uint8_t hash[32], point[32];
     crypto_blake2b_ctx c;
