@@ -201,6 +201,7 @@ file(GLOB ORANGE_FONTS ${PROJECT_SOURCE_DIR}/resources/fonts/*)
 add_custom_target(orange_resources ALL DEPENDS ${ORANGE_SPIRV}
     COMMAND ${CMAKE_COMMAND} -E make_directory ${PROJECT_BINARY_DIR}/resources/fonts
     COMMAND ${CMAKE_COMMAND} -E copy_if_different ${ORANGE_FONTS} ${PROJECT_BINARY_DIR}/resources/fonts
+    COMMAND ${CMAKE_COMMAND} -E copy_directory ${PROJECT_SOURCE_DIR}/resources/icon ${PROJECT_BINARY_DIR}/resources/icon
     COMMAND ${CMAKE_COMMAND} -DSOURCE=${PROJECT_SOURCE_DIR} -DVERSION=${PROJECT_VERSION} -DOUTPUT=${PROJECT_BINARY_DIR}/resources/version.txt -P ${PROJECT_SOURCE_DIR}/cmake/version.cmake)
 
 # ---- Programs --------------------------------------------------------------------------------------
@@ -236,7 +237,7 @@ else()
     set(CPACK_GENERATOR TGZ)
 endif()
 install(FILES ${ORANGE_SPIRV} DESTINATION shaders)
-install(DIRECTORY resources/fonts DESTINATION resources)
+install(DIRECTORY resources/fonts resources/icon DESTINATION resources)
 install(FILES ${PROJECT_BINARY_DIR}/resources/version.txt DESTINATION resources)
 install(DIRECTORY projects/templates/ DESTINATION templates)
 install(DIRECTORY projects/samples/ DESTINATION samples PATTERN build EXCLUDE PATTERN .trash EXCLUDE)

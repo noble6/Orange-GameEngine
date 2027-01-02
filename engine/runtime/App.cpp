@@ -7,6 +7,8 @@
 #include <imgui.h>
 #include <stb_image_write.h>
 
+#include <stb_image.h>
+
 #include <filesystem>
 
 #include "engine/core/CpuProfiler.h"
@@ -20,6 +22,21 @@ std::string App::executableDirectory() {
     std::string path = base != nullptr ? base : "./";
     SDL_free(base);
     return path;
+}
+
+bool App::setIcon(const std::string& picture) {
+    if (offscreen_ || window == nullptr) return true;
+    int w = 0, h = 0, kinds = 0;
+    stbi_uc* pixels = stbi_load(picture.c_str(), &w, &h, &kinds, 4);
+    if (pixels == nullptr) {
+        ORANGE_WARN("The icon %s cannot be read", picture.c_str());
+        return false;
+    }
+    SDL_Surface* surface = SDL_CreateRGBSurfaceWithFormatFrom(pixels, w, h, 32, w * 4, SDL_PIXELFORMAT_RGBA32);
+    if (surface != nullptr) SDL_SetWindowIcon(window, surface);
+    SDL_FreeSurface(surface);
+    stbi_image_free(pixels);
+    return surface != nullptr;
 }
 
 bool App::initialize(const AppOptions& options) {
@@ -43,6 +60,7 @@ bool App::initialize(const AppOptions& options) {
     if (!context.initialize(offscreen_ ? nullptr : window, options.vsync, options.width, options.height)) return false;
 
     const std::string base = executableDirectory();
+    setIcon(base + "resources/icon/orange.png");
     if (!renderer.initialize(context, world.assets, base + "shaders")) return false;
     renderer.waitForAssets = offscreen_;
     rendererReady_ = true;

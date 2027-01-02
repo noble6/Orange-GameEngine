@@ -48,6 +48,7 @@ public:
     std::uint64_t assetTexture(int id);
 
     static std::string executableDirectory();
+    bool setIcon(const std::string& picture);  // Of the window. At first it is that of the engine.
     void drawHud(ImDrawList* list, const std::vector<UiItem>& items, const ImVec2& origin, const ImVec2& size);
 
     VulkanContext context;

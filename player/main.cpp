@@ -393,6 +393,7 @@ int main(int argc, char** argv) {
     }
     app.renderer.settings.load(project.render);
     app.world.input.setActions(project.input);
+    if (const std::filesystem::path own = project.root / "icon.png"; std::filesystem::exists(own)) app.setIcon(own.string());
     if (!o.offscreen && o.stress == 0 && o.replay.empty() && o.join.empty()) {  // Automated runs neither read nor change what the player saved.
         char* home = SDL_GetPrefPath("Orange", "Games");
         if (home != nullptr) app.world.saves.open(std::string(home) + project.fileName() + ".json");

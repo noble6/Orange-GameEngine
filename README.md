@@ -80,7 +80,7 @@ For Windows, the same sources are built on Linux with MinGW. See [Windows](docs/
 2. Press the play button, or Ctrl+P. Escape gives the mouse back.
 3. Drop a `.glb` or `.blend` file into the project folder and drag it from Assets into the viewport.
 4. Add components in the Inspector, or press Ctrl+K and type what you want to do.
-5. File, Export game. The result is a folder with a program in it.
+5. File, Export game. The result is a folder with a program in it. An `icon.png` in the project folder becomes the icon of its window.
 
 | Input | Viewport |
 | --- | --- |
