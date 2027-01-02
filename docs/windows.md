@@ -20,7 +20,7 @@ The Vulkan SDK is not needed. With `-DCMAKE_CROSSCOMPILING_EMULATOR=wine`, `ctes
 
 ## What is different
 
-* **Export Game** makes a game for the system that the editor runs on. For both, open the project on both.
+* **Export Game** makes a game for the system that the editor runs on. For the other one too, unpack its Orange of the same version into a folder `systems` beside the editor, so that `systems/orange-engine-3.0.0-Windows-x86_64/orange_player.exe` is there. The dialog then offers it. Games for Linux that were exported on Windows have to be made executable first: `chmod +x`.
 * The first time a game is hosted, Windows asks whether others may reach it.
 * Blender is found in `Program Files\Blender Foundation` or in `PATH`. Name another one in the variable `ORANGE_BLENDER`.
 * Shaders are only rebuilt while the editor runs if `glslc` was found when it was built, at the same place.

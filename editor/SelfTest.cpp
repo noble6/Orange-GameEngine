@@ -655,6 +655,25 @@ int Editor::selfTest() {
     const int game = programs::start({(fs::path(message) / (std::string("Self_Test") + programs::kSuffix)).string(), "--headless", "--frames=30"}, (root / "game.log").string(), excuse);
     check(game != 0 && programs::wait(game) == 0, "the exported game runs");
     {
+        // The Orange for another system, as far as it matters here.
+        const fs::path other = root / ".other";
+        fs::create_directories(other);
+        fs::copy(fs::path(App::executableDirectory()) / "shaders", other / "shaders");
+        fs::copy(fs::path(App::executableDirectory()) / "resources", other / "resources", fs::copy_options::recursive);
+        std::ofstream(other / "orange_player.exe") << "a program";
+        std::ofstream(other / "SDL2.dll") << "a library";
+        check(exportGame(message, other) && fs::exists(fs::path(message) / "Self_Test.exe") && fs::exists(fs::path(message) / "SDL2.dll") && fs::exists(fs::path(message) / "project" / "project.json"), "export for another system");
+        std::ofstream(other / "resources" / "version.txt") << "3.0.0 0123456789abcdef\n";
+        const int errors = Log::errorCount();
+        check(!exportGame(message, other) && Log::errorCount() == errors + 1, "but not with one of another version");
+        // To try a real one, name its folder in ORANGE_TEST_SYSTEM. The game is put beside it.
+        if (const char* real = std::getenv("ORANGE_TEST_SYSTEM"); real != nullptr) {
+            check(exportGame(message, real), "export for a real other system");
+            fs::copy(message, std::string(real) + "-game", fs::copy_options::recursive | fs::copy_options::overwrite_existing);
+        }
+        fs::remove_all(other);
+    }
+    {
         const Entity hero = s.create("Together");
         s.add<PlayerEntity>(hero);
         saveScene("scenes/main.scene");

@@ -153,7 +153,9 @@ private:
     void loadSettings();
     void saveSettings();
     void defaultPanels();
-    bool exportGame(std::string& result);
+    // With the player of this editor, or with that in another folder, which may be for another system.
+    bool exportGame(std::string& result, const std::filesystem::path& from = {});
+    static std::vector<std::filesystem::path> otherSystems();  // Those that were unpacked into "systems" beside the editor.
     // Starts the saved scene as two games that play with each other. Returns their process ids.
     std::vector<int> playTogether(const std::vector<std::string>& forHost = {}, const std::vector<std::string>& forGuest = {});
     bool renameAsset(const std::string& from, const std::string& to, std::string& message);
@@ -523,6 +525,7 @@ private:
     Json idleEnvironment_;
     bool environmentEditing_ = false;
     Json playSnapshot_;
+    std::set<std::string> exportFor_;  // Other systems that were chosen.
     std::vector<int> games_;  // Processes that Play together has started.
     struct Blend {
         int process = 0;

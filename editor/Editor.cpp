@@ -296,24 +296,63 @@ bool Editor::saveScene(const std::string& name) {
     return true;
 }
 
-bool Editor::exportGame(std::string& result) {
+namespace {
+
+// The player in a folder, for whatever system it is, or nothing.
+fs::path playerIn(const fs::path& folder) {
+    std::error_code ec;
+    for (const char* name : {"orange_player.exe", "orange_player"}) {
+        if (fs::is_regular_file(folder / name, ec)) return folder / name;
+    }
+    return {};
+}
+
+std::string contentOf(const fs::path& file) {
+    std::ifstream in(file, std::ios::binary);
+    return {std::istreambuf_iterator<char>(in), {}};
+}
+
+// Whether two players were made from the same sources. Their shaders can still differ, as compilers do.
+bool sameVersion(const fs::path& a, const fs::path& b) {
+    const std::string own = contentOf(a / "resources" / "version.txt");
+    return !own.empty() && own == contentOf(b / "resources" / "version.txt");
+}
+
+}  // namespace
+
+std::vector<fs::path> Editor::otherSystems() {
+    std::vector<fs::path> out;
+    std::error_code ec;
+    for (const fs::directory_entry& e : fs::directory_iterator(fs::path(App::executableDirectory()) / "systems", ec)) {
+        if (e.is_directory(ec) && !playerIn(e.path()).empty()) out.push_back(e.path());
+    }
+    std::sort(out.begin(), out.end());
+    return out;
+}
+
+bool Editor::exportGame(std::string& result, const fs::path& from) {
     // Everything the player needs in one folder: program, shaders, fonts and the project.
     std::string name = project_.name;
     for (char& c : name) {
         if (std::isalnum(static_cast<unsigned char>(c)) == 0 && c != '-' && c != '_') c = '_';
     }
-    const fs::path out = project_.root / "build" / name;
-    const fs::path base = App::executableDirectory();
+    const fs::path own = App::executableDirectory();
+    const fs::path base = from.empty() ? own : from;
+    const fs::path program = from.empty() ? own / (std::string("orange_player") + programs::kSuffix) : playerIn(from);
+    const bool windows = program.extension() == ".exe";
+    const fs::path out = project_.root / "build" / (from.empty() ? name : name + (windows ? "_Windows" : "_Linux"));
+    if (!from.empty() && (program.empty() || !sameVersion(own, from))) {
+        result = from.filename().string() + " is not of the same version as this editor";
+        ORANGE_ERROR("Export failed: %s", result.c_str());
+        return false;
+    }
     try {
         fs::create_directories(out / "project");
         const auto overwrite = fs::copy_options::overwrite_existing | fs::copy_options::recursive;
-        const fs::path program = base / (std::string("orange_player") + programs::kSuffix);
-        fs::copy_file(program, out / (name + programs::kSuffix), fs::copy_options::overwrite_existing);
-#ifdef _WIN32
+        fs::copy_file(program, out / (windows ? name + ".exe" : name), fs::copy_options::overwrite_existing);
         for (const fs::directory_entry& e : fs::directory_iterator(base)) {
-            if (e.path().extension() == ".dll") fs::copy_file(e.path(), out / e.path().filename(), fs::copy_options::overwrite_existing);
+            if (windows && e.path().extension() == ".dll") fs::copy_file(e.path(), out / e.path().filename(), fs::copy_options::overwrite_existing);
         }
-#endif
         fs::copy(base / "shaders", out / "shaders", overwrite);
         fs::copy(base / "resources", out / "resources", overwrite);
         for (const fs::directory_entry& e : fs::directory_iterator(project_.root)) {
@@ -1540,7 +1579,25 @@ void Editor::drawDialogs() {
             ImGui::InputTextWithHint("##relay", "none, or the address of a server that runs orange_relay", &project_.relay);
             if (ImGui::IsItemDeactivatedAfterEdit()) project_.save();
             ImGui::Spacing();
-            if (accept("Export")) exportGame(dialogMessage_);
+            const std::vector<fs::path> others = otherSystems();
+            for (const fs::path& o : others) {
+                bool also = exportFor_.count(o.string()) != 0;
+                if (ImGui::Checkbox(("Also with " + o.filename().string()).c_str(), &also)) {
+                    if (also) exportFor_.insert(o.string());
+                    else exportFor_.erase(o.string());
+                }
+            }
+            if (others.empty()) ImGui::TextDisabled("%s", "For other systems too: unpack their Orange into the folder \"systems\" beside this editor.");
+            ImGui::Spacing();
+            if (accept("Export")) {
+                bool good = exportGame(dialogMessage_);
+                for (const fs::path& o : others) {
+                    std::string also;
+                    if (!good || exportFor_.count(o.string()) == 0) continue;
+                    good = exportGame(also, o);
+                    dialogMessage_ += "\n" + also;
+                }
+            }
             if (!dialogMessage_.empty()) ImGui::TextWrapped("%s", dialogMessage_.c_str());
             break;
         }

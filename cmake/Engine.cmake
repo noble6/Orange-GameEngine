@@ -200,7 +200,8 @@ endforeach()
 file(GLOB ORANGE_FONTS ${PROJECT_SOURCE_DIR}/resources/fonts/*)
 add_custom_target(orange_resources ALL DEPENDS ${ORANGE_SPIRV}
     COMMAND ${CMAKE_COMMAND} -E make_directory ${PROJECT_BINARY_DIR}/resources/fonts
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${ORANGE_FONTS} ${PROJECT_BINARY_DIR}/resources/fonts)
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${ORANGE_FONTS} ${PROJECT_BINARY_DIR}/resources/fonts
+    COMMAND ${CMAKE_COMMAND} -DSOURCE=${PROJECT_SOURCE_DIR} -DVERSION=${PROJECT_VERSION} -DOUTPUT=${PROJECT_BINARY_DIR}/resources/version.txt -P ${PROJECT_SOURCE_DIR}/cmake/version.cmake)
 
 # ---- Programs --------------------------------------------------------------------------------------
 add_executable(orange_player player/main.cpp)
@@ -236,6 +237,7 @@ else()
 endif()
 install(FILES ${ORANGE_SPIRV} DESTINATION shaders)
 install(DIRECTORY resources/fonts DESTINATION resources)
+install(FILES ${PROJECT_BINARY_DIR}/resources/version.txt DESTINATION resources)
 install(DIRECTORY projects/templates/ DESTINATION templates)
 install(DIRECTORY projects/samples/ DESTINATION samples PATTERN build EXCLUDE PATTERN .trash EXCLUDE)
 install(FILES LICENSE README.md DESTINATION .)
